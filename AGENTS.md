@@ -65,9 +65,50 @@ start with the [platform handoff](docs/platform-handoff.md).
   version header — there isn't one). Bump `VERSION` only, then tag the release
   to match (`vX.Y.Z`).
 
+## Model weights (local, not in the repo)
+
+Candidate model weights for the model benchmark live **outside the repository**, in
+`~/tinto-weights/` (28 GB). Never commit them. `~/tinto-weights/MANIFEST.json` records each
+repository, its pinned revision, its license, and the sha256 verification of every file.
+
+- `whisper.cpp/` — GGML Whisper (large-v3, large-v3-turbo in several quantizations, medium, small, base) and the Silero VAD.
+- `parakeet-tdt-0.6b-v3/`, `canary-1b-v2/` — NVIDIA `.nemo` checkpoints.
+- `Qwen3-ASR-1.7B/`, `Qwen3-ASR-0.6B/`, `granite-speech-4.1-2b/` — Hugging Face checkpoints.
+- Diarization: `speaker-diarization-community-1/` (pyannote), `diarizen-wavlm-large-s80-md*/`,
+  `diar_streaming_sortformer_4spk-v2.1/`, `diar_sortformer_4spk-v1/`, and the current sherpa-onnx
+  baseline in `sherpa-onnx-pyannote-segmentation-3-0/` and `sherpa-onnx-baseline/`.
+- Not downloaded: Cohere Transcribe (gated; needs a Hugging Face login and accepted terms).
+- License caution: DiariZen and Sortformer v1 are non-commercial (CC-BY-NC-4.0); Sortformer v2.1 is
+  `other`. Check before relying on them.
+
+Local test audio goes in `real-audio-test_eraseaftertests/` (git-ignored, private; delete after use).
+The plan for the benchmark is in `odd/pipeline/staged-jobs/`.
+
 ## Before you finish
 
 - Re-read Rule 1 and confirm every file you wrote is in English.
 - Verify the change runs / tests pass where applicable, and report honestly if
   something is skipped or failing.
 - If a decision changed, update the plan in `plans/`.
+
+<!-- BEGIN drbe-template -->
+## Optional skills
+
+You may use these skills when relevant. Existing repository instructions still apply.
+
+- **[drbe-ODD-methodology](.agents/skills/drbe-ODD-methodology/SKILL.md)** — plan,
+  implement, and verify a change, or resume an existing ODD plan.
+- **[drbe-git-flow](.agents/skills/drbe-git-flow/SKILL.md)** — prepare branches,
+  commits, pushes, and pull requests against `main`, and manage `VERSION`, tags, and releases.
+- **[drbe-stack](.agents/skills/drbe-stack/SKILL.md)** — preferred layout, entry points,
+  tools, stack, logger, and deployment for new projects.
+- **[drbe-agents-orchestrator](.agents/skills/drbe-agents-orchestrator/SKILL.md)** — turn
+  an idea into an implemented change with subagents: parallel exploration, ODD plan, one
+  workstation per branch in `/tmp`, implementers and independent reviewers. The subagent roles are
+  defined once in `.agents/roles/drbe-agents-*.md`.
+
+## Language
+
+Code and code comments are always English. Documentation is English unless the user explicitly asks
+for Spanish. A user interface in Spanish is exempt; its code and comments stay English.
+<!-- END drbe-template -->

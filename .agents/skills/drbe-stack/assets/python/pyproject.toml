@@ -1,0 +1,37 @@
+[project]
+name = "<project>"
+dynamic = ["version"]             # read from the VERSION file at the repository root
+requires-python = ">=3.12"
+dependencies = []                 # runtime dependencies only
+
+[project.scripts]
+<package> = "<package>.main:main" # one entry per Python subsystem
+
+[dependency-groups]
+dev = ["pytest", "ruff", "mypy"]  # never in [project] dependencies
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "VERSION"
+pattern = "(?P<version>\\S+)"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/<package>"]      # one entry per Python subsystem
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.mypy]
+strict = true
+files = ["src"]

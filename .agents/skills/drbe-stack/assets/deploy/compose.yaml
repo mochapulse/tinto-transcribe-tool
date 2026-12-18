@@ -1,0 +1,46 @@
+# Web stacks only. A project that depends on USB, drivers or peripherals uses systemd instead.
+# The version comes from the VERSION file:  VERSION=$(cat VERSION) docker compose up --build
+name: <project>
+
+services:
+  db:
+    image: timescale/timescaledb:latest-pg17   # pin an exact tag when the project ships
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set it in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+      POSTGRES_DB: ${POSTGRES_DB:?set it in .env}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  backend:
+    image: <project>-backend:${VERSION:?run with VERSION=$(cat VERSION)}
+    build:
+      context: .
+      dockerfile: container/backend.Dockerfile
+    env_file: .env
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+
+  frontend:
+    image: <project>-frontend:${VERSION:?run with VERSION=$(cat VERSION)}
+    build:
+      context: .
+      dockerfile: container/frontend.Dockerfile
+    depends_on:
+      - backend
+    ports:
+      - "8080:80"
+    restart: unless-stopped
+
+volumes:
+  db-data:

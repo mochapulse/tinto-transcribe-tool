@@ -1,0 +1,38 @@
+[package]
+name = "<project>"
+# No `version` here: the repository's VERSION file is the only source. build.rs reads it and the
+# code uses env!("PROGRAM_VERSION"). Tools that need a package version take it from VERSION
+# (cargo deb --deb-version, cargo wix --install-version).
+edition = "2024"
+rust-version = "1.87"          # env::home_dir is undeprecated from 1.87
+publish = false
+build = "build.rs"
+
+[[bin]]
+name = "<package>"          # one [[bin]] per subsystem
+path = "src/main.rs"
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+chrono-tz = "0.10"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std", "registry"] }
+
+[target.'cfg(windows)'.dependencies]
+enable-ansi-support = "0.2"
+
+[dev-dependencies]
+tempfile = "3"                # dev tools never go in [dependencies]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
