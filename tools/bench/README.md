@@ -193,6 +193,16 @@ build/tools/bench/bench-report --results-dir "$SCRATCH/results" --catalog tools/
 * `bench-report` and `bench-table generate` take `--variant whole|split` (default `whole`) and apply the **rerun rule**:
   when a (task, tier, condition, model, variant) cell has runs tagged `rerun`, only those count in the tables, the picks
   and the exported table; the older runs stay on disk and are listed as superseded in the report (never deleted, D12).
+* **Exclusions (early elimination).** `bench-report` and `bench-table generate` take `--exclude-model ID=reason`
+  (repeatable; the reason is required). An excluded model leaves the pick and the exported candidates; the report lists it
+  under "Excluded models" with the reason, the non-silver tiers it was measured on and its pooled WER there (its rows stay in
+  the tier tables, marked `(excluded)`), and the table records the same in `excluded_models`. Nothing else changes: a model
+  that is not listed and lacks a condition another model has is still `incomplete` and never picked.
+  For the first tier B (maintainer, 2026-12-19) `ggml-large-v3` and `ggml-large-v3-q5_0` are excluded from tier B and from
+  every split run because they are dominated on the whole-recording tiers already run (A, C, D): pooled WER about 70-78%
+  against about 3% for the best, and the slowest RTF (1.2-1.6). The split variant is measured on tier B only (no split
+  runs on tiers C and D), so the selection rests on tier B (whole and split reported separately) with tier C whole as
+  secondary evidence.
 * `bench-report` reads the immutable records of one machine and prints Markdown: one table per task and tier
   (WER, English-term error where the reference has such terms, median RTF over the repeats, peak RAM and VRAM,
   load time, size, status including `does-not-fit`), then the selection.

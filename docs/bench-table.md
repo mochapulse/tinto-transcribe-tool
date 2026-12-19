@@ -51,7 +51,7 @@ decides, and `tinto init` says so.
 * An entry with `"eligible": false` is listed but never picked; it only needs `id`, `kind` and
   `not_eligible_reason`.
 * The generator also writes extra keys the parser ignores: `provisional` (true while tier B is
-  missing), `deciding_tiers`, `deciding_label`, `selection_variant` (`whole` or `split`: how the audio was fed to the models behind the numbers), `reference_machine`, `machines` (hardware of each
+  missing), `deciding_tiers`, `deciding_label`, `excluded_models` (models left out on purpose: id, reason, tiers measured, pooled WER there), `selection_variant` (`whole` or `split`: how the audio was fed to the models behind the numbers), `reference_machine`, `machines` (hardware of each
   machine), `records` (count and sha256 of the run IDs behind the table) and `probe.clip_size_bytes`.
   Candidate numbers come from the reference machine; `probe.rtf` has one entry per machine.
 * All hashes are 64 lowercase hex characters. Numbers are finite and not negative. Unknown extra
