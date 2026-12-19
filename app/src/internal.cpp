@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <system_error>
 
 #ifdef _WIN32
@@ -15,10 +17,10 @@
 #include <unistd.h>
 #endif
 
+#include "json.hpp"
 #include "tinto/job_process.hpp"
 #include "tinto/job_store.hpp"
 #include "tinto/profile.hpp"
-#include "tinto/version.hpp"
 
 namespace tinto::app::internal {
 
@@ -43,23 +45,34 @@ bool ValidId(const std::string& id) {
 std::optional<tinto::Job> FindJob(const std::string& command, const std::string& id,
                                   std::string& error) {
   auto job = ValidId(id) ? tinto::jobs::LoadJob(id) : std::nullopt;
-  if (!job) error = command + ": job " + id + " not found";
-  return job;
-}
-
-std::string UnsupportedJobError(const std::string& command, const tinto::Job& job) {
-  if (job.tinto_version == tinto::kVersion) return {};
-  const auto dir = tinto::jobs::JobDir(job.id);
+  if (job) return job;
+  error = command + ": job " + id + " not found";
+  // A job.json of another format version cannot be read; say so and name the fix. No
+  // migration exists. The tinto version that created a job never matters, only its format.
+  std::error_code ec;
+  if (ValidId(id) && fs::is_regular_file(tinto::jobs::JobFile(id), ec)) {
+    std::ifstream in(tinto::jobs::JobFile(id), std::ios::binary);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const auto doc = nlohmann::json::parse(text, nullptr, false);
+    if (doc.is_object()) {
+      const auto version = doc.find("version");
+      const bool supported = version != doc.end() && version->is_number_integer() &&
+                             version->get<int>() == tinto::kJobFormatVersion;
+      if (!supported) {
+        const auto dir = tinto::jobs::JobDir(id);
 #ifdef _WIN32
-  const std::string remove = "rmdir /s /q \"" + dir.string() + "\"";
+        const std::string remove = "rmdir /s /q \"" + dir.string() + "\"";
 #else
-  const std::string remove = "rm -rf '" + dir.string() + "'";
+        const std::string remove = "rm -rf '" + dir.string() + "'";
 #endif
-  return command + ": ERROR: job " + job.id + " was created by " +
-         (job.tinto_version.empty() ? std::string("an unknown version of tinto")
-                                    : "tinto " + job.tinto_version) +
-         " and this is tinto " + tinto::kVersion + "; its job store is not supported (tinto "
-         "never migrates jobs). Remove it with: " + remove;
+        error = command + ": ERROR: job " + id + " has an unsupported job store format (" +
+                (version != doc.end() ? version->dump() : std::string("no version")) +
+                "; this tinto reads format " + std::to_string(tinto::kJobFormatVersion) +
+                ") and tinto never migrates jobs. Remove it with: " + remove;
+      }
+    }
+  }
+  return std::nullopt;
 }
 
 StageView ViewOf(const tinto::Job& job, tinto::Stage stage) {

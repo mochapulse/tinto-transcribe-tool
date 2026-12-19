@@ -192,10 +192,6 @@ StageResult App::StartOrResume(const char* verb_c, const StageRequest& request,
     result.outcome = Failure(error);
     return result;
   }
-  if (const auto unsupported = internal::UnsupportedJobError(verb, *job); !unsupported.empty()) {
-    result.outcome = Failure(unsupported);
-    return result;
-  }
 
   const auto view = internal::ViewOf(*job, ToCore(stage));
   const std::string prefix = verb + ": " + stage_name + " of job " + request.job_id;

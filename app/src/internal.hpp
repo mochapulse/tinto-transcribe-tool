@@ -17,14 +17,11 @@ tinto::Stage ToCore(Stage stage);
 // accepted (no path separators or dots).
 bool ValidId(const std::string& id);
 
-// Loads a job for a command. On failure sets `error` to the complete message
-// ("<command>: job <id> not found").
+// Loads a job for a command. On failure sets `error` to the complete message:
+// "<command>: job <id> not found", or an ERROR with the removal command when its job.json
+// has an unsupported format version.
 std::optional<tinto::Job> FindJob(const std::string& command, const std::string& id,
                                   std::string& error);
-
-// Empty when the job store entry was created by this version of tinto; otherwise the
-// complete ERROR message with the command that removes it. No migration exists.
-std::string UnsupportedJobError(const std::string& command, const tinto::Job& job);
 
 // A stage that job.json calls `running` while its worker process is gone was interrupted
 // (crash, kill, reboot). It is reported as failed and can be resumed.

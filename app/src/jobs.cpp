@@ -56,10 +56,6 @@ StopResult App::StopStage(const StopRequest& request) {
     result.outcome = Failure(error);
     return result;
   }
-  if (const auto unsupported = internal::UnsupportedJobError("stop", *job); !unsupported.empty()) {
-    result.outcome = Failure(unsupported);
-    return result;
-  }
 
   const std::string prefix = "stop: " + stage_name + " of job " + request.job_id;
   if (!tinto::jobs::IsStageWorkerAlive(request.job_id, stage)) {
@@ -91,10 +87,6 @@ AlignResult App::Align(const AlignRequest& request) {
   const auto job = FindJob("align", request.job_id, error);
   if (!job) {
     result.outcome = Failure(error);
-    return result;
-  }
-  if (const auto unsupported = internal::UnsupportedJobError("align", *job); !unsupported.empty()) {
-    result.outcome = Failure(unsupported);
     return result;
   }
   const auto aligned =
