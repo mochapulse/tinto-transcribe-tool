@@ -21,3 +21,14 @@ target_link_libraries(noise_mix PRIVATE data_common)
 add_executable(test_mixer tests/test_mixer.cpp)
 target_link_libraries(test_mixer PRIVATE data_common)
 add_test(NAME mixer COMMAND test_mixer $<TARGET_FILE:noise_mix>)
+
+add_library(data_lexicon STATIC src/lexicon.cpp)
+target_include_directories(data_lexicon PUBLIC src)
+
+add_executable(select_lang src/select_lang.cpp)
+target_link_libraries(select_lang PRIVATE data_lexicon)
+
+find_program(BASH_PROGRAM bash)
+if(BASH_PROGRAM)
+  add_test(NAME select_lang COMMAND ${BASH_PROGRAM} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_select.sh $<TARGET_FILE:select_lang>)
+endif()
