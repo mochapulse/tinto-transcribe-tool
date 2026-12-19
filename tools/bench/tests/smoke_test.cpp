@@ -95,6 +95,18 @@ int main(int, char** argv) {
       dir / "out6.txt", &code);
   CHECK(code != 0);
 
+  // --split-sec is for the whisper runner only and must be a sane chunk length; neither case writes a record.
+  for (const char* bad : {"fake", "fake-diarize"}) {
+    Run("\"" + exe + "\" " + bad + " \"" + (dir / "a.wav").string() + "\" \"" + (dir / "ref.txt").string() +
+            "\" --results-dir \"" + results + "\" --split-sec 20",
+        dir / "out7.txt", &code);
+    CHECK(code != 0);
+  }
+  Run("\"" + exe + "\" whisper \"" + (dir / "a.wav").string() + "\" \"" + (dir / "ref.txt").string() +
+          "\" --results-dir \"" + results + "\" --model-file x --split-sec 99",
+      dir / "out8.txt", &code);
+  CHECK(code != 0);
+
   // Usage errors exit 1 and write nothing.
   Run("\"" + exe + "\" nope \"" + (dir / "a.wav").string() + "\" \"" + (dir / "ref.txt").string() + "\"",
       dir / "out4.txt", &code);

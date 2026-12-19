@@ -19,7 +19,8 @@ add_library(tinto_bench STATIC
   src/catalog.cpp
   src/runner.cpp
   src/results.cpp
-  src/report.cpp)
+  src/report.cpp
+  src/split.cpp)
 target_include_directories(tinto_bench PUBLIC include)
 # nlohmann json is vendored with the core; only the header is reused.
 target_include_directories(tinto_bench PRIVATE "${CMAKE_SOURCE_DIR}/core/vendor")
@@ -54,7 +55,7 @@ endif()
 # --- end T14 ---
 
 if(BUILD_TESTING)
-  foreach(name text metrics sampler results catalog report)
+  foreach(name text metrics sampler results catalog report split)
     add_executable(bench-${name}-test tests/${name}_test.cpp)
     target_link_libraries(bench-${name}-test PRIVATE tinto_bench)
     target_include_directories(bench-${name}-test PRIVATE "${CMAKE_SOURCE_DIR}/core/vendor")

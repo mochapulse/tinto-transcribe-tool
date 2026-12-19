@@ -36,7 +36,7 @@ using namespace tinto::bench;
 
 void Usage() {
   std::cerr << "usage: bench-run <runner> <wav> <reference> [--results-dir DIR] [--model-file FILE]\n"
-               "                 [--model-id ID] [--tag KEY=VALUE]...\n"
+               "                 [--model-id ID] [--tag KEY=VALUE]... [--split-sec N]\n"
                "                 [--segmentation FILE] [--embedding FILE] [--threads N] [--speakers N]\n"
                "runners: fake (echoes the reference text), fake-diarize (echoes reference turns),\n"
                "         whisper (whisper.cpp, needs --model-file; only when built with TINTO_WITH_WHISPER)"
@@ -46,6 +46,8 @@ void Usage() {
                "\n"
                "reference: UTF-8 text for transcription, or lines 'start end speaker' for diarization;\n"
                "           '-' means no diarization reference (turns and speaker count, no DER)\n"
+               "--split-sec N: whisper only; decode pause-aligned chunks of at most N seconds instead of the whole recording\n"
+               "              (recorded as chunking=... and tag.variant=split)\n"
                "results-dir default: tools/bench/results (git-ignored)\n";
 }
 
@@ -77,6 +79,7 @@ int main(int argc, char** argv) {
   std::string model_id;
   std::string segmentation, embedding;
   int threads = 4, speakers = 0;
+  double split_sec = 0;
   std::map<std::string, std::string> tags;  // --tag key=value, stored as settings "tag.<key>"
   for (int i = 4; i < argc; ++i) {
     const std::string arg = argv[i];
@@ -92,6 +95,13 @@ int main(int argc, char** argv) {
         return 1;
       }
       (arg == "--threads" ? threads : speakers) = static_cast<int>(v);
+    } else if (arg == "--split-sec" && i + 1 < argc) {
+      char* end = nullptr;
+      split_sec = std::strtod(argv[++i], &end);
+      if (*end != '\0' || split_sec < 5 || split_sec > 30) {  // whisper decodes 30 s windows
+        std::cerr << "--split-sec must be between 5 and 30\n";
+        return 1;
+      }
     } else if (arg == "--tag" && i + 1 < argc) {
       const std::string kv = argv[++i];
       const std::size_t eq = kv.find('=');
@@ -106,6 +116,11 @@ int main(int argc, char** argv) {
     }
   }
 
+  if (split_sec > 0 && runner_name != "whisper") {
+    std::cerr << "--split-sec applies to the whisper runner only\n";
+    return 1;
+  }
+  if (split_sec > 0) tags["variant"] = "split";
   const bool no_reference = reference_path == "-";
   std::string reference_text;
 #ifndef TINTO_WITH_WHISPER
@@ -146,7 +161,7 @@ int main(int argc, char** argv) {
       std::cerr << "whisper runner needs --model-file\n";
       return 1;
     }
-    real_runner = MakeWhisperRunner(model_file, model_id);
+    real_runner = MakeWhisperRunner(model_file, model_id, split_sec);
     reference.text = reference_text;
 #else
     std::cerr << "whisper runner is not available: built without TINTO_WITH_WHISPER\n";
