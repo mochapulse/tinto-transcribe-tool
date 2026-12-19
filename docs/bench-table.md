@@ -72,6 +72,13 @@ hosted, so `tinto calibrate` needs `--clip` for now. The table has no eligible d
 (no DER reference yet), so the built-in diarization default decides. `bench-table validate` reports
 these three gaps as warnings.
 
+**Honest limits of the table's inputs.** Tier B (mTEDx) has not been run on every candidate yet. Where it exists it is
+small: 6 excerpts, 1027 s, 1491 reference words, taken alphabetically from a pool ranked by English share, not
+hand-picked, so a selection made on it is weak evidence. Its measured English-term share is 2.28% (per talk 3.0, 3.9, 4.2,
+0.3, 0 and 1.8%), below the 5-15% target of D7, which the maintainer accepted as is on 2026-12-19 (D7 closed; Bangor Miami is not downloaded). The `split` variant used to avoid
+decoder repetition loops is an approximate energy-based pause split (20 s chunks by default), not a VAD. A table whose
+`selection_variant` is `split` says so in that key.
+
 ## Selection rule
 
 Per stage, among eligible candidates that fit the machine:

@@ -181,6 +181,15 @@ build/tools/bench/bench-report --results-dir "$SCRATCH/results" --catalog tools/
   (new whisper runs tagged `rerun=label`, counted separately, so a repeat on an idle machine is recorded next to the
   old ones). Both skip diarization. Reason for the split variant: on long stitched input the greedy decoder can fall
   into a repetition loop, which scores a WER above 100% and says nothing about model quality.
+* **Tier B as measured (read this before trusting a pick).** The first tier B is 6 mTEDx excerpts of at most 200 s
+  (1027 s, 1491 reference words), the first 6 talks of an English-share-ranked pool of 1 h, taken in alphabetical order,
+  not hand-picked. Their measured English-term share is **2.28%** overall (per talk 3.0, 3.9, 4.2, 0.3, 0 and 1.8%), below
+  the 5-15% target of D7: no selection of mTEDx talks reaches it (0.14% over all talks, 4.5% at most per talk), so the maintainer accepted
+  tier B as it is on 2026-12-19 (D7 closed; Bangor Miami is not downloaded). Tier B is labelled with its real share. Tier B is small and its references are
+  subtitles with untranscribed stretches (1.45 words per second), so a selection made on it is weak evidence.
+* The `split` variant is an approximate **energy-based pause split** (20 s chunks by default, cut at the quietest 200 ms of
+  the last 40% of each chunk), not a voice-activity detector. It bounds a repetition loop to one chunk; it does not
+  reproduce the product's VAD gate.
 * `bench-report` and `bench-table generate` take `--variant whole|split` (default `whole`) and apply the **rerun rule**:
   when a (task, tier, condition, model, variant) cell has runs tagged `rerun`, only those count in the tables, the picks
   and the exported table; the older runs stay on disk and are listed as superseded in the report (never deleted, D12).
