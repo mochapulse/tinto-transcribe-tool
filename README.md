@@ -49,10 +49,17 @@ curl -fsSL https://raw.githubusercontent.com/mochapulse/tinto-transcribe-tool/ma
 irm https://raw.githubusercontent.com/mochapulse/tinto-transcribe-tool/main/install/install.ps1 | iex
 ```
 
-Initial setup downloads about 1.4 GB for the four Whisper qualities, Silero VAD,
-and both speaker-labeling models. Existing files are verified before reuse.
+`tinto init` calibrates this PC: quality comes from the shipped `bench-table.json`, and
+calibration measures speed only. It downloads the small probe model and a short clip, times
+the probe, predicts every candidate's speed, and downloads only the winning transcription
+model plus Silero VAD and the speaker-labeling models. Downloads resume after an
+interruption and are checked against their SHA-256 before they are published. Without
+network, or when anything fails, `init` uses the built-in default pick and says so; the
+profile records the `decision_source` (`calibration`, `bench-table` or `builtin`).
+`tinto calibrate` re-runs the selection (`--lazy` picks without downloading, `--verify` checks
+the winner's real speed, `--clip <wav>` uses a local clip).
 Use `tinto health` for a quick setup check and `tinto doctor` for details.
-Use the installer’s `-n` option or `tinto init -n` to skip model downloads.
+Use the installer’s `-n` option or `tinto init -n` to skip calibration and model downloads.
 
 <details>
 <summary>Installer options (test a branch, update, uninstall)</summary>
@@ -97,7 +104,8 @@ diarization option for a build without speaker labeling.
 ## Usage
 
 ```sh
-tinto init                                 # write the profile (one model per stage) and download all models
+tinto init                                 # write the profile, calibrate this PC and download the picked model
+tinto calibrate                            # re-measure this PC's speed and update the model pick
 tinto health                               # check the setup
 tinto doctor                               # verify checksums and show diagnostics
 tinto record                               # record speech into a new job; prints its ID

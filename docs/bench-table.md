@@ -22,6 +22,7 @@ decides, and `tinto init` says so.
   "probe": {
     "id": "ggml-base-q5_1", "sha256": "<64 hex>", "file_size_bytes": 59707625,
     "clip_id": "<clip name>", "clip_license": "CC0-1.0", "clip_sha256": "<64 hex>",
+    "clip_url": "https://example.org/clip.wav",
     "rtf": [ { "machine_key": "m-0123456789ab", "device": "cpu", "rtf": 0.21 } ]
   },
   "candidates": [
@@ -62,3 +63,28 @@ Per stage, among eligible candidates that fit the machine:
 3. **Speed:** the pick is the finalist with the lowest `reference_rtf`; ties go to the smaller file.
 
 There is no RTF threshold. When nothing fits, the stage falls back to the built-in default table.
+
+## Calibration on a new PC (`tinto init`, `tinto calibrate`)
+
+Quality comes from this table; calibration measures speed only (plan D9, D11, T21).
+
+1. Detect the hardware (including VRAM), apply the fit gate and keep the finalists (the lookup above).
+   With one finalist the table pick stands and nothing is timed (`decision_source` `bench-table`).
+2. Download the probe model (`probe.id`, a ggml file from the whisper.cpp repository) and the
+   calibration clip (`probe.clip_url`, optional in the schema; checked against `clip_sha256`;
+   `--clip <wav>` replaces it with a local mono 16 kHz WAV).
+3. Time the probe on the clip on this machine, once per device present among the finalists.
+4. Predict each finalist's RTF as `reference_rtf * probe_rtf_here / probe_rtf_reference`, with a separate
+   factor for `cpu` and `gpu` candidates. `probe_rtf_reference` is the geometric mean of the table's
+   `probe.rtf` entries of that device. Finalists of a device that cannot be timed are dropped.
+5. Pick the fastest predicted finalist (ties to the smaller file) and download only it
+   (resumable HTTP range, sha256-checked, published atomically into `~/.tinto/models/`;
+   `--lazy` only records the pick).
+6. `--verify` times the winner. A measured RTF above `kVerifyRtfTolerance` (2x) times the
+   prediction rejects it and the next finalist is downloaded and timed; if every finalist is far
+   off, the fastest measured one is kept.
+
+Without network, without a valid table, or on any failure, the built-in default pick is used
+and printed (`decision_source` `builtin`). The production timer runs whisper.cpp on the build's
+own backend, so it times `gpu` on a machine with an accelerator and `cpu` otherwise; candidates of
+the other device are not predicted on that machine until T22 validates a cross-device method.

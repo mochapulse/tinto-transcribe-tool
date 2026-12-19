@@ -127,6 +127,13 @@ BenchProbe ParseProbe(const json& obj, const std::string& where) {
   p.clip_id = String(obj, where, "clip_id");
   p.clip_license = String(obj, where, "clip_license");
   p.clip_sha256 = Sha256(obj, where, "clip_sha256");
+  // Optional: where the calibration clip is downloaded from (HTTPS only).
+  if (const auto it = obj.find("clip_url"); it != obj.end()) {
+    if (!it->is_string() || it->get<std::string>().rfind("https://", 0) != 0) {
+      Fail(where, "'clip_url' must be an https:// URL");
+    }
+    p.clip_url = it->get<std::string>();
+  }
   const json& list = Field(obj, where, "rtf");
   if (!list.is_array()) Fail(where, "'rtf' must be an array");
   for (std::size_t i = 0; i < list.size(); ++i) {

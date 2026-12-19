@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <iosfwd>
+#include <string>
 #include <vector>
 
 namespace tinto {
@@ -22,8 +23,19 @@ ModelState InspectModel(const std::filesystem::path& file, const ModelAsset& ass
 const char* ToString(ModelState state);
 bool ModelDownloaderAvailable();
 
+// Building blocks shared with the resumable downloader (downloader.hpp).
+// SHA-256 of a file as 64 lowercase hex characters; empty when it cannot be read.
+std::string Sha256OfFile(const std::filesystem::path& file);
+// HTTPS-only transfer of `url` into `file` with curl; `resume` continues after the bytes
+// already in `file` (HTTP range). Returns false on any failure.
+bool CurlFetch(const std::string& url, const std::filesystem::path& file, bool resume);
+
 // Populate the model cache for the features compiled into this binary.
 // Downloads only absent or invalid files and never publishes a partial file.
 void InstallModels(std::ostream& progress);
+
+// Same, for the models every build needs whatever the transcription pick is (the Silero VAD
+// and the diarization models). The transcription model comes from calibration.
+void InstallSupportModels(std::ostream& progress);
 
 }  // namespace tinto
