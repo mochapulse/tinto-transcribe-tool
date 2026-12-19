@@ -381,7 +381,7 @@ std::string Slurp(const fs::path& p) {
 
 // Writes a results folder the CLI can read and compares its output with the library's.
 void TestCommandLine(const std::string& exe) {
-  const fs::path root = fs::temp_directory_path() / "tinto-bench-table-test";
+  const fs::path root = fs::temp_directory_path() / "tinto-bench-table-gen-test";
   fs::remove_all(root);
   const TableConfig config = Config();
   const fs::path runs = root / "results" / config.machines[0].key / "runs";
