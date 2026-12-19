@@ -1,0 +1,10 @@
+# Diarization candidates (plan staged-jobs: D10, Q9, Q10). Tab-separated:
+# id<TAB>eligibility<TAB>format<TAB>license<TAB>reason
+# eligibility is 'eligible' or 'not-eligible'. Only eligible rows get a runner. Nothing is downloaded:
+# a not-eligible row becomes eligible only when a published ONNX export is confirmed.
+sherpa-onnx-baseline	eligible	onnx	pyannote-segmentation-3-0 (MIT) + NeMo TitaNet small (CC-BY-4.0)	Current product pipeline (pyannote segmentation 3.0 int8 + TitaNet small embedding, sherpa-onnx); weights in ~/tinto-weights/sherpa-onnx-pyannote-segmentation-3-0 and sherpa-onnx-baseline. Automatic speaker count over-clusters (documented).
+pyannote-community-1	not-eligible	bin	see MANIFEST.json	PyTorch .bin weights; no published ONNX export confirmed; D10 forbids Python and Q9 forbids new downloads.
+diarizen-wavlm-large-s80-md-v2	not-eligible	bin	CC-BY-NC-4.0 (non-commercial)	PyTorch .bin weights; no published ONNX export confirmed; non-commercial licence; D10 forbids Python.
+diarizen-wavlm-large-s80-md	not-eligible	bin	CC-BY-NC-4.0 (non-commercial)	PyTorch .bin weights; no published ONNX export confirmed; non-commercial licence; D10 forbids Python.
+sortformer-streaming-4spk-v2.1	not-eligible	nemo	other (check before use)	NeMo .nemo checkpoint; no published ONNX export confirmed; weak beyond four speakers; D10 forbids Python.
+sortformer-4spk-v1	not-eligible	nemo	CC-BY-NC-4.0 (non-commercial)	NeMo .nemo checkpoint; no published ONNX export confirmed; non-commercial licence; weak beyond four speakers; D10 forbids Python.
