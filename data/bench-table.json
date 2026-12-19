@@ -1,0 +1,254 @@
+{
+  "schema_version": 1,
+  "generated": "2026-12-19T09:59:12Z",
+  "tinto_version": "0.2.0",
+  "provisional": true,
+  "deciding_tiers": [
+    "D",
+    "C"
+  ],
+  "deciding_label": "provisional: tiers D+C (tier B not available)",
+  "reference_machine": "m-e5f9762bbc0c",
+  "machines": [
+    {
+      "machine_key": "m-e5f9762bbc0c",
+      "cpu": "12th Gen Intel(R) Core(TM) i5-12450H",
+      "threads": 12,
+      "ram_gb": 7,
+      "vram_mb": 4096,
+      "accel": "cuda"
+    }
+  ],
+  "records": {
+    "count": 75,
+    "sha256": "14b299cb60404fde17afd4aa88ed6190e0315832ea49db754ab5401460cdde9d"
+  },
+  "probe": {
+    "id": "ggml-base-q5_1",
+    "sha256": "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898",
+    "file_size_bytes": 59707625,
+    "clip_id": "openslr-slr61-es-ar-female-30s",
+    "clip_license": "CC-BY-SA-4.0",
+    "clip_sha256": "2c162cbddeecbf24b8527dcfaa6549d2253a7dafcb551dcea7a2f44ccee10df8",
+    "clip_size_bytes": 960044,
+    "rtf": [
+      {
+        "machine_key": "m-e5f9762bbc0c",
+        "device": "cpu",
+        "rtf": 0.046869
+      }
+    ]
+  },
+  "candidates": [
+    {
+      "id": "ggml-base-q5_1",
+      "kind": "transcription",
+      "eligible": true,
+      "variant": "q5_1",
+      "model_version": "base",
+      "quantization": "q5_1",
+      "engine": "whisper.cpp",
+      "engine_version": "c1a24047871444999b79f5e8612828f45881ae12",
+      "license": "mit",
+      "device": "cpu",
+      "file_size_bytes": 59707625,
+      "sha256": "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898",
+      "wer": 0.16662,
+      "peak_ram_mb": 342.0,
+      "peak_vram_mb": 0.0,
+      "reference_rtf": 0.046869
+    },
+    {
+      "id": "ggml-large-v3",
+      "kind": "transcription",
+      "eligible": true,
+      "variant": "f16",
+      "model_version": "large-v3",
+      "quantization": "f16",
+      "engine": "whisper.cpp",
+      "engine_version": "c1a24047871444999b79f5e8612828f45881ae12",
+      "license": "mit",
+      "device": "cpu",
+      "file_size_bytes": 3095033483,
+      "sha256": "64d182b440b98d5203c4f9bd541544d84c605196c4f7b845dfa11fb23594d1e2",
+      "wer": 0.703744,
+      "peak_ram_mb": 4066.0,
+      "peak_vram_mb": 8.0,
+      "reference_rtf": 1.314778
+    },
+    {
+      "id": "ggml-large-v3-q5_0",
+      "kind": "transcription",
+      "eligible": true,
+      "variant": "q5_0",
+      "model_version": "large-v3",
+      "quantization": "q5_0",
+      "engine": "whisper.cpp",
+      "engine_version": "c1a24047871444999b79f5e8612828f45881ae12",
+      "license": "mit",
+      "device": "cpu",
+      "file_size_bytes": 1081140203,
+      "sha256": "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1",
+      "wer": 0.775063,
+      "peak_ram_mb": 2146.0,
+      "peak_vram_mb": 0.0,
+      "reference_rtf": 1.148553
+    },
+    {
+      "id": "ggml-large-v3-turbo",
+      "kind": "transcription",
+      "eligible": true,
+      "variant": "f16",
+      "model_version": "large-v3-turbo",
+      "quantization": "f16",
+      "engine": "whisper.cpp",
+      "engine_version": "c1a24047871444999b79f5e8612828f45881ae12",
+      "license": "mit",
+      "device": "cpu",
+      "file_size_bytes": 1624555275,
+      "sha256": "1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69",
+      "wer": 0.221057,
+      "peak_ram_mb": 1963.0,
+      "peak_vram_mb": 0.0,
+      "reference_rtf": 0.795713
+    },
+    {
+      "id": "ggml-large-v3-turbo-q5_0",
+      "kind": "transcription",
+      "eligible": true,
+      "variant": "q5_0",
+      "model_version": "large-v3-turbo",
+      "quantization": "q5_0",
+      "engine": "whisper.cpp",
+      "engine_version": "c1a24047871444999b79f5e8612828f45881ae12",
+      "license": "mit",
+      "device": "cpu",
+      "file_size_bytes": 574041195,
+      "sha256": "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
+      "wer": 0.12037,
+      "peak_ram_mb": 961.0,
+      "peak_vram_mb": 0.0,
+      "reference_rtf": 0.912529
+    },
+    {
+      "id": "ggml-large-v3-turbo-q8_0",
+      "kind": "transcription",
+      "eligible": true,
+      "variant": "q8_0",
+      "model_version": "large-v3-turbo",
+      "quantization": "q8_0",
+      "engine": "whisper.cpp",
+      "engine_version": "c1a24047871444999b79f5e8612828f45881ae12",
+      "license": "mit",
+      "device": "cpu",
+      "file_size_bytes": 874188075,
+      "sha256": "317eb69c11673c9de1e1f0d459b253999804ec71ac4c23c17ecf5fbe24e259a1",
+      "wer": 0.230389,
+      "peak_ram_mb": 1248.0,
+      "peak_vram_mb": 0.0,
+      "reference_rtf": 0.622942
+    },
+    {
+      "id": "ggml-medium-q5_0",
+      "kind": "transcription",
+      "eligible": true,
+      "variant": "q5_0",
+      "model_version": "medium",
+      "quantization": "q5_0",
+      "engine": "whisper.cpp",
+      "engine_version": "c1a24047871444999b79f5e8612828f45881ae12",
+      "license": "mit",
+      "device": "cpu",
+      "file_size_bytes": 539212467,
+      "sha256": "19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f",
+      "wer": 0.030245,
+      "peak_ram_mb": 1270.0,
+      "peak_vram_mb": 0.0,
+      "reference_rtf": 0.468553
+    },
+    {
+      "id": "ggml-small-q5_1",
+      "kind": "transcription",
+      "eligible": true,
+      "variant": "q5_1",
+      "model_version": "small",
+      "quantization": "q5_1",
+      "engine": "whisper.cpp",
+      "engine_version": "c1a24047871444999b79f5e8612828f45881ae12",
+      "license": "mit",
+      "device": "cpu",
+      "file_size_bytes": 190085487,
+      "sha256": "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
+      "wer": 0.065118,
+      "peak_ram_mb": 610.0,
+      "peak_vram_mb": 0.0,
+      "reference_rtf": 0.459405
+    },
+    {
+      "id": "cohere-transcribe",
+      "kind": "transcription",
+      "eligible": false,
+      "not_eligible_reason": "gated model, not downloaded, and no ONNX or ggml version (D10, Q9)"
+    },
+    {
+      "id": "diarizen-wavlm-large-s80-md",
+      "kind": "diarization",
+      "eligible": false,
+      "not_eligible_reason": "PyTorch .bin weights; no published ONNX export confirmed; non-commercial licence; D10 forbids Python."
+    },
+    {
+      "id": "diarizen-wavlm-large-s80-md-v2",
+      "kind": "diarization",
+      "eligible": false,
+      "not_eligible_reason": "PyTorch .bin weights; no published ONNX export confirmed; non-commercial licence; D10 forbids Python."
+    },
+    {
+      "id": "hf-Qwen3-ASR-0.6B",
+      "kind": "transcription",
+      "eligible": false,
+      "not_eligible_reason": "safetensors only: no ONNX or ggml version (D10, Q9)"
+    },
+    {
+      "id": "hf-Qwen3-ASR-1.7B",
+      "kind": "transcription",
+      "eligible": false,
+      "not_eligible_reason": "safetensors only: no ONNX or ggml version (D10, Q9)"
+    },
+    {
+      "id": "hf-granite-speech-4.1-2b",
+      "kind": "transcription",
+      "eligible": false,
+      "not_eligible_reason": "safetensors only: no ONNX or ggml version (D10, Q9)"
+    },
+    {
+      "id": "nemo-canary-1b-v2",
+      "kind": "transcription",
+      "eligible": false,
+      "not_eligible_reason": ".nemo checkpoint only: no ONNX or ggml version (D10, Q9)"
+    },
+    {
+      "id": "nemo-parakeet-tdt-0.6b-v3",
+      "kind": "transcription",
+      "eligible": false,
+      "not_eligible_reason": ".nemo checkpoint only: no ONNX or ggml version on disk (D10, Q9); a sherpa-onnx package would need a download (Q10)"
+    },
+    {
+      "id": "pyannote-community-1",
+      "kind": "diarization",
+      "eligible": false,
+      "not_eligible_reason": "PyTorch .bin weights; no published ONNX export confirmed; D10 forbids Python and Q9 forbids new downloads."
+    },
+    {
+      "id": "sortformer-4spk-v1",
+      "kind": "diarization",
+      "eligible": false,
+      "not_eligible_reason": "NeMo .nemo checkpoint; no published ONNX export confirmed; non-commercial licence; weak beyond four speakers; D10 forbids Python."
+    },
+    {
+      "id": "sortformer-streaming-4spk-v2.1",
+      "kind": "diarization",
+      "eligible": false,
+      "not_eligible_reason": "NeMo .nemo checkpoint; no published ONNX export confirmed; weak beyond four speakers; D10 forbids Python."
+    }
+  ]
+}

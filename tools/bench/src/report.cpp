@@ -81,6 +81,7 @@ bool ParseRunRecord(const std::string& text, RunRecord* r) {
     r->model_sha256 = model.value("file_sha256", "");
     r->settings_hash = Sha256Hex(settings.dump());
     r->git_commit = record.contains("tool") ? record["tool"].value("git_commit", "") : "";
+    r->tinto_version = record.contains("tool") ? record["tool"].value("tinto_version", "") : "";
     r->started_utc = record.contains("timestamps") ? record["timestamps"].value("started_utc", "") : "";
     r->error = record.contains("error") && record["error"].is_string() ? record["error"].get<std::string>() : "";
     if (record.contains("output") && record["output"].is_object() && record["output"].contains("text") &&

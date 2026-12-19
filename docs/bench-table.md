@@ -2,8 +2,10 @@
 
 The distributable result of the model benchmark (plan `odd/pipeline/staged-jobs`, D9, D11, T20).
 `tinto init` reads it to choose one transcription model and one diarization model for the detected
-hardware. The C++ parser and lookup are in `core/include/tinto/bench_table.hpp`. The generator that
-produces the file from the benchmark runs is a separate task (T20).
+hardware. The C++ parser and lookup are in `core/include/tinto/bench_table.hpp`. The generator and
+validator (`bench-table generate|validate`, T20) are documented in
+[`tools/bench/README.md`](../tools/bench/README.md); the current table, generated from the first full
+benchmark run, is [`data/bench-table.json`](../data/bench-table.json).
 
 ## Where it is looked up
 
@@ -48,10 +50,25 @@ decides, and `tinto init` says so.
   candidate never fits a machine without a GPU.
 * An entry with `"eligible": false` is listed but never picked; it only needs `id`, `kind` and
   `not_eligible_reason`.
+* The generator also writes extra keys the parser ignores: `provisional` (true while tier B is
+  missing), `deciding_tiers`, `deciding_label`, `reference_machine`, `machines` (hardware of each
+  machine), `records` (count and sha256 of the run IDs behind the table) and `probe.clip_size_bytes`.
+  Candidate numbers come from the reference machine; `probe.rtf` has one entry per machine.
 * All hashes are 64 lowercase hex characters. Numbers are finite and not negative. Unknown extra
   keys are ignored, so the file can carry data for other tools.
 * The parser rejects the whole table when a required field is missing or has the wrong type, with a
   message naming the field (for example `candidates[2]: 'sha256' must be 64 lowercase hex characters`).
+
+## Current table (provisional)
+
+`data/bench-table.json` holds the first real numbers: one CPU-only WSL machine, tiers D+C (tier B is
+not available yet), so `provisional` is true and the picks are not final. Every candidate was measured
+on the CPU; no GPU entry exists until a GPU build is benchmarked (T22 and the native Windows run).
+The calibration clip is a 30 s Spanish clip cut from OpenSLR SLR61 (CC-BY-SA-4.0, attribution to the
+OpenSLR corpus); its sha256 and licence are recorded, but `probe.clip_url` is empty until the clip is
+hosted, so `tinto calibrate` needs `--clip` for now. The table has no eligible diarization candidate
+(no DER reference yet), so the built-in diarization default decides. `bench-table validate` reports
+these three gaps as warnings.
 
 ## Selection rule
 

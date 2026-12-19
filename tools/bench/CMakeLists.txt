@@ -108,3 +108,29 @@ if(BUILD_TESTING AND NOT WIN32)
   endif()
 endif()
 # --- end T16 ----------------------------------------------------------------------------------
+
+# --- T20: bench-table generator and validator -------------------------------------------------
+# The engine version recorded in the table is the whisper.cpp revision pinned by the product build.
+file(STRINGS "${CMAKE_SOURCE_DIR}/CMakeLists.txt" TINTO_WHISPER_PIN_LINE REGEX "GIT_TAG +[0-9a-f]+")
+string(REGEX MATCH "[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]+" TINTO_BENCH_WHISPER_PIN "${TINTO_WHISPER_PIN_LINE}")
+add_library(tinto_bench_table STATIC src/table.cpp)
+target_link_libraries(tinto_bench_table PUBLIC tinto_bench tinto_core)
+target_include_directories(tinto_bench_table PRIVATE "${CMAKE_SOURCE_DIR}/core/vendor")
+if(MSVC)
+  target_compile_options(tinto_bench_table PRIVATE /W4 /utf-8)
+else()
+  target_compile_options(tinto_bench_table PRIVATE -Wall -Wextra)
+endif()
+add_executable(bench-table src/bench_table_cli.cpp)
+target_link_libraries(bench-table PRIVATE tinto_bench_table)
+target_include_directories(bench-table PRIVATE "${CMAKE_SOURCE_DIR}/core/vendor")
+target_compile_definitions(bench-table PRIVATE TINTO_BENCH_WHISPER_PIN="${TINTO_BENCH_WHISPER_PIN}")
+if(BUILD_TESTING)
+  add_executable(bench-table-gen-test tests/table_test.cpp)
+  target_link_libraries(bench-table-gen-test PRIVATE tinto_bench_table)
+  target_include_directories(bench-table-gen-test PRIVATE "${CMAKE_SOURCE_DIR}/core/vendor")
+  # The committed table generated from the real T16 runs; the lookup test reads it.
+  add_test(NAME bench-table-gen COMMAND bench-table-gen-test "${CMAKE_SOURCE_DIR}/data/bench-table.json"
+    $<TARGET_FILE:bench-table>)
+endif()
+# --- end T20 ----------------------------------------------------------------------------------
