@@ -76,6 +76,7 @@ int main() {
 
   // JSON round trip preserves every field.
   Job job;
+  job.tinto_version = "9.8.7";
   job.id = "20261218T175800Z-abc123";
   job.created = "2026-12-18T17:58:00Z";
   job.config_snapshot = "{\"quality\":\"fast\"}";
@@ -85,12 +86,22 @@ int main() {
   job.record = {S::kRunning, 12.5, "cp-r", ""};
   job.transcribe = {S::kFailed, 40.0, "cp-t", "oops \"quoted\""};
   job.diarize = {S::kPaused, 0.0, "", ""};
+  {
+    // A job.json written before the version was recorded still reads, with no version.
+    auto doc = tinto::ToJson(job);
+    const auto at = doc.find("\"tinto_version\"");
+    const auto line_end = doc.find('\n', at);
+    doc.erase(at, line_end - at + 1);
+    const auto old = tinto::FromJson(doc);
+    Check(old.has_value() && old->tinto_version.empty(), "job.json without a version reads");
+  }
   const std::string text = tinto::ToJson(job);
   const auto back = tinto::FromJson(text);
   Check(back.has_value(), "round trip parses");
   if (back) {
     Check(back->version == tinto::kJobFormatVersion, "version kept");
     Check(back->id == job.id && back->created == job.created, "id/created kept");
+    Check(back->tinto_version == "9.8.7", "creating tinto version kept");
     Check(back->config_snapshot == job.config_snapshot, "config kept");
     Check(back->committed_frames == job.committed_frames, "watermark kept");
     Check(back->transcription_model == "ggml-small" && back->diarization_model.empty(),

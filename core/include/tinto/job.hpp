@@ -45,6 +45,7 @@ struct StageStatus {
 
 struct Job {
   int version = kJobFormatVersion;
+  std::string tinto_version;         // tinto version that created the job; empty if unknown
   std::string id;
   std::string created;               // ISO-8601 UTC, e.g. 2026-12-18T17:58:00Z
   std::string config_snapshot;       // opaque (JSON text) config at creation

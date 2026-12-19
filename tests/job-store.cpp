@@ -12,6 +12,7 @@
 
 #include "tinto/job_store.hpp"
 #include "tinto/paths.hpp"
+#include "tinto/version.hpp"
 
 #ifndef _WIN32
 #include <signal.h>
@@ -75,6 +76,7 @@ int main(int argc, char** argv) {
   job.transcription_model = "m1";
   Check(jobs::CreateJob(job), "CreateJob");
   Check(!job.id.empty() && !job.created.empty(), "CreateJob fills id and created");
+  Check(job.tinto_version == tinto::kVersion, "CreateJob records the creating tinto version");
   Check(fs::exists(jobs::JobFile(job.id)), "job.json exists under jobs/<id>/");
   Check(jobs::JobFile(job.id) == scratch / "jobs" / job.id / "job.json", "layout");
   {

@@ -9,6 +9,7 @@
 #include <system_error>
 
 #include "tinto/paths.hpp"
+#include "tinto/version.hpp"
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -172,6 +173,7 @@ bool CreateJob(Job& job) {
     // create_directory reports false (no error) when it already exists.
     if (fs::create_directory(JobDir(id), ec) && !ec) {
       job.id = id;
+      job.tinto_version = kVersion;
       job.created = FormatUtc(now, "%Y-%m-%dT%H:%M:%SZ");
       if (SaveJob(job)) return true;
       fs::remove_all(JobDir(id), ec);
