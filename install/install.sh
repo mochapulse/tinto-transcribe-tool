@@ -154,9 +154,12 @@ github_api() {
   curl -fsSL --retry 3 -H 'User-Agent: tinto-installer' ${curl_auth[@]+"${curl_auth[@]}"} "$1"
 }
 
+# The API may return the JSON on one line, so match the field instead of a whole line.
+release_tag() { grep -o '"tag_name": *"[^"]*"' | head -n1 | sed 's/^[^:]*: *"//; s/"$//' || true; }
+
 if [[ "$update" == true ]]; then
   latest=$(github_api "https://api.github.com/repos/$repo/releases/latest" |
-    sed -n 's/^[[:space:]]*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p')
+    release_tag)
   [[ "$latest" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 'invalid or unavailable release version'
   if [[ -x "$app_dir/tinto" ]] && current=$("$app_dir/tinto" -v 2>/dev/null) &&
      [[ "$current" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -191,7 +194,7 @@ if [[ -z "$package" ]]; then
   else
     if [[ -z "$version" ]]; then
       version=$(github_api "https://api.github.com/repos/$repo/releases/latest" |
-        sed -n 's/^[[:space:]]*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p')
+        release_tag)
     fi
     [[ "$version" == v* ]] || version="v$version"
     [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 'invalid or unavailable release version'
