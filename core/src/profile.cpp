@@ -93,16 +93,38 @@ int DetectPhysicalCores() {
   return cores;
 }
 
-// Total VRAM through nvidia-smi when it is on PATH; 0 otherwise.
-int DetectVramMb() {
-  FILE* pipe = _popen((std::string(kVramCommand) + " 2>nul").c_str(), "r");
-  if (pipe == nullptr) return 0;
+// One name per non-empty line of nvidia-smi's csv output, joined with "; ".
+std::string JoinGpuNames(const std::string& text) {
+  std::string joined;
+  std::istringstream in(text);
+  for (std::string line; std::getline(in, line);) {
+    const auto begin = line.find_first_not_of(" \t\r\n");
+    if (begin == std::string::npos) continue;
+    const auto end = line.find_last_not_of(" \t\r\n");
+    if (!joined.empty()) joined += "; ";
+    joined += line.substr(begin, end - begin + 1);
+  }
+  return joined;
+}
+
+// Output of `nvidia-smi --query-gpu=<field>`; empty when nvidia-smi is not on PATH.
+std::string QueryNvidiaSmi(const char* field) {
+  const std::string command =
+      std::string("nvidia-smi --query-gpu=") + field + " --format=csv,noheader,nounits 2>nul";
+  FILE* pipe = _popen(command.c_str(), "r");
+  if (pipe == nullptr) return {};
   std::string output;
   char buffer[256];
   while (std::fgets(buffer, sizeof buffer, pipe) != nullptr) output += buffer;
   _pclose(pipe);
-  return ParseVramMb(output);
+  return output;
 }
+
+// Total VRAM through nvidia-smi when it is on PATH; 0 otherwise.
+int DetectVramMb() { return ParseVramMb(QueryNvidiaSmi("memory.total")); }
+
+// Names of the NVIDIA GPUs, joined with "; " like the Linux lspci detection.
+std::string DetectGpu() { return JoinGpuNames(QueryNvidiaSmi("name")); }
 
 void DetectHardware(Profile& p) {
   p.os = "Windows";
@@ -118,6 +140,7 @@ void DetectHardware(Profile& p) {
   }
   p.avx2 = IsProcessorFeaturePresent(PF_AVX2_INSTRUCTIONS_AVAILABLE) != 0;
   p.vram_mb = DetectVramMb();
+  p.gpu = DetectGpu();
   // This Windows build path uses CPU inference. A GPU alone does not imply
   // that the corresponding whisper backend is enabled.
   p.accel = "cpu";
