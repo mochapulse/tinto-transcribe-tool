@@ -1,4 +1,4 @@
-${SELECT_ARGS:-} >/dev/null#!/usr/bin/env bash
+#!/usr/bin/env bash
 # Tier B hook (plan T16/T19): Spanish-dominant talks with occasional English terms, from the
 # extracted mTEDx Spanish pack. Safe to run while the data is not there: it reports and exits 0.
 # Output uses the same layout as prepare-tiers.sh (<id>.wav, <id>.ref.txt, <id>.tags).
@@ -23,7 +23,7 @@ mkdir -p "$tiers"; work="$tiers/.work-b"; mkdir -p "$work"
 "$here/../../data/mtedx_prepare.sh" "$src" "$work" es >/dev/null
 # shellcheck disable=SC2086
 "$select_lang" --in "$work/refs.tsv" --report "$work/report.tsv" --summary "$work/summary.json" \
-  --selected "$work/selected.txt" ${SELECT_ARGS:-} >/dev/null || true
+  --selected "$work/selected.txt" ${SELECT_ARGS:-} >/dev/null
 made=0; : > "$work/excerpts.tsv"; : > "$work/excerpt-durations.tsv"
 while IFS= read -r talk && [ "$made" -lt "$talks" ]; do
   seg="$(find "$src" -path '*/txt/segments' | sort | while read -r s; do grep -q " $talk " "$s" && echo "$s" && break; done)"
