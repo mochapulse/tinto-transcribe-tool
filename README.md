@@ -137,8 +137,9 @@ recording is a **job** with three independent stages, `record`, `transcribe` and
 
 Exit codes: `0` success, `1` the operation failed (unknown job, stage in the wrong
 state, runtime error), `2` usage error. The old live options (`record --mode`,
-`--quality`, `--lang`, `--threads`, `--out`, `--diarize`) and the old `stop`,
-`status` and `diarize` commands were removed and are rejected with exit code 2.
+`--quality`, `--lang`, `--threads`, `--out`, `--diarize`) and the old `diarize`
+command were removed and are rejected with exit code 2. `stop` and `status` now
+take a job ID and keep working per job.
 `record -f` stays in the foreground and stops on Ctrl+C. All data lives under
 `~/.tinto/`.
 
