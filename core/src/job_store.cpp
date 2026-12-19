@@ -4,7 +4,6 @@
 #include <cstdio>
 #include <ctime>
 #include <fstream>
-#include <mutex>
 #include <random>
 #include <sstream>
 #include <system_error>
@@ -199,15 +198,6 @@ StageLock::~StageLock() {
     ::close(impl_->fd);
   }
 #endif
-}
-
-bool UpdateJob(const std::string& id, const std::function<bool(Job&)>& edit) {
-  static std::mutex job_mutex;
-  std::lock_guard<std::mutex> guard(job_mutex);
-  auto job = LoadJob(id);
-  if (!job) return false;
-  if (!edit(*job)) return false;
-  return SaveJob(*job);
 }
 
 }  // namespace tinto::jobs

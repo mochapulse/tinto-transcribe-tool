@@ -14,6 +14,7 @@
 #include "json.hpp"
 #include "tinto/capture.hpp"
 #include "tinto/job_store.hpp"
+#include "tinto/job_update.hpp"
 #include "tinto/storage.hpp"
 #include "tinto/version.hpp"
 

@@ -18,12 +18,18 @@ struct AlignResult {
   std::size_t labeled_segments = 0;
 };
 
-// Label the Markdown transcript at `transcript_path` with the speaker turns of
-// diarize run `run_id` (empty = the `latest` run) and write
-// <job>/diarize/<run>/aligned.md atomically, plus aligned.json recording the
-// transcript path and SHA-256. When both hashes match the previous alignment
-// nothing is rewritten (changed == false).
-AlignResult AlignJob(const std::string& job_id, const std::string& transcript_path,
-                     const std::string& run_id = "");
+// Align a transcribe run of the job (`transcribe_run_id`, empty = the stage's
+// `latest`) with a diarize run (empty = `latest`). The labelled Markdown is built
+// from <job>/transcribe/<run>/segments.json (segment start/end frames on the
+// audio.wav clock) and written to <job>/diarize/<run>/aligned.md atomically,
+// next to aligned.json (transcribe run id, segments.json SHA-256). When nothing
+// changed since the previous alignment nothing is rewritten (changed == false).
+AlignResult AlignJob(const std::string& job_id, const std::string& transcribe_run_id = "",
+                     const std::string& diarize_run_id = "");
+
+// Same merge for a free-standing Markdown transcript whose headings look like
+// `**[HH:MM:SS.mmm — HH:MM:SS.mmm]**` (see LabelTranscript).
+AlignResult AlignFile(const std::string& job_id, const std::string& transcript_path,
+                      const std::string& diarize_run_id = "");
 
 }  // namespace tinto

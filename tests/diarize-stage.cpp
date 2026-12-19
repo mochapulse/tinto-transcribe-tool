@@ -148,7 +148,7 @@ int main(int argc, char** argv) {
 
     // Alignment: labels follow the known speakers, never touches the diarizer.
     Spit(home / "t1.md", kTranscript);
-    const auto a = AlignJob(id, (home / "t1.md").string());
+    const auto a = AlignFile(id, (home / "t1.md").string());
     Check(a.ok && a.changed && a.speakers == 2 && a.labeled_segments == 2,
           "align labels both segments: " + a.error);
     const auto aligned = Slurp(a.aligned_path);
@@ -162,17 +162,17 @@ int main(int argc, char** argv) {
     Check(fake.calls == 1, "alignment did not rerun the diarizer");
 
     // Same transcript: nothing rewritten. Changed transcript: re-aligned.
-    const auto same = AlignJob(id, (home / "t1.md").string());
+    const auto same = AlignFile(id, (home / "t1.md").string());
     Check(same.ok && !same.changed, "unchanged transcript is not realigned");
     Spit(home / "t1.md", kTranscript +
                              "**[00:00:21.000 — 00:00:25.000]**\nfirst speaker again\n\n");
-    const auto again = AlignJob(id, (home / "t1.md").string());
+    const auto again = AlignFile(id, (home / "t1.md").string());
     Check(again.ok && again.changed && again.labeled_segments == 3,
           "changed transcript is realigned");
     Check(Slurp(again.aligned_path).find("first speaker again") != std::string::npos,
           "aligned.md has the new segment");
     Check(fake.calls == 1, "second alignment did not rerun the diarizer either");
-    Check(!AlignJob(id, (home / "missing.md").string()).ok, "missing transcript fails");
+    Check(!AlignFile(id, (home / "missing.md").string()).ok, "missing transcript fails");
 
     // A second run is a new immutable run; the first one stays.
     FakeDiarizer second(false, "fake-diarizer-2");

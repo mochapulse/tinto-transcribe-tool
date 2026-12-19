@@ -18,6 +18,8 @@ add_library(tinto_core STATIC
   src/job_recorder.cpp
   src/diarize_stage.cpp
   src/align.cpp
+  src/job_update.cpp
+  src/transcribe_stage.cpp
 )
 
 # Generate version.hpp from the repo-root VERSION file (single source of truth).
