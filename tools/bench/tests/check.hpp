@@ -2,8 +2,20 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 
 static int g_failures = 0;
+
+// std::system runs the command through `cmd.exe /c` on Windows, which strips the first and last quote of
+// a command line that starts with a quote and holds several quoted arguments. Wrapping the whole command
+// in one more pair of quotes keeps it intact; POSIX shells take the command as is.
+inline int ShellRun(const std::string& command) {
+#ifdef _WIN32
+  return std::system(("\"" + command + "\"").c_str());
+#else
+  return std::system(command.c_str());
+#endif
+}
 
 #define CHECK(cond)                                                              \
   do {                                                                           \

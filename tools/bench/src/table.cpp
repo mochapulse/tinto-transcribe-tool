@@ -143,6 +143,7 @@ bool LicenceFromTsv(const std::string& tsv, const std::string& corpus, std::stri
   std::istringstream lines(tsv);
   std::string line;
   while (std::getline(lines, line)) {
+    if (!line.empty() && line.back() == '\r') line.pop_back();  // CRLF files (Windows checkouts)
     if (line.empty() || line[0] == '#') continue;
     std::vector<std::string> f;
     std::istringstream fields(line);

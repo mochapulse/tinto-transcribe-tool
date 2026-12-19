@@ -25,7 +25,7 @@ void WriteWav(const std::string& path, int seconds) {
 }
 
 std::string Run(const std::string& cmd, const fs::path& out_file, int* code) {
-  *code = std::system((cmd + " > \"" + out_file.string() + "\"").c_str());
+  *code = ShellRun(cmd + " > \"" + out_file.string() + "\"");
   std::string text;
   tinto::bench::ReadFile(out_file.string(), &text);
   while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) text.pop_back();

@@ -38,6 +38,7 @@ std::vector<CatalogEntry> ParseDiarizeCatalog(const std::string& text) {
   std::istringstream lines(text);
   std::string line;
   while (std::getline(lines, line)) {
+    if (!line.empty() && line.back() == '\r') line.pop_back();  // CRLF files (Windows checkouts)
     if (line.empty() || line[0] == '#') continue;
     std::vector<std::string> f;
     std::istringstream fields(line);

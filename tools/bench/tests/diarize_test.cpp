@@ -130,7 +130,7 @@ int main(int argc, char** argv) {
   {
     const std::string cmd = "\"" + exe + "\" fake-diarize \"" + wav + "\" - --results-dir \"" +
                             (dir / "results").string() + "\" > \"" + (dir / "out.txt").string() + "\"";
-    CHECK_EQ(std::system(cmd.c_str()), 0);
+    CHECK_EQ(ShellRun(cmd), 0);
   }
 
 #ifdef TINTO_BENCH_HAVE_SHERPA
