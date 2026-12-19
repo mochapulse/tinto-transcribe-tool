@@ -1,0 +1,48 @@
+# tools/data - public benchmark corpora (plan T19)
+
+Standalone tooling (bash, curl, sha256sum, ffmpeg, jq, and C++ built from this folder). No Python (D10),
+not linked to the core, not part of the product build. Data lives **outside the repository** in
+`~/tinto-bench-data/` (override with `TINTO_BENCH_DATA`) and is never committed; the scripts refuse to
+write inside a git work tree. Corpora are used for local, non-commercial scoring only (plan Q8).
+
+| File | Purpose |
+|---|---|
+| `licences.tsv` | Licence per corpus, re-checked at the source on 2026-12-18. Only `verified` corpora are downloaded; `unverified` ones (Bangor Miami) are listed in the manifest with no files. |
+| `sources.tsv` | Pinned files per corpus (URL, optional md5). |
+| `fetch.sh [corpus...]` | Resumable download (`curl -C -`, `.part` then rename on size match), logs to `~/tinto-bench-data/download.log`. `--dry-run` lists what would be fetched. |
+| `extract.sh CORPUS...` | Unpacks archives into `<corpus>/extracted/` (MUSAN: noise and music only). |
+| `manifest.sh build` | Writes `~/tinto-bench-data/MANIFEST.json`: source URL, revision, licence and status, every file with size and sha256, audio hours, selected IDs, English-term share. |
+| `verify.sh sha256\|english-share\|durations\|licences` | Manifest sha256, 5-15% English range, audio duration vs reference timestamps (1 s), no data for unverified licences. |
+| `mtedx_prepare.sh` | Turns an extracted mTEDx tree into `refs.tsv` (talk, text, last segment end) for selection. |
+| `select_lang` (C++) | Deterministic selection: corpus language tags or an English-lexicon heuristic; per-file rules, kept/dropped report, overall English-term share. |
+| `noise_mix` (C++) | Overlays MUSAN/DEMAND noise on a clean reference at a fixed SNR (20, 10, 5, 0 dB) with a fixed seed; byte-identical output per seed. |
+
+## Build and test
+
+```sh
+cmake -S tools/data -B ~/.cache/drbe-agents/build/t19
+cmake --build ~/.cache/drbe-agents/build/t19
+ctest --test-dir ~/.cache/drbe-agents/build/t19 --output-on-failure
+```
+
+## Typical run
+
+```sh
+tools/data/fetch.sh                      # priority order; run under setsid/nohup for the big ones
+tools/data/extract.sh musan demand
+tools/data/manifest.sh build && tools/data/verify.sh sha256
+for snr in 20 10 5 0; do
+  noise_mix --clean ref.wav --noise noise.wav --snr $snr --seed 42 --out mixed_snr$snr.wav
+done
+```
+
+`noise_mix` needs PCM16 WAV at the same sample rate for both inputs; convert with
+`ffmpeg -i in.flac -ac 1 -ar 16000 -c:a pcm_s16le out.wav` first.
+
+## Notes
+
+- Bangor Miami: the source site states GPL-3.0-or-later plus usage limits (no development of commercial
+  applications), while the Hugging Face mirror says CC-BY-SA-3.0. The conflict keeps it `unverified`.
+- AMI and Bangor are distributed as Parquet on Hugging Face; decoding them needs a Parquet reader, which is
+  outside this tooling (no Python). The AMI shards are stored untouched.
+- DEMAND: the record text says CC BY-SA 3.0 and its metadata field says CC BY 4.0; both allow local scoring.
