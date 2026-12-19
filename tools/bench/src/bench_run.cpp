@@ -5,6 +5,7 @@
 // I/O error, 2 run recorded but status is "does-not-fit" or "error".
 
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <memory>
@@ -17,6 +18,7 @@
 #ifdef TINTO_WITH_WHISPER
 #include "bench/runner_whisper.hpp"
 #endif
+#include "bench/runner_diarize.hpp"
 #include "bench/sampler.hpp"
 #include "bench/sha256.hpp"
 #include "bench/text.hpp"
@@ -34,9 +36,15 @@ using namespace tinto::bench;
 void Usage() {
   std::cerr << "usage: bench-run <runner> <wav> <reference> [--results-dir DIR] [--model-file FILE]\n"
                "                 [--model-id ID]\n"
-               "runners: fake (echoes the reference text), fake-diarize (echoes reference turns)\n"
-               "         whisper (whisper.cpp, needs --model-file; only when built with TINTO_WITH_WHISPER)\n"
-               "reference: UTF-8 text for transcription, or lines 'start end speaker' for diarization\n"
+               "                 [--segmentation FILE] [--embedding FILE] [--threads N] [--speakers N]\n"
+               "runners: fake (echoes the reference text), fake-diarize (echoes reference turns),\n"
+               "         whisper (whisper.cpp, needs --model-file; only when built with TINTO_WITH_WHISPER)"
+#ifdef TINTO_BENCH_HAVE_SHERPA
+               ",\n         sherpa (product diarization; needs --segmentation and --embedding)"
+#endif
+               "\n"
+               "reference: UTF-8 text for transcription, or lines 'start end speaker' for diarization;\n"
+               "           '-' means no diarization reference (turns and speaker count, no DER)\n"
                "results-dir default: tools/bench/results (git-ignored)\n";
 }
 
@@ -66,18 +74,37 @@ int main(int argc, char** argv) {
   std::string results_dir = "tools/bench/results";
   std::string model_file;
   std::string model_id;
+  std::string segmentation, embedding;
+  int threads = 4, speakers = 0;
   for (int i = 4; i < argc; ++i) {
     const std::string arg = argv[i];
-    if ((arg == "--results-dir" || arg == "--model-file" || arg == "--model-id") && i + 1 < argc) {
-      (arg == "--results-dir" ? results_dir : arg == "--model-file" ? model_file : model_id) = argv[++i];
+    if ((arg == "--results-dir" || arg == "--model-file" || arg == "--model-id" ||
+         arg == "--segmentation" || arg == "--embedding") && i + 1 < argc) {
+      (arg == "--results-dir" ? results_dir : arg == "--model-file" ? model_file
+       : arg == "--segmentation" ? segmentation : arg == "--embedding" ? embedding : model_id) = argv[++i];
+    } else if ((arg == "--threads" || arg == "--speakers") && i + 1 < argc) {
+      char* end = nullptr;
+      const long v = std::strtol(argv[++i], &end, 10);
+      if (*end != '\0' || v < 0 || (arg == "--threads" && v < 1)) {
+        Usage();
+        return 1;
+      }
+      (arg == "--threads" ? threads : speakers) = static_cast<int>(v);
     } else {
       Usage();
       return 1;
     }
   }
 
+  const bool no_reference = reference_path == "-";
   std::string reference_text;
-  if (!ReadFile(reference_path, &reference_text)) {
+#ifndef TINTO_WITH_WHISPER
+  if (runner_name == "whisper") {
+    std::cerr << "whisper runner is not available: built without TINTO_WITH_WHISPER\n";
+    return 1;
+  }
+#endif
+  if (!no_reference && !ReadFile(reference_path, &reference_text)) {
     std::cerr << "cannot read reference: " << reference_path << "\n";
     return 1;
   }
@@ -115,11 +142,35 @@ int main(int argc, char** argv) {
     std::cerr << "whisper runner is not available: built without TINTO_WITH_WHISPER\n";
     return 1;
 #endif
+  } else if (runner_name == "sherpa") {
+#ifdef TINTO_BENCH_HAVE_SHERPA
+    if (segmentation.empty() || embedding.empty()) {
+      std::cerr << "sherpa needs --segmentation and --embedding\n";
+      return 1;
+    }
+    if (!no_reference) {
+      std::string error;
+      if (!ParseTurns(reference_text, &reference.turns, &error)) {
+        std::cerr << "bad reference turns: " << error << "\n";
+        return 1;
+      }
+    }
+    SherpaSpec sherpa_spec;
+    sherpa_spec.segmentation_model = segmentation;
+    sherpa_spec.embedding_model = embedding;
+    sherpa_spec.threads = threads;
+    sherpa_spec.speakers = speakers;
+    real_runner = MakeSherpaRunner(sherpa_spec);
+#else
+    std::cerr << "this build has no sherpa runner (configure with -DTINTO_WITH_DIARIZATION=ON)\n";
+    return 1;
+#endif
   } else {
     std::cerr << "unknown runner: " << runner_name << "\n";
     Usage();
     return 1;
   }
+  reference.has_turns = !no_reference;
   spec.name = runner_name;
   if (!real_runner) real_runner = std::make_unique<FakeRunner>(spec);
   Runner& runner = *real_runner;

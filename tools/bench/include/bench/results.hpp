@@ -69,6 +69,7 @@ struct RunInputs {
 struct Reference {
   std::string text;                  // transcription task
   std::vector<SpeakerTurn> turns;    // diarization task
+  bool has_turns = true;             // false: no diarization reference, so no DER is computed
 };
 
 // Serializes one run (status ok / does-not-fit / error) to pretty JSON.

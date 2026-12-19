@@ -1,7 +1,7 @@
 # Transcription and diarization candidates (plan D10, Q9, Q10). Tab-separated.
 # eligibility: `eligible` runs through whisper.cpp (ggml) or sherpa-onnx (ONNX); `not-eligible` is
 # listed with the reason and never run. weights is relative to ~/tinto-weights.
-# Diarization candidates are added by the diarization runner task (T15).
+# Diarization candidates live in candidates/diarization.tsv (T15).
 id	task	runtime	weights	eligibility	reason
 whisper.cpp/ggml-base-q5_1	transcribe	whisper.cpp	whisper.cpp/ggml-base-q5_1.bin	eligible	
 whisper.cpp/ggml-small-q5_1	transcribe	whisper.cpp	whisper.cpp/ggml-small-q5_1.bin	eligible	current product baseline
