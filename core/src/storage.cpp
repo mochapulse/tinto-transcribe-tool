@@ -83,6 +83,34 @@ bool WavWriter::WriteAligned(std::uint64_t start_frame, const float* samples,
   return Write(samples + overlap, frame_count - static_cast<std::size_t>(overlap));
 }
 
+std::uint64_t WavWriter::frames() const { return impl_ ? impl_->frames : 0; }
+
+bool WavWriter::Commit() {
+  if (!impl_->open) return false;
+  // Canonical header: RIFF(12) + fmt chunk(8+16) + data chunk header(8). The WAV
+  // writer test pins this layout.
+  constexpr std::uint64_t kDataPos = 44;
+  constexpr std::uint64_t kMaxData = 0xFFFFFFFFull - 36;
+  ma_encoder& enc = impl_->encoder;
+  const std::uint64_t bytes = impl_->frames * impl_->channels * sizeof(float);
+  if (bytes > kMaxData) return false;
+  const auto put32 = [&](std::uint64_t pos, std::uint32_t v) {
+    const unsigned char le[4] = {static_cast<unsigned char>(v & 0xFF),
+                                 static_cast<unsigned char>((v >> 8) & 0xFF),
+                                 static_cast<unsigned char>((v >> 16) & 0xFF),
+                                 static_cast<unsigned char>((v >> 24) & 0xFF)};
+    size_t n = 0;
+    return enc.onSeek(&enc, static_cast<ma_int64>(pos), ma_seek_origin_start) == MA_SUCCESS &&
+           enc.onWrite(&enc, le, sizeof le, &n) == MA_SUCCESS && n == sizeof le;
+  };
+  const bool ok = put32(4, static_cast<std::uint32_t>(36 + bytes)) &&
+                  put32(kDataPos - 4, static_cast<std::uint32_t>(bytes));
+  // Seeking flushes the stdio buffer and returns the position to the end.
+  const bool back = enc.onSeek(&enc, static_cast<ma_int64>(kDataPos + bytes),
+                               ma_seek_origin_start) == MA_SUCCESS;
+  return ok && back;
+}
+
 void WavWriter::Close() {
   if (!impl_ || !impl_->open) return;
   ma_encoder_uninit(&impl_->encoder);

@@ -34,6 +34,15 @@ class WavWriter {
   bool WriteAligned(std::uint64_t start_frame, const float* samples,
                     std::size_t frame_count);
 
+  // Make everything written so far visible to other readers: flush buffered
+  // frames to the file and patch the RIFF/data sizes in the header, then
+  // continue appending. Without this the header keeps size 0 until Close().
+  // Returns false if the writer is not open or the update failed.
+  bool Commit();
+
+  // Frames written since Open() (a Commit() makes exactly this many readable).
+  std::uint64_t frames() const;
+
   // Finalize the WAV header and release the file. Idempotent.
   void Close();
 

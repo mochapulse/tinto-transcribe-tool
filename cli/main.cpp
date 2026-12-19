@@ -5,7 +5,9 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cstdlib>
 #include <exception>
+#include <filesystem>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -15,6 +17,8 @@
 #include "help.hpp"
 #include "tinto/config.hpp"
 #include "tinto/daemon.hpp"
+#include "tinto/job.hpp"
+#include "tinto/job_store.hpp"
 #include "tinto/models.hpp"
 #include "tinto/model_install.hpp"
 #include "tinto/paths.hpp"
@@ -63,6 +67,34 @@ int CmdInit(bool skip_models) {
   return 0;
 }
 
+// On Windows the detached worker is a fresh process that re-runs `record
+// --foreground`; the job created by the launching process travels in this
+// variable so that only one job exists per recording.
+constexpr const char* kJobEnv = "TINTO_RECORD_JOB";
+
+std::string TakeEnv(const char* name) {
+  std::string value;
+#ifdef _WIN32
+  char* buffer = nullptr;
+  std::size_t size = 0;
+  if (_dupenv_s(&buffer, &size, name) == 0 && buffer) value = buffer;
+  free(buffer);
+  _putenv_s(name, "");
+#else
+  if (const char* v = std::getenv(name)) value = v;
+  unsetenv(name);
+#endif
+  return value;
+}
+
+void SetEnv(const char* name, const std::string& value) {
+#ifdef _WIN32
+  _putenv_s(name, value.c_str());
+#else
+  setenv(name, value.c_str(), 1);
+#endif
+}
+
 int CmdRecord(const tinto::Config& cfg) {
   if (cfg.diarize && cfg.mode != tinto::Mode::kRecordTranscribe) {
     std::cerr << "record: --diarize requires --mode 2 to keep audio for speaker labeling\n";
@@ -87,33 +119,74 @@ int CmdRecord(const tinto::Config& cfg) {
       (cfg.mode == tinto::Mode::kRecordTranscribe ||
        cfg.mode == tinto::Mode::kTranscribeOnly);
 
+  // Every recording is a job and keeps speech only, so the VAD model is always needed.
+  model_paths.vad_model = tinto::FindVadModel();
   if (needs_transcription) {
     model_paths.asr_model = tinto::FindAsrModel(cfg.quality);
-    model_paths.vad_model = tinto::FindVadModel();
     if (model_paths.asr_model.empty()) {
       std::cerr << "record: no ASR model found for quality="
                 << tinto::ToString(cfg.quality)
                 << " in " << tinto::paths::models_dir().string() << "\n";
       return 1;
     }
-    if (model_paths.vad_model.empty()) {
-      std::cerr << "record: no VAD model found in "
-                << tinto::paths::models_dir().string() << "\n";
+  }
+  if (model_paths.vad_model.empty()) {
+    std::cerr << "record: no VAD model found in "
+              << tinto::paths::models_dir().string() << "\n";
+    return 1;
+  }
+
+  // Create the job before detaching so its ID reaches this terminal.
+  tinto::Job job;
+  const std::string inherited = TakeEnv(kJobEnv);
+  bool adopted = false;
+  if (cfg.foreground && !inherited.empty()) {
+    if (auto existing = tinto::jobs::LoadJob(inherited);
+        existing && existing->record.state == tinto::JobState::kPending) {
+      job = *existing;
+      adopted = true;
+    }
+  }
+  job.config_snapshot = std::string("{\"mode\":\"") + tinto::ToString(cfg.mode) +
+                        "\",\"lang\":\"" + cfg.lang + "\"}";
+  if (!adopted) {
+    if (!tinto::jobs::CreateJob(job)) {
+      std::cerr << "record: cannot create a job under " << tinto::jobs::JobsDir().string() << "\n";
+      return 1;
+    }
+    std::cout << "record: job " << job.id << "\n" << std::flush;
+  }
+  // A job that never started recording is removed; one that started keeps its state.
+  const auto drop_unstarted_job = [&job] {
+    const auto loaded = tinto::jobs::LoadJob(job.id);
+    if (loaded && loaded->record.state == tinto::JobState::kPending) {
+      std::error_code ec;
+      std::filesystem::remove_all(tinto::jobs::JobDir(job.id), ec);
+    }
+  };
+
+  if (!cfg.foreground) {
+    const auto log = tinto::paths::logs_dir() / "tinto.log";
+    SetEnv(kJobEnv, job.id);
+    const auto result = tinto::Daemonize(log);
+    if (result == tinto::DaemonizeResult::kParent) return 0;
+    if (result == tinto::DaemonizeResult::kError) {
+      drop_unstarted_job();
       return 1;
     }
   }
 
-  if (!cfg.foreground) {
-    const auto log = tinto::paths::logs_dir() / "tinto.log";
-    const auto result = tinto::Daemonize(log);
-    if (result == tinto::DaemonizeResult::kParent) return 0;
-    if (result == tinto::DaemonizeResult::kError) return 1;
-  }
-
   tinto::WorkerControl worker;
-  if (!worker.Acquire()) return 1;
+  if (!worker.Acquire()) {
+    drop_unstarted_job();
+    return 1;
+  }
   tinto::Pipeline pipeline(cfg, std::move(model_paths));
-  if (!pipeline.Start() || !worker.Publish()) return 1;
+  pipeline.SetJobId(job.id);
+  if (!pipeline.Start() || !worker.Publish()) {
+    drop_unstarted_job();
+    return 1;
+  }
 
   pipeline.Run([&worker] { return worker.StopRequested(); },
                [&worker] { return worker.CancelRequested(); });

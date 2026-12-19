@@ -14,6 +14,8 @@ add_library(tinto_core STATIC
   src/whisper_info.cpp
   src/job.cpp
   src/job_store.cpp
+  src/timemap.cpp
+  src/job_recorder.cpp
 )
 
 # Generate version.hpp from the repo-root VERSION file (single source of truth).

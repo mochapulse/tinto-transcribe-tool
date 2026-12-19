@@ -62,6 +62,14 @@ Pipeline::Pipeline(Config cfg, ModelPaths paths)
 Pipeline::~Pipeline() { Finish([] { return true; }); }
 
 bool Pipeline::Start() {
+  if (StartImpl()) return true;
+  // A failed start must not leave the record stage running or pending.
+  if (recorder_) recorder_->Close(JobState::kFailed, "recording failed to start");
+  recorder_.reset();
+  return false;
+}
+
+bool Pipeline::StartImpl() {
   const std::string ts = TimestampFilename();
 
   capture_ = MakeCapture();
@@ -73,8 +81,11 @@ bool Pipeline::Start() {
   const bool needs_transcription = (cfg_.mode == Mode::kRecordTranscribe ||
                                     cfg_.mode == Mode::kTranscribeOnly);
 
+  // A job records speech only (D1), so it needs the gate in every mode.
+  const bool needs_gate = needs_transcription || !job_id_.empty();
+
 #ifdef TINTO_WITH_WHISPER
-  if (needs_transcription) {
+  if (needs_gate) {
     if (model_paths_.vad_model.empty() || !fs::exists(model_paths_.vad_model)) {
       std::cerr << "pipeline: VAD model not found: " << model_paths_.vad_model
                 << "\n  hint: download models into " << paths::models_dir().string()
@@ -82,7 +93,8 @@ bool Pipeline::Start() {
       return false;
     }
     gate_ = MakeWhisperVadGate(model_paths_.vad_model);
-
+  }
+  if (needs_transcription) {
     if (model_paths_.asr_model.empty() || !fs::exists(model_paths_.asr_model)) {
       std::cerr << "pipeline: ASR model not found: " << model_paths_.asr_model
                 << "\n  hint: download models into " << paths::models_dir().string()
@@ -95,13 +107,24 @@ bool Pipeline::Start() {
     transcriber_ = MakeWhisperTranscriber(model_paths_.asr_model, cfg_.lang, threads);
   }
 #else
-  if (needs_transcription) {
-    std::cerr << "pipeline: built without whisper — transcription unavailable\n";
+  if (needs_gate) {
+    std::cerr << "pipeline: built without whisper — the speech gate is unavailable\n";
     return false;
   }
 #endif
 
   mixer_.Reset(AudioMixer::Clock::now());
+  if (!job_id_.empty()) {
+    const auto wall_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                             std::chrono::system_clock::now().time_since_epoch())
+                             .count();
+    recorder_ = std::make_unique<JobRecorder>(job_id_, static_cast<std::int64_t>(wall_ms));
+    if (!recorder_->Open()) {
+      std::cerr << "pipeline: " << recorder_->error() << "\n";
+      recorder_.reset();
+      return false;
+    }
+  }
   accept_audio_.store(true, std::memory_order_relaxed);
   auto cb = [this](const AudioFrame& frame) {
     if (accept_audio_.load(std::memory_order_relaxed)) mixer_.Push(frame);
@@ -115,8 +138,11 @@ bool Pipeline::Start() {
 
   const bool needs_audio = (cfg_.mode == Mode::kRecordOnly ||
                             cfg_.mode == Mode::kRecordTranscribe);
+  // With a job, audio.wav replaces the legacy WAV (except the time-aligned one
+  // that legacy --diarize reads).
+  legacy_wav_ = needs_audio && (job_id_.empty() || cfg_.diarize);
 
-  if (needs_audio) {
+  if (legacy_wav_) {
     const fs::path rec_dir = cfg_.out.empty()
                                  ? paths::recordings_dir()
                                  : fs::path(cfg_.out);
@@ -150,8 +176,11 @@ bool Pipeline::Start() {
   if (needs_transcription) {
     std::cout << " asr=" << ModelNameFromPath(model_paths_.asr_model);
   }
-  if (needs_audio) {
+  if (legacy_wav_) {
     std::cout << " wav=" << wav_path_;
+  }
+  if (recorder_) {
+    std::cout << " job=" << job_id_;
   }
   if (needs_transcription) {
     std::cout << " md=" << md_path_;
@@ -181,6 +210,7 @@ void Pipeline::Run(const CancelTranscription& stop_requested,
     std::this_thread::sleep_for(kPollInterval);
   }
   should_cancel();  // Start the deadline even when we stopped between batches.
+  run_completed_ = true;
   std::cout << "record: finalizing captured audio" << std::endl;
   Finish(should_cancel);
 }
@@ -197,6 +227,16 @@ void Pipeline::Finish(const CancelTranscription& should_cancel) {
 
   if (!started_) return;
   ProcessBuffer(true, should_cancel);
+
+  if (recorder_) {
+    const JobState final_state = !job_error_.empty() ? JobState::kFailed
+                                 : run_completed_    ? JobState::kComplete
+                                                     : JobState::kPaused;
+    recorder_->Close(final_state, job_error_);
+    std::cout << "pipeline: job " << job_id_ << " record stage "
+              << ToString(final_state) << "\n";
+    recorder_.reset();
+  }
 
   wav_writer_.Close();
   if (!wav_staging_path_.empty()) {
@@ -236,7 +276,7 @@ void Pipeline::Finish(const CancelTranscription& should_cancel) {
 
 void Pipeline::ProcessBuffer(bool final, const CancelTranscription& should_cancel) {
   const auto audio = mixer_.Drain(AudioMixer::Clock::now(), final);
-  if (cfg_.mode == Mode::kRecordOnly) {
+  if (cfg_.mode == Mode::kRecordOnly && !recorder_) {
     if (!audio.empty()) wav_writer_.Write(audio.data(), audio.size());
     return;
   }
@@ -244,7 +284,20 @@ void Pipeline::ProcessBuffer(bool final, const CancelTranscription& should_cance
   if (!audio.empty()) gate_->Feed(audio.data(), audio.size());
   auto segments = gate_->Drain(final);
 
-  if (cfg_.mode == Mode::kRecordTranscribe) {
+  if (recorder_ && job_error_.empty()) {
+    for (const auto& seg : segments) {
+      if (!recorder_->AddSegment(seg)) {
+        job_error_ = recorder_->error();
+        break;
+      }
+    }
+    if (job_error_.empty() && !recorder_->Tick(std::chrono::steady_clock::now())) {
+      job_error_ = recorder_->error();
+    }
+    if (!job_error_.empty()) std::cerr << "pipeline: " << job_error_ << "\n";
+  }
+
+  if (cfg_.mode == Mode::kRecordTranscribe && legacy_wav_) {
     for (const auto& seg : segments) {
       if (!cfg_.diarize) {
         wav_writer_.Write(seg.samples.data(), seg.samples.size());
