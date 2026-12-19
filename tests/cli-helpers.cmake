@@ -6,6 +6,7 @@ function(tinto_run result_var output_var)
   execute_process(COMMAND "${TINTO_EXE}" ${ARGN}
     RESULT_VARIABLE result OUTPUT_VARIABLE stdout ERROR_VARIABLE stderr
     OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_STRIP_TRAILING_WHITESPACE
+    ENCODING UTF-8  # the executable prints UTF-8 on every platform
     TIMEOUT 60)
   string(CONCAT output "${stdout}" "${stderr}")
   set(${result_var} "${result}" PARENT_SCOPE)

@@ -8,6 +8,8 @@ if(TINTO_DIARIZATION_DLLS)
     VERBATIM)
 endif()
 if(MSVC)
+  # UTF-8 process code page, so paths outside the system code page work (see tinto.manifest).
+  target_sources(tinto PRIVATE tinto.manifest)
   target_compile_options(tinto PRIVATE /W4 /utf-8)
 else()
   target_compile_options(tinto PRIVATE -Wall -Wextra)
