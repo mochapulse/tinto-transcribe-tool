@@ -4,7 +4,6 @@
 #include <functional>
 #include <cstdint>
 #include <memory>
-#include <mutex>
 #include <string>
 
 #include "tinto/gate.hpp"
@@ -55,7 +54,7 @@ class JobRecorder {
 
  private:
   // All job.json writes of this worker go through here: reload, modify, save,
-  // under one mutex, so other stages' fields are never clobbered.
+  // under one process-wide mutex (jobs::UpdateJob), so other stages' fields are never clobbered.
   bool UpdateJob(const std::function<bool(Job&)>& edit);
   bool WriteTimeMap();
 
@@ -63,7 +62,6 @@ class JobRecorder {
   TimeMap map_;
   WavWriter wav_;
   std::unique_ptr<jobs::StageLock> lock_;
-  std::mutex job_mutex_;
   std::chrono::milliseconds interval_{1000};
   std::chrono::steady_clock::time_point last_commit_{};
   std::uint64_t committed_ = 0;
