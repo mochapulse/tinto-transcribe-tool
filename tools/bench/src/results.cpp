@@ -7,6 +7,7 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <set>
 
 #include "bench/sha256.hpp"
 #include "bench/text.hpp"
@@ -113,14 +114,20 @@ std::string BuildRunRecordJson(const RunInputs& in, const Measurement& m, const 
     }
     output = {{"text", m.transcript.text}, {"segments", segments}};
   } else if (m.ok) {
-    const DerResult der = Der(ref.turns, m.turns);
-    metrics["der"] = der.der;
-    metrics["der_miss_sec"] = der.miss;
-    metrics["der_false_alarm_sec"] = der.false_alarm;
-    metrics["der_confusion_sec"] = der.confusion;
-    metrics["reference_speakers"] = der.reference_speakers;
-    metrics["hypothesis_speakers"] = der.hypothesis_speakers;
-    metrics["speaker_count_error"] = der.speaker_count_error;
+    if (ref.has_turns) {
+      const DerResult der = Der(ref.turns, m.turns);
+      metrics["der"] = der.der;
+      metrics["der_miss_sec"] = der.miss;
+      metrics["der_false_alarm_sec"] = der.false_alarm;
+      metrics["der_confusion_sec"] = der.confusion;
+      metrics["reference_speakers"] = der.reference_speakers;
+      metrics["hypothesis_speakers"] = der.hypothesis_speakers;
+      metrics["speaker_count_error"] = der.speaker_count_error;
+    } else {
+      std::set<std::string> speakers;
+      for (const auto& t : m.turns) speakers.insert(t.speaker);
+      metrics["hypothesis_speakers"] = static_cast<int>(speakers.size());
+    }
     json turns = json::array();
     for (const auto& t : m.turns) turns.push_back({{"start", t.start}, {"end", t.end}, {"speaker", t.speaker}});
     output = {{"turns", turns}};

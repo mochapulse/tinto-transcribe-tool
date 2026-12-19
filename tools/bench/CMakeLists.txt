@@ -58,3 +58,29 @@ if(BUILD_TESTING)
   add_test(NAME bench-run-smoke COMMAND bench-smoke-test $<TARGET_FILE:bench-run>
     "${CMAKE_CURRENT_BINARY_DIR}/test-smoke")
 endif()
+
+# --- T15: diarization runners and candidates table -------------------------------------------
+add_library(tinto_bench_diarize STATIC src/runner_diarize_candidates.cpp)
+target_link_libraries(tinto_bench_diarize PUBLIC tinto_bench)
+if(TINTO_WITH_DIARIZATION)
+  target_sources(tinto_bench_diarize PRIVATE src/runner_diarize_sherpa.cpp)
+  target_link_libraries(tinto_bench_diarize PUBLIC tinto_core)
+  target_compile_definitions(tinto_bench_diarize PUBLIC TINTO_BENCH_HAVE_SHERPA=1)
+endif()
+target_link_libraries(bench-run PRIVATE tinto_bench_diarize)
+if(BUILD_TESTING)
+  add_executable(bench-diarize-test tests/diarize_test.cpp)
+  target_link_libraries(bench-diarize-test PRIVATE tinto_bench_diarize)
+  target_include_directories(bench-diarize-test PRIVATE "${CMAKE_SOURCE_DIR}/core/vendor")
+  # Optional local weights: when both are set the test also runs the real sherpa runner.
+  set(TINTO_BENCH_SEGMENTATION_MODEL "" CACHE FILEPATH "Local sherpa segmentation model for bench-diarize")
+  set(TINTO_BENCH_EMBEDDING_MODEL "" CACHE FILEPATH "Local sherpa speaker embedding model for bench-diarize")
+  set(bench_diarize_models "")
+  if(TINTO_WITH_DIARIZATION AND TINTO_BENCH_SEGMENTATION_MODEL AND TINTO_BENCH_EMBEDDING_MODEL)
+    set(bench_diarize_models "${TINTO_BENCH_SEGMENTATION_MODEL}" "${TINTO_BENCH_EMBEDDING_MODEL}")
+  endif()
+  add_test(NAME bench-diarize COMMAND bench-diarize-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/candidates/diarization.tsv" "${CMAKE_CURRENT_BINARY_DIR}/test-diarize"
+    $<TARGET_FILE:bench-run> ${bench_diarize_models})
+endif()
+# --- end T15 ---------------------------------------------------------------------------------
