@@ -71,6 +71,12 @@ FitResult FitGate(std::int64_t peak_ram_bytes, std::int64_t free_ram_bytes, bool
   return result;
 }
 
+FitResult WeightsFit(std::int64_t weights_bytes, bool uses_gpu, std::int64_t free_ram_bytes,
+                     bool vram_known, std::int64_t free_vram_mb) {
+  if (uses_gpu) return FitGate(0, 0, vram_known, weights_bytes / (1024 * 1024), free_vram_mb);
+  return FitGate(weights_bytes, free_ram_bytes, false, 0, 0);
+}
+
 std::string UtcNowIso() {
   const std::tm tm = UtcTm(std::time(nullptr));
   char buf[32];
@@ -96,6 +102,10 @@ std::string BuildRunRecordJson(const RunInputs& in, const Measurement& m, const 
   if (m.ok) {
     fit = FitGate(m.peak_ram_bytes, m.free_ram_bytes, m.vram_available, m.peak_vram_mb, m.free_vram_mb);
     status = fit.ok ? "ok" : "does-not-fit";
+  } else if (m.does_not_fit) {
+    fit.ok = false;
+    fit.reason = m.error;
+    status = "does-not-fit";
   }
 
   json metrics = {{"load_sec", m.load_sec}, {"wall_sec", m.wall_sec}, {"audio_sec", m.audio_sec},
@@ -210,6 +220,8 @@ bool ParseCandidate(const std::string& record_json, Candidate* c) {
     c->rtf = metrics.at("rtf").get<double>();
     if (c->status == "error") return true;
     const std::string key = record.at("task").get<std::string>() == "transcribe" ? "wer" : "der";
+    // A model refused before loading (does-not-fit) has no quality metric.
+    if (c->status != "ok" && !metrics.contains(key)) return true;
     c->quality = metrics.at(key).get<double>();
     return true;
   } catch (const std::exception&) {
