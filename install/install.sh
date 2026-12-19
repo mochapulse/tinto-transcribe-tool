@@ -178,9 +178,10 @@ if [[ -z "$package" ]]; then
     tag="branch-$(printf '%s' "$branch" | sed 's/[^A-Za-z0-9._-]/-/g')"
     metadata=$(github_api "https://api.github.com/repos/$repo/releases/tags/$tag") ||
       fail "no CI package for branch '$branch' (release $tag); push the branch and wait for CI to finish"
+    # The API may return the JSON on one line, so match the field instead of a whole line.
     url=$(printf '%s\n' "$metadata" |
-      sed -n 's/^[[:space:]]*"browser_download_url":[[:space:]]*"\([^"]*tinto-v[0-9.]*-linux-x86_64\.tar\.gz\)".*/\1/p' |
-      head -n1)
+      grep -o '"browser_download_url": *"[^"]*tinto-v[0-9.]*-linux-x86_64\.tar\.gz"' |
+      head -n1 | sed 's/^[^:]*: *"//; s/"$//' || true)
     [[ -n "$url" ]] || fail "release $tag has no Linux package"
     commit=$(printf '%s\n' "$metadata" | grep -o 'Commit [0-9a-f]\{7,40\}' | head -n1 || true)
     [[ -z "$commit" ]] || printf 'install: %s of branch %s\n' "$commit" "$branch"
