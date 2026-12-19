@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -37,6 +38,12 @@ bool CreateJob(Job& job);
 // exist or the file is invalid.
 bool SaveJob(const Job& job);
 std::optional<Job> LoadJob(const std::string& id);
+
+// Reload job.json, apply `edit`, save, under one process-wide mutex so concurrent
+// workers of different stages never clobber each other's fields. Returns false
+// when the job cannot be loaded, `edit` returns false (nothing is saved), or the
+// save fails.
+bool UpdateJob(const std::string& id, const std::function<bool(Job&)>& edit);
 
 // IDs of all job directories containing a job.json, sorted ascending (oldest first).
 std::vector<std::string> ListJobIds();
