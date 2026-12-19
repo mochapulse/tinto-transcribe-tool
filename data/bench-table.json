@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-19T09:59:12Z",
+  "generated": "2026-12-19T15:39:13Z",
   "tinto_version": "0.2.0",
   "provisional": true,
   "deciding_tiers": [
@@ -11,6 +11,14 @@
   "reference_machine": "m-e5f9762bbc0c",
   "machines": [
     {
+      "machine_key": "m-67e61ab47c7c",
+      "cpu": "12th Gen Intel(R) Core(TM) i5-12450H",
+      "threads": 12,
+      "ram_gb": 15,
+      "vram_mb": 4096,
+      "accel": "cpu"
+    },
+    {
       "machine_key": "m-e5f9762bbc0c",
       "cpu": "12th Gen Intel(R) Core(TM) i5-12450H",
       "threads": 12,
@@ -20,8 +28,8 @@
     }
   ],
   "records": {
-    "count": 75,
-    "sha256": "14b299cb60404fde17afd4aa88ed6190e0315832ea49db754ab5401460cdde9d"
+    "count": 101,
+    "sha256": "2cf8fedf57c4f7e630751bef373e46bff460642cef24c6691a1b41fb64d03fb9"
   },
   "probe": {
     "id": "ggml-base-q5_1",
@@ -32,6 +40,11 @@
     "clip_sha256": "2c162cbddeecbf24b8527dcfaa6549d2253a7dafcb551dcea7a2f44ccee10df8",
     "clip_size_bytes": 960044,
     "rtf": [
+      {
+        "machine_key": "m-67e61ab47c7c",
+        "device": "cpu",
+        "rtf": 0.042971
+      },
       {
         "machine_key": "m-e5f9762bbc0c",
         "device": "cpu",

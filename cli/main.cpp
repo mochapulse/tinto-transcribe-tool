@@ -10,6 +10,12 @@
 #include <string>
 #include <vector>
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
+
 #include "diagnostics.hpp"
 #include "help.hpp"
 #include "record.hpp"
@@ -118,6 +124,9 @@ int CmdInit(const SetupArgs& args, bool calibrate_only = false) {
 }  // namespace
 
 int main(int argc, char** argv) {
+#ifdef _WIN32
+  SetConsoleOutputCP(CP_UTF8);  // paths and messages are UTF-8 (see tinto.manifest)
+#endif
   std::vector<std::string> args(argv + 1, argv + argc);
 
   if (args.empty() || args[0] == "--help" || args[0] == "-h") {

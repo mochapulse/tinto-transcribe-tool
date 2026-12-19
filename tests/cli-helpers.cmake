@@ -6,6 +6,7 @@ function(tinto_run result_var output_var)
   execute_process(COMMAND "${TINTO_EXE}" ${ARGN}
     RESULT_VARIABLE result OUTPUT_VARIABLE stdout ERROR_VARIABLE stderr
     OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_STRIP_TRAILING_WHITESPACE
+    ENCODING UTF-8  # the executable prints UTF-8 on every platform
     TIMEOUT 60)
   string(CONCAT output "${stdout}" "${stderr}")
   set(${result_var} "${result}" PARENT_SCOPE)
@@ -33,9 +34,23 @@ function(job_dir var id)
   set(${var} "${TEST_HOME}/jobs/${id}" PARENT_SCOPE)
 endfunction()
 
+# job.json is replaced atomically while workers run. On Windows a plain open can fail for a moment
+# during the replace, and file(READ) cannot recover from that, so read through `cmake -E cat` and retry.
+function(read_job_json var id)
+  foreach(attempt RANGE 100)
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E cat "${TEST_HOME}/jobs/${id}/job.json"
+      RESULT_VARIABLE rc OUTPUT_VARIABLE text ERROR_QUIET)
+    if(rc EQUAL 0 AND NOT "${text}" STREQUAL "")  # an empty read is also a miss, never a valid job.json
+      break()
+    endif()
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E sleep 0.02)
+  endforeach()
+  set(${var} "${text}" PARENT_SCOPE)
+endfunction()
+
 # Read a value from the persisted job.json, e.g. job_field(v ${id} stages record state).
 function(job_field var id)
-  file(READ "${TEST_HOME}/jobs/${id}/job.json" text)
+  read_job_json(text ${id})
   string(JSON value GET "${text}" ${ARGN})
   set(${var} "${value}" PARENT_SCOPE)
 endfunction()

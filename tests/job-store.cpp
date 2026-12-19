@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -7,6 +8,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <thread>
 
 #include "tinto/job_store.hpp"
 #include "tinto/paths.hpp"
@@ -129,6 +131,30 @@ int main(int argc, char** argv) {
   {
     std::ofstream(jobs::JobFile(second.id), std::ios::binary | std::ios::trunc) << "{oops";
     Check(!jobs::LoadJob(second.id), "corrupt job.json -> nullopt");
+  }
+
+  // Readers and writers of job.json run side by side (status while a worker updates progress): every
+  // save succeeds and every load sees a complete file, on Windows too, where an open reader can block
+  // the rename that replaces the file.
+  {
+    std::atomic<bool> stop{false};
+    std::atomic<int> reads{0}, bad_reads{0};
+    std::thread reader([&] {
+      while (!stop) {
+        ++reads;
+        if (!jobs::LoadJob(job.id)) ++bad_reads;
+      }
+    });
+    int failed_saves = 0;
+    for (int i = 0; i < 600; ++i) {
+      job.record.percent = static_cast<double>(i % 100);
+      if (!jobs::SaveJob(job)) ++failed_saves;
+    }
+    stop = true;
+    reader.join();
+    Check(reads > 0, "the reader ran");
+    Check(failed_saves == 0, "no save fails while a reader polls job.json");
+    Check(bad_reads == 0, "no load fails while a writer replaces job.json");
   }
 
   // Stage locks.

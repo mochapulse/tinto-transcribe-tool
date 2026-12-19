@@ -61,9 +61,11 @@ decides, and `tinto init` says so.
 
 ## Current table (provisional)
 
-`data/bench-table.json` holds the first real numbers: one CPU-only WSL machine, tiers D+C (tier B is
-not available yet), so `provisional` is true and the picks are not final. Every candidate was measured
-on the CPU; no GPU entry exists until a GPU build is benchmarked (T22 and the native Windows run).
+`data/bench-table.json` holds the first real numbers: candidates measured on one CPU-only WSL machine
+(the reference machine), tiers D+C (tier B is not available yet), so `provisional` is true and the
+picks are not final. Every candidate was measured on the CPU; no GPU entry exists until a GPU build is
+benchmarked. `probe.rtf` has two machines since T22: the WSL reference and native Windows 11 (same CPU
+and RTX 3050, CPU build; Windows ran the probe on every deciding-tier item, see the validation below).
 The calibration clip is a 30 s Spanish clip cut from OpenSLR SLR61 (CC-BY-SA-4.0, attribution to the
 OpenSLR corpus); its sha256 and licence are recorded, but `probe.clip_url` is empty until the clip is
 hosted, so `tinto calibrate` needs `--clip` for now. The table has no eligible diarization candidate
@@ -105,3 +107,45 @@ Without network, without a valid table, or on any failure, the built-in default 
 and printed (`decision_source` `builtin`). The production timer runs whisper.cpp on the build's
 own backend, so it times `gpu` on a machine with an accelerator and `cpu` otherwise; candidates of
 the other device are not predicted on that machine until T22 validates a cross-device method.
+
+## RTF prediction validation (T22)
+
+Two machines, same hardware: this PC under WSL (the reference) and native Windows 11, both timed on
+the CPU with the same bench-run build settings (12 threads, language `es`). Windows ran the probe
+`ggml-base-q5_1` three times on each of the six deciding-tier items (D pr/cl, C 20/10/5/0 dB; the
+same audio as the reference) and every other candidate on tier D (pr and cl, one run each). The
+probe RTF is 0.0467 on WSL and 0.0430 on Windows. The generator takes both from the run records
+(`bench-table generate` with one results directory holding both machines), so the table's reference
+probe RTF is their geometric mean, 0.0449.
+
+Prediction as `tinto calibrate` computes it (`reference_rtf * probe_here / probe_reference`) against
+the tier D median measured on Windows:
+
+| Candidate | Reference RTF | Predicted | Measured | Error |
+|---|---|---|---|---|
+| ggml-base-q5_1 (probe) | 0.0469 | 0.056 | 0.043 | -25% |
+| ggml-medium-q5_0 | 0.4686 | 0.564 | 0.464 | -18% |
+| ggml-large-v3-turbo-q5_0 | 0.9125 | 1.098 | 0.981 | -11% |
+| ggml-large-v3-turbo-q8_0 | 0.6229 | 0.750 | 0.684 | -9% |
+| ggml-small-q5_1 | 0.4594 | 0.553 | 0.150 | -73% |
+
+(error = measured / predicted - 1; the predictions use the 0.054 probe RTF that `tinto calibrate`
+measured on the 30 s clip on Windows.)
+
+* **Method.** For the four non-anomalous candidates the prediction is within 25% and always on the
+  slow side (a 30 s clip includes start-up cost that a 300 s item does not). Both machines have the
+  same ordering of candidates, so the ordering of the predicted finalists is preserved: the error
+  does not change the pick and the `--verify` step stays optional (the 2x tolerance is never close).
+  Raw Windows/WSL ratios on tier D are 0.97 (medium), 1.04 (turbo q5_0) and 1.08 (turbo q8_0): the
+  quantized larger models are 4-8% slower on Windows while the probe is 8% faster, which is the
+  part a single small probe cannot see.
+* **Reference data defect.** `ggml-small-q5_1` has reference RTF 0.459 in the table, but the same
+  model measures 0.163-0.186 on WSL today and 0.150 on Windows. The reference run was slowed
+  (probably contention during the long benchmark). The pick is unaffected because small is not a
+  finalist (WER 6.5% against 3.0%), but the value should be measured again on the reference machine.
+* **Probe bug found and fixed.** The calibration probe used language `auto` while the table's RTFs
+  use `es`; the extra language-detection pass inflated the probe RTF by 1.76x and every prediction
+  with it. The probe now uses `es`.
+* **Not covered.** No GPU build exists on either machine (CUDA toolkit not installed), so the
+  cross-device (`gpu`) factor is still unvalidated; the plan's two-machine requirement is met for
+  CPU only.

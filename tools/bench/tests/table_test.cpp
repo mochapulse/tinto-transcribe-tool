@@ -381,7 +381,7 @@ std::string Slurp(const fs::path& p) {
 
 // Writes a results folder the CLI can read and compares its output with the library's.
 void TestCommandLine(const std::string& exe) {
-  const fs::path root = fs::temp_directory_path() / "tinto-bench-table-test";
+  const fs::path root = fs::temp_directory_path() / "tinto-bench-table-gen-test";
   fs::remove_all(root);
   const TableConfig config = Config();
   const fs::path runs = root / "results" / config.machines[0].key / "runs";
@@ -428,7 +428,7 @@ void TestCommandLine(const std::string& exe) {
                           (root / "manifest.json").string() + "\" --clip-file \"" + (root / "clip.wav").string() +
                           "\" --clip-id clip-1 --clip-corpus slr61 --licences-tsv \"" + (root / "licences.tsv").string() +
                           "\" --engine-version deadbeef --out \"" + out + "\" 2> \"" + (root / "stderr.txt").string() + "\"";
-  CHECK_EQ(std::system(cmd.c_str()), 0);
+  CHECK_EQ(ShellRun(cmd), 0);
   const std::string produced = Slurp(out);
   CHECK(!produced.empty());
   const json doc = json::parse(produced);
@@ -439,21 +439,29 @@ void TestCommandLine(const std::string& exe) {
   const std::string out2 = (root / "table2.json").string();
   std::string cmd2 = cmd;
   cmd2.replace(cmd2.find(out), out.size(), out2);
-  CHECK_EQ(std::system(cmd2.c_str()), 0);
+  CHECK_EQ(ShellRun(cmd2), 0);
   CHECK_EQ(produced, Slurp(out2));
   // validate: warnings alone pass, --werror fails, a broken file fails.
   const std::string validate = "\"" + exe + "\" validate \"" + out + "\" > \"" + (root / "v.txt").string() + "\"";
-  CHECK_EQ(std::system(validate.c_str()), 0);
+  CHECK_EQ(ShellRun(validate), 0);
   CHECK(Slurp(root / "v.txt").find("VALID") != std::string::npos);
   const std::string strict = "\"" + exe + "\" validate \"" + out + "\" --werror > \"" + (root / "v2.txt").string() + "\"";
-  CHECK(std::system(strict.c_str()) != 0);
+  CHECK(ShellRun(strict) != 0);
   std::ofstream(root / "broken.json") << "{\"schema_version\": 1}";
   const std::string broken = "\"" + exe + "\" validate \"" + (root / "broken.json").string() + "\" > \"" + (root / "v3.txt").string() + "\"";
-  CHECK(std::system(broken.c_str()) != 0);
+  CHECK(ShellRun(broken) != 0);
   CHECK(Slurp(root / "v3.txt").find("INVALID") != std::string::npos);
+  // CRLF line endings (a Windows checkout of the TSV files) read the same as LF.
+  std::ofstream(root / "licences.tsv", std::ios::binary)
+      << "corpus\turl\tlicence\tstatus\r\nslr61\tu\tCC-BY-SA-4.0\tverified\r\n";
+  std::ofstream(root / "diarization.tsv", std::ios::binary)
+      << "sherpa-onnx-baseline\teligible\tonnx\tMIT\tbaseline\r\n"
+         "pyannote-community-1\tnot-eligible\tbin\tsee manifest\tPyTorch weights only\r\n";
+  CHECK_EQ(ShellRun(cmd), 0);
+  CHECK_EQ(Slurp(out), produced);
   // A licence that is not verified is refused.
   std::ofstream(root / "licences.tsv") << "corpus\turl\tlicence\tstatus\nslr61\tu\tCC-BY-SA-4.0\tunverified\n";
-  CHECK(std::system(cmd.c_str()) != 0);
+  CHECK(ShellRun(cmd) != 0);
   fs::remove_all(root);
 }
 

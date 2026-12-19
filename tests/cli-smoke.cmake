@@ -195,3 +195,14 @@ endif()
 if(EXISTS "${TEST_HOME}/jobs/${job4}/record.pid")
   message(FATAL_ERROR "stopped record worker left its PID file")
 endif()
+
+# A home whose path holds characters outside the Windows system code page (an account named with
+# non-Latin letters) works: the executable reads, prints and writes UTF-8 paths.
+set(utf8_home "${TEST_HOME}-日本ñ")
+file(REMOVE_RECURSE "${utf8_home}")
+set(ENV{TINTO_HOME} "${utf8_home}")
+expect_command(0 "Hardware profile written to .*日本ñ" init -n)
+if(NOT EXISTS "${utf8_home}/profile.json")
+  message(FATAL_ERROR "init wrote no profile under the UTF-8 home")
+endif()
+file(REMOVE_RECURSE "${utf8_home}")

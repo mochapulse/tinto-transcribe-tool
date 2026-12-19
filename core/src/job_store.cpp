@@ -64,6 +64,63 @@ bool SyncAndClose(std::FILE* f) {
   return std::fclose(f) == 0 && ok;
 }
 
+#ifdef _WIN32
+// A handle opened without FILE_SHARE_DELETE (any plain reader of the file) makes the replacing rename
+// fail with a sharing or access violation, and a reader that opens the file at the instant of the
+// replace can hit one too. Both are transient: wait for them, for about two seconds at most.
+bool TransientSharingError(DWORD error) {
+  return error == ERROR_ACCESS_DENIED || error == ERROR_SHARING_VIOLATION ||
+         error == ERROR_LOCK_VIOLATION;
+}
+
+bool ReplaceFile(const fs::path& from, const fs::path& to) {
+  for (int attempt = 0; attempt < 400; ++attempt) {
+    if (MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+      return true;
+    }
+    if (!TransientSharingError(GetLastError())) return false;
+    Sleep(5);
+  }
+  return false;
+}
+#endif
+
+// Whole file as bytes. On Windows the handle allows concurrent writers and renames (FILE_SHARE_DELETE),
+// so a reader never blocks the atomic replace of the file it reads.
+bool ReadWholeFile(const fs::path& path, std::string* out) {
+#ifdef _WIN32
+  for (int attempt = 0; attempt < 400; ++attempt) {
+    HANDLE h = CreateFileW(path.c_str(), GENERIC_READ,
+                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) {
+      if (!TransientSharingError(GetLastError())) return false;
+      Sleep(5);
+      continue;
+    }
+    out->clear();
+    char buffer[8192];
+    DWORD got = 0;
+    bool ok = true;
+    while (true) {
+      if (!ReadFile(h, buffer, sizeof buffer, &got, nullptr)) { ok = false; break; }
+      if (got == 0) break;
+      out->append(buffer, got);
+    }
+    CloseHandle(h);
+    return ok;
+  }
+  return false;
+#else
+  std::ifstream in(path, std::ios::binary);
+  if (!in) return false;
+  std::ostringstream buf;
+  buf << in.rdbuf();
+  *out = buf.str();
+  return true;
+#endif
+}
+
 }  // namespace
 
 fs::path JobsDir() { return paths::home() / "jobs"; }
@@ -91,8 +148,13 @@ bool WriteFileAtomic(const fs::path& path, const std::string& content) {
     fs::remove(tmp, ec);
     return false;
   }
-  fs::rename(tmp, path, ec);  // replaces an existing file on POSIX and Windows
-  if (ec) {
+#ifdef _WIN32
+  const bool renamed = ReplaceFile(tmp, path);
+#else
+  fs::rename(tmp, path, ec);  // replaces an existing file
+  const bool renamed = !ec;
+#endif
+  if (!renamed) {
     fs::remove(tmp, ec);
     return false;
   }
@@ -126,11 +188,9 @@ bool SaveJob(const Job& job) {
 }
 
 std::optional<Job> LoadJob(const std::string& id) {
-  std::ifstream in(JobFile(id), std::ios::binary);
-  if (!in) return std::nullopt;
-  std::ostringstream buf;
-  buf << in.rdbuf();
-  return FromJson(buf.str());
+  std::string text;
+  if (!ReadWholeFile(JobFile(id), &text)) return std::nullopt;
+  return FromJson(text);
 }
 
 std::vector<std::string> ListJobIds() {

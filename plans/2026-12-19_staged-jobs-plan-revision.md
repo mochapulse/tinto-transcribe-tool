@@ -113,9 +113,12 @@ harness, runners, profile lookup and calibration), T24 (installers).
 
 Open:
 
-- **Windows verification (T22).** Native Windows 11 is the reference machine (Q7). Pending there:
-  real mic and VAD, worker re-exec, `nvidia-smi` VRAM detection, real download and probe, and
-  RTF-prediction accuracy on at least two machines.
+- **Windows verification (T22), done 2026-12-19 except the real microphone.** Native Windows 11 is the
+  reference machine (Q7). Built and ran the full ctest there, the staged pipeline with real models
+  (stop/resume per stage, crash, align), `nvidia-smi` VRAM and GPU name, real download and probe, and
+  RTF prediction on two machines (see `docs/bench-table.md`). Still open: speech through a real microphone
+  and VAD (no one was speaking; mic and loopback capture start, run and stop cleanly), and a CUDA build to
+  validate the GPU factor.
 - **Real data tiers (T19, T16).** Corpus downloads and data-dependent checks; Bangor Miami licence
   is unverified and not downloaded. Full benchmark runs and the selection on real audio (T16),
   then the distributable `bench-table.json` and probe clip (T20).

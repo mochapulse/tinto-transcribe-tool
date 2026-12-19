@@ -76,7 +76,11 @@ int main(int argc, char** argv) {
       std::string cmd = std::string("\"") + argv[1] + "\" --clean \"" + (dir / "c.wav").string() +
                         "\" --noise \"" + (dir / "n.wav").string() + "\" --snr 5 --seed " +
                         std::to_string(seed) + " --out \"" + (dir / out).string() + "\"";
+#ifdef _WIN32
+      return std::system(("\"" + cmd + "\"").c_str());  // cmd.exe /c strips the outer quotes otherwise
+#else
       return std::system(cmd.c_str());
+#endif
     };
     CHECK(run("a.wav", 99) == 0, "CLI run a");
     CHECK(run("b.wav", 99) == 0, "CLI run b");
