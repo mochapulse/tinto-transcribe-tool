@@ -271,14 +271,22 @@ std::string RenderMarkdown(const std::vector<Row>& rows, const Hardware& hw,
                            const std::vector<std::string>& not_eligible) {
   std::ostringstream out;
   out << "### Machine\n\n- CPU: " << hw.cpu << " (" << hw.threads << " threads), RAM " << hw.ram_gb
-      << " GB\n- GPU: " << (hw.gpu.empty() ? "none" : hw.gpu) << ", VRAM " << hw.vram_mb
-      << " MB; accelerator detected by tinto init: " << hw.accel << "\n";
+      << " GB\n- GPU: ";
+  if (!hw.gpu.empty()) out << hw.gpu;
+  else if (hw.vram_mb > 0) out << "present, name not detected";
+  else out << "none";
+  out << ", VRAM " << hw.vram_mb << " MB; accelerator detected by tinto init: " << hw.accel << "\n";
   {
     std::set<std::string> used;
     for (const Row& row : rows) if (!row.accel.empty()) used.insert(row.accel);
     std::string joined;
     for (const auto& a : used) joined += (joined.empty() ? "" : ", ") + a;
-    out << "- Accelerator actually used by the benchmark runs: " << (joined.empty() ? "unknown" : joined) << "\n\n";
+    out << "- Accelerator actually used by the benchmark runs: " << (joined.empty() ? "unknown" : joined) << "\n";
+    if (!joined.empty() && joined == "cpu" && !hw.accel.empty() && hw.accel != "cpu") {
+      out << "- The GPU was detected but not used: the engine in these runs is a CPU-only build, so the VRAM "
+             "column is not a GPU measurement.\n";
+    }
+    out << "\n";
   }
 
 
@@ -296,7 +304,7 @@ std::string RenderMarkdown(const std::vector<Row>& rows, const Hardware& hw,
                                               : "public reference") << ")\n\n";
       out << "| Model | Condition | Runs | Status | " << (task == "transcribe" ? "WER | English-term error |" : "Speakers found |")
           << " RTF (median) | Peak RAM MB | Peak VRAM MB | Load s | Size MB | Run IDs |\n";
-      out << "|---|---|---|---|" << (task == "transcribe" ? "---|---|" : "---|") << "---|---|---|---|---|---|---|\n";
+      out << "|---|---|---|---|" << (task == "transcribe" ? "---|---|" : "---|") << "---|---|---|---|---|---|\n";
       for (const Row& row : rows) {
         if (row.task != task || row.tier != tier) continue;
         out << "| " << row.model_id << " | " << row.condition << " | " << row.runs << " | " << row.status << " | ";

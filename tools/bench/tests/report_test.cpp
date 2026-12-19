@@ -1,4 +1,5 @@
 // bench-report: aggregation, deciding tiers and the selection rule on hand-built records.
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -167,6 +168,12 @@ void TestRefusals() {
   std::vector<RunRecord> mixed = {P(Rec("a", "m", 1, "D", "c1", "public", "ok", 0.1, 1.0)),
                                   P(Rec("b", "m", 1, "D", "c2", "silver", "ok", 0.1, 1.0))};
   CHECK(!PoolForSelection(Rows(mixed), "transcribe", {"D"}, &pooled, &error));
+  // Two distinct non-silver kinds in one tier are refused by the mixed-kinds rule itself.
+  std::vector<RunRecord> kinds = {P(Rec("a", "m", 1, "D", "c1", "public", "ok", 0.1, 1.0)),
+                                  P(Rec("b", "m", 1, "D", "c2", "synthetic", "ok", 0.1, 1.0))};
+  error.clear();
+  CHECK(!PoolForSelection(Rows(kinds), "transcribe", {"D"}, &pooled, &error));
+  CHECK(error.find("mixes reference kinds") != std::string::npos);
 }
 
 void TestIncomplete() {
@@ -217,6 +224,30 @@ void TestMarkdown() {
   CHECK(md.find("Pick: **close-fast**") != std::string::npos);
   CHECK(md.find("nemo/x: not ONNX") != std::string::npos);
   CHECK(md.find("Accelerator actually used by the benchmark runs: cpu") != std::string::npos);
+  CHECK(md.find("GPU: none, VRAM 0 MB") != std::string::npos);
+  CHECK(md.find("GPU was detected but not used") == std::string::npos);
+  // Every table separator row has as many cells as its header row.
+  {
+    std::istringstream lines(md);
+    std::string prev, line;
+    while (std::getline(lines, line)) {
+      if (line.rfind("|---", 0) == 0) {
+        CHECK(!prev.empty() && prev[0] == '|');
+        std::size_t head = 0, sep = 0;
+        for (char c : prev) head += c == '|';
+        for (char c : line) sep += c == '|';
+        CHECK_EQ(head, sep);
+      }
+      prev = line;
+    }
+  }
+  // A GPU that is present but unused by a CPU-only engine is said so, not reported as "none".
+  Hardware gpu_hw = hw;
+  gpu_hw.accel = "cuda";
+  gpu_hw.vram_mb = 4096;
+  const std::string gpu_md = RenderMarkdown(Rows(records), gpu_hw, {});
+  CHECK(gpu_md.find("GPU: present, name not detected, VRAM 4096 MB") != std::string::npos);
+  CHECK(gpu_md.find("GPU was detected but not used") != std::string::npos);
   // Silver tier A is shown but its model rows never enter the pooled pick table.
   CHECK(md.find("WER tier A") == std::string::npos);
 }
