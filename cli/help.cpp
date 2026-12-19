@@ -4,16 +4,31 @@
 
 #include "tinto/version.hpp"
 
+namespace {
+
+constexpr const char* kExitCodes =
+    "Exit codes: 0 success, 1 the operation failed (unknown job, stage in the wrong\n"
+    "state, runtime error), 2 usage error (bad option or missing argument).\n";
+
+}  // namespace
+
 int PrintHelp(std::ostream& out, std::string_view command) {
   if (command.empty()) {
     out << "tinto " << tinto::kVersion << " — local meeting recording and transcription\n\n"
         << "Usage: tinto <command> [options]\n\n"
+        << "Every recording is a job with three independent stages: record, transcribe and\n"
+        << "diarize. Each stage runs as its own background process and can be started,\n"
+        << "stopped and resumed on its own. Quality comes first: stages take as long as\n"
+        << "they need and run when you decide.\n\n"
         << "Commands:\n"
         << "  init      Profile this machine and download all required local models\n"
-        << "  record    Capture audio, transcribe it, or both\n"
-        << "  status    Show whether the recording worker is running\n"
-        << "  stop      Finish a recording and close its files\n"
-        << "  diarize   Label speakers in a finished recording\n"
+        << "  record    Record speech into a new job and print its ID\n"
+        << "  jobs      List all jobs with the state and percent of every stage\n"
+        << "  status    Show one job in detail\n"
+        << "  start     Start a stage of a job (record, transcribe or diarize)\n"
+        << "  stop      Stop one stage of a job; its progress is kept\n"
+        << "  resume    Continue a paused, failed or interrupted stage\n"
+        << "  align     Merge speaker turns into a job's transcript\n"
         << "  health    Check the profile, model cache, and audio availability\n"
         << "  doctor    Show diagnostics and verify every model checksum\n"
         << "  help      Show help for a command\n\n"
@@ -21,12 +36,14 @@ int PrintHelp(std::ostream& out, std::string_view command) {
         << "  -v, --version  Show version (-V also works)\n\n"
         << "Examples:\n"
         << "  tinto init\n"
-        << "  tinto record -f -m 3 -s system -q medium -l es\n"
-        << "  tinto record -m 2 -D\n"
-        << "  tinto stop\n"
-        << "  tinto diarize\n\n"
-        << "Run 'tinto help record' for flags and modes.\n"
-        << "Data lives in ~/.tinto unless TINTO_HOME is set.\n";
+        << "  tinto record                                  # prints the job ID\n"
+        << "  tinto start <id> --stage transcribe           # may run while still recording\n"
+        << "  tinto stop <id> --stage record                # finish the recording\n"
+        << "  tinto start <id> --stage diarize\n"
+        << "  tinto align <id>\n"
+        << "  tinto jobs\n\n"
+        << kExitCodes
+        << "Data lives in ~/.tinto unless TINTO_HOME is set. Run 'tinto help <command>'.\n";
   } else if (command == "init") {
     out << "Usage: tinto init [-n|--skip-models]\n\n"
         << "Write the machine profile and verify or download all models used by this build.\n"
@@ -35,45 +52,84 @@ int PrintHelp(std::ostream& out, std::string_view command) {
         << "Example: tinto init -n  # prepare directories on an offline machine\n";
   } else if (command == "record") {
     out << "Usage: tinto record [options]\n\n"
-        << "  -f, --foreground     Stay in this console. Ctrl+C stops capture and finalizes.\n"
-        << "  -m, --mode MODE      1: WAV only, 2: WAV and Markdown, 3: Markdown only\n"
-        << "                       Names: record-only, record+transcribe, transcribe-only.\n"
+        << "Create a job, print its ID and record speech into it. Silence is dropped by the\n"
+        << "speech gate: audio.wav holds speech only and timemap.json maps every chunk to\n"
+        << "its wall-clock time. Recording never transcribes; use 'tinto start <id> --stage\n"
+        << "transcribe' (it may run while the recording continues) and '--stage diarize'.\n\n"
+        << "  -f, --foreground     Stay in this console. Ctrl+C stops capture and finishes.\n"
         << "  -s, --source SOURCE  input, system, or both. Default: available safe sources.\n"
         << "  -d, --device NAME    Choose a microphone by part of its name.\n"
         << "                       Records only that input unless used with --source both.\n"
-        << "  -q, --quality MODEL  base, small, medium, or turbo (Whisper model).\n"
-        << "  -l, --lang CODE      Transcription language, e.g. es or en.\n"
-        << "  -t, --threads N      Positive number of transcription threads.\n"
-        << "  -o, --out DIRECTORY  Override the directory for audio and Markdown.\n"
-        << "  -D, --diarize        Mode 2 only. Keep a time-aligned WAV for 'tinto diarize'.\n"
         << "  -h, --help           Show this help\n\n"
-        << "Default mode is 2. Flags override the machine profile.\n"
-        << "Every recording is a job under ~/.tinto/jobs/<id>/ (ID printed on start). The\n"
-        << "speech gate drops silence: audio.wav holds speech only, and timemap.json maps\n"
-        << "each chunk to its wall-clock time. job.json holds the record stage state and\n"
-        << "the committed-frames watermark. Recording needs the VAD model in every mode.\n"
-        << "Without -f, record runs in the background. Use 'tinto stop' when finished.\n"
-        << "In the foreground, a second Ctrl+C skips pending transcription.\n\n"
+        << "Without -f, record runs in the background. Finish it with\n"
+        << "'tinto stop <id> --stage record'. Only one recording can run at a time.\n"
+        << "Recording needs the VAD model downloaded by 'tinto init'.\n"
+        << "The legacy options --mode, --quality, --lang, --threads, --out and --diarize\n"
+        << "were removed.\n\n"
+        << kExitCodes << "\n"
         << "Examples:\n"
-        << "  tinto record -f -m 1 -d \"Microphone Array\"\n"
-        << "  tinto record -m 2 -s both -D\n"
-        << "  tinto record -f -m 3 -s system -q medium -l es\n";
-  } else if (command == "diarize") {
-    out << "Usage: tinto diarize [transcript.md] [options]\n\n"
-        << "Label the latest eligible session or the specified transcript.\n"
-        << "Creates a separate .speakers.md. Both inputs stay unchanged.\n"
-        << "  -a, --audio FILE  Use a WAV on the same timeline as the supplied transcript\n"
-        << "  -s, --speakers N  Use a known speaker count (default: automatic)\n"
-        << "  -t, --threads N   CPU inference threads (default: 2)\n"
-        << "  -o, --out FILE    Write to a new file instead of the default .speakers.md\n"
-        << "  -h, --help        Show this help\n\n"
-        << "Example: tinto diarize -s 2 -o meeting-with-speakers.md\n";
-  } else if (command == "status" || command == "stop" || command == "health" ||
-             command == "doctor" || command == "help") {
+        << "  tinto record -f -d \"Microphone Array\"\n"
+        << "  tinto record -s both\n";
+  } else if (command == "jobs") {
+    out << "Usage: tinto jobs\n\n"
+        << "List every job, oldest first, with its creation time and the state of each\n"
+        << "stage: pending, running, paused, complete or failed, plus the percent for\n"
+        << "transcribe and diarize. A stage that job.json calls running but whose worker\n"
+        << "process is gone is shown as 'failed (interrupted)'; resume it with\n"
+        << "'tinto resume <id> --stage <stage>'.\n\n"
+        << kExitCodes;
+  } else if (command == "status") {
+    out << "Usage: tinto status <id>\n\n"
+        << "Show one job: creation time, committed speech, and for every stage its state,\n"
+        << "percent, worker PID while running, model used and last error. Interrupted\n"
+        << "workers are reported as failed, with the command that resumes them.\n\n"
+        << kExitCodes;
+  } else if (command == "start" || command == "resume") {
+    const bool start = command == "start";
+    out << "Usage: tinto " << command << " <id> --stage record|transcribe|diarize [options]\n\n"
+        << (start ? "Start a stage of a job in its own background process. A pending stage starts;\n"
+                    "a complete transcribe or diarize stage is run again as a new, versioned run\n"
+                    "(the previous run is never modified). A paused, failed or interrupted stage\n"
+                    "must be resumed instead.\n\n"
+                  : "Continue a paused, failed or interrupted stage from its checkpoint, without\n"
+                    "redoing finished work. The record stage cannot be resumed.\n\n")
+        << "Stages:\n"
+        << "  record      Record into a pending job (start only; normally 'tinto record').\n"
+        << "  transcribe  Transcribe audio.wav at its own pace, never past the recorded\n"
+        << "              audio; may run while the recording continues.\n"
+        << "  diarize     Label speakers from audio.wav, without waiting for the transcript.\n"
+        << "              Merge the labels into the transcript with 'tinto align'.\n\n"
+        << "Options:\n"
+        << "  --stage STAGE     Required: record, transcribe or diarize.\n"
+        << "  -f, --foreground  Run in this console instead of the background.\n"
+        << "  --model MODEL     transcribe: a ggml file or base, small, medium, turbo.\n"
+        << "                    Default: the profile's batch model.\n"
+        << "  --lang CODE       transcribe: language code, e.g. es or en.\n"
+        << "  --threads N       transcribe, diarize: CPU threads.\n"
+        << "  --speakers N      diarize: known speaker count (default: automatic).\n"
+        << "  -s, --source, -d, --device   record only; see 'tinto help record'.\n\n"
+        << "Each run records its inputs under <job>/transcribe/<run>/ or <job>/diarize/<run>/.\n"
+        << "The worker's log is ~/.tinto/logs/<id>-<stage>.log.\n\n"
+        << kExitCodes << "\n"
+        << "Example: tinto " << command << " <id> --stage transcribe --model medium\n";
+  } else if (command == "stop") {
+    out << "Usage: tinto stop <id> --stage record|transcribe|diarize\n\n"
+        << "Ask the worker of that stage, and only that worker, to stop, and wait for it.\n"
+        << "Transcribe and diarize pause and keep a checkpoint ('tinto resume' continues);\n"
+        << "stopping record finishes the recording, which becomes complete. The other\n"
+        << "stages of the job and other jobs are not touched.\n\n"
+        << kExitCodes;
+  } else if (command == "align") {
+    out << "Usage: tinto align <id> [--transcribe-run RUN] [--diarize-run RUN]\n\n"
+        << "Merge the speaker turns of a diarize run into a transcript run of the job and\n"
+        << "write <job>/diarize/<run>/aligned.md. This is a separate, cheap step: it never\n"
+        << "runs a model and can be repeated when the transcript changes. By default it\n"
+        << "uses the latest transcribe and diarize runs. It does nothing when the result\n"
+        << "is already up to date.\n\n"
+        << kExitCodes;
+  } else if (command == "health" || command == "doctor" || command == "help") {
     out << "Usage: tinto " << command << (command == "help" ? " [command]" : " [-h|--help]")
         << "\n\n";
-    if (command == "status") out << "Report the recording worker. Exit 1 when idle.\n";
-    if (command == "stop") out << "Request orderly shutdown and finalize the recording.\n";
     if (command == "health") out << "Check the profile and model sizes without opening an audio stream.\n";
     if (command == "doctor") out << "Show paths, audio endpoints, and SHA-256 verification for every model.\n";
     if (command == "help") out << "Example: tinto help record\n";

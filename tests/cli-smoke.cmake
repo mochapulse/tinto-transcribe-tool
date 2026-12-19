@@ -1,34 +1,33 @@
 file(REMOVE_RECURSE "${TEST_HOME}")
 set(ENV{TINTO_HOME} "${TEST_HOME}")
 
-function(expect_command exit_code expected)
-  execute_process(COMMAND "${TINTO_EXE}" ${ARGN}
-    RESULT_VARIABLE result OUTPUT_VARIABLE stdout ERROR_VARIABLE stderr
-    OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_STRIP_TRAILING_WHITESPACE
-    TIMEOUT 15)
-  string(CONCAT output "${stdout}" "${stderr}")
-  if(NOT "${result}" STREQUAL "${exit_code}" OR NOT output MATCHES "${expected}")
-    message(FATAL_ERROR "tinto ${ARGN} returned ${result}: ${output}")
-  endif()
-endfunction()
+include("${CMAKE_CURRENT_LIST_DIR}/cli-helpers.cmake")
 
 expect_command(0 "${TINTO_VERSION}" --version)
 expect_command(0 "${TINTO_VERSION}" -v)
 expect_command(0 "Usage: tinto record" help record)
 expect_command(0 "checksum" --help)
 expect_command(0 "Hardware profile written" init -n)
-expect_command(2 "threads must be a positive integer" record -t 2x)
 expect_command(2 "unknown source" record --source invalid)
 expect_command(2 "cannot be used with --source system" record --source system --device mic)
-expect_command(0 "Usage: tinto diarize" diarize --help)
-expect_command(2 "--diarize requires --mode 2" record --mode 3 --diarize)
-expect_command(2 "--diarize requires --mode 2" record -m 3 -D)
-if(TINTO_WITH_DIARIZATION)
-  expect_command(1 "no eligible session" diarize)
-  expect_command(2 "--speakers requires a positive integer" diarize --speakers 0)
-else()
-  expect_command(1 "no speaker diarization support" diarize)
-endif()
+expect_command(2 "unknown option: --bogus" record --bogus)
+
+# D14: the legacy CLI is gone; removed options and commands fail with exit 2.
+foreach(removed "--mode;2" "-m;3" "--quality;small" "-q;turbo" "--diarize" "-D" "--lang;es"
+                "--threads;2" "--out;x")
+  expect_command(2 "was removed" record ${removed})
+endforeach()
+expect_command(2 "unknown command 'diarize'" diarize)
+expect_command(2 "unknown command 'bogus'" bogus)
+expect_command(2 "missing job ID" stop)
+expect_command(2 "expected one job ID" status)
+
+# Every command has help text.
+foreach(command init record jobs status start stop resume align health doctor help)
+  expect_command(0 "Usage: tinto ${command}" help ${command})
+  expect_command(0 "Usage: tinto ${command}" ${command} --help)
+endforeach()
+expect_command(0 "Exit codes" help record)
 if(TINTO_WITH_WHISPER OR TINTO_WITH_DIARIZATION)
   expect_command(1 "health: setup incomplete" health)
   expect_command(1 "doctor: setup incomplete" doctor)
@@ -56,20 +55,114 @@ if(WIN32)
      NOT profile MATCHES "\"generated\":[ \t]*\"[0-9T:-]+Z\"")
     message(FATAL_ERROR "Windows hardware data was not detected: ${profile}")
   endif()
-  expect_command(1 "worker exited during startup" record --mode 1
+  # Without models the worker is never launched: no job and no PID file remain.
+  expect_command(1 "no VAD model found" record
     --device "tinto-smoke-test-device-that-does-not-exist")
   if(EXISTS "${TEST_HOME}/state/tinto.pid")
-    message(FATAL_ERROR "Failed background startup left a PID file")
-  endif()
-  file(GLOB failed_recordings "${TEST_HOME}/recordings/*.wav")
-  if(failed_recordings)
-    message(FATAL_ERROR "Failed background startup created an audio file")
+    message(FATAL_ERROR "Failed record startup left a PID file")
   endif()
 endif()
 
-if(TINTO_WITH_WHISPER)
-  expect_command(1 "whisper \\(available\\)" status)
-else()
-  expect_command(1 "built without whisper" status)
+
+# ---- Orchestrator commands over fixture jobs (T8) ----------------------------
+set(ENV{TINTO_TEST_FAKE_BACKENDS} 1)
+set(ENV{TINTO_TEST_FAKE_DELAY_MS} 0)
+
+expect_command(0 "jobs: no jobs" jobs)
+expect_command(1 "job nope not found" status nope)
+expect_command(1 "not found" status ../escape)
+
+make_job(job 4)
+job_dir(dir ${job})
+expect_command(0 "${job}.*complete +pending +pending" jobs)
+expect_command(0 "record    : complete 100.0%" status ${job})
+expect_command(0 "transcribe: pending 0.0%" status ${job})
+expect_command(0 "4.0 s of speech" status ${job})
+expect_command(2 "unexpected argument" jobs extra)
+
+# Usage errors.
+expect_command(2 "missing --stage" start ${job})
+expect_command(2 "unknown stage 'bogus'" start ${job} --stage bogus)
+expect_command(2 "missing job ID" start --stage transcribe)
+expect_command(2 "--speakers does not apply to the transcribe stage" start ${job}
+  --stage transcribe --speakers 2)
+expect_command(2 "--model does not apply to the diarize stage" start ${job}
+  --stage diarize --model x)
+expect_command(2 "--threads must be a positive integer" start ${job} --stage transcribe --threads 0)
+expect_command(2 "only a job ID and --stage" stop ${job} --stage transcribe --model x)
+expect_command(1 "job nope not found" start nope --stage transcribe)
+
+# Wrong-state errors (exit 1) and persisted state untouched by them.
+expect_command(1 "transcribe of job ${job} is not running \\(state: pending\\)" stop ${job}
+  --stage transcribe)
+expect_command(1 "cannot be resumed" resume ${job} --stage record)
+expect_command(1 "cannot start: its state is complete" start ${job} --stage record)
+expect_command(1 "is pending and cannot be resumed" resume ${job} --stage transcribe)
+
+# start (foreground) runs the whole stage and persists its state and model.
+expect_command(0 "transcribe: job ${job} complete" start ${job} --stage transcribe -f
+  --model fake-a)
+job_field(state ${job} stages transcribe state)
+job_field(percent ${job} stages transcribe percent)
+job_field(model ${job} models transcription)
+if(NOT state STREQUAL "complete" OR NOT percent EQUAL 100 OR NOT model STREQUAL "fake-a")
+  message(FATAL_ERROR "transcribe not persisted: ${state} ${percent} ${model}")
 endif()
-expect_command(1 "no worker running" stop)
+expect_command(0 "transcribe: complete 100.0% model=fake-a" status ${job})
+expect_command(0 "${job}.*complete +complete 100% +pending" jobs)
+if(NOT EXISTS "${dir}/transcribe/latest")
+  message(FATAL_ERROR "missing transcribe latest pointer")
+endif()
+expect_command(1 "is complete and cannot be resumed" resume ${job} --stage transcribe)
+
+# diarize (foreground), then align.
+expect_command(0 "diarize: job ${job} complete" start ${job} --stage diarize -f)
+job_field(state ${job} stages diarize state)
+if(NOT state STREQUAL "complete")
+  message(FATAL_ERROR "diarize not persisted: ${state}")
+endif()
+expect_command(0 "align: job ${job}: [0-9]+ speaker" align ${job})
+expect_command(0 "already up to date" align ${job})
+file(GLOB aligned "${dir}/diarize/*/aligned.md")
+if(NOT aligned)
+  message(FATAL_ERROR "align wrote no aligned.md")
+endif()
+expect_command(1 "no such|not found|missing|cannot|error" align nope)
+
+# Background worker: the launcher returns at once, the worker finishes on its own.
+make_job(job2 3)
+expect_command(0 "start transcribe: worker started \\(PID [0-9]+\\)" start ${job2}
+  --stage transcribe --model fake-b)
+wait_for_stage(${job2} transcribe complete)
+expect_command(0 "transcribe: complete 100.0% model=fake-b" status ${job2})
+if(NOT EXISTS "${TEST_HOME}/logs/${job2}-transcribe.log")
+  message(FATAL_ERROR "worker log missing")
+endif()
+
+# A stage that job.json calls running with no worker is interrupted: shown as
+# failed, not startable, resumable.
+make_job(job3 3)
+file(READ "${TEST_HOME}/jobs/${job3}/job.json" text)
+string(JSON text SET "${text}" stages transcribe state "\"running\"")
+string(JSON text SET "${text}" stages transcribe percent 40)
+file(WRITE "${TEST_HOME}/jobs/${job3}/job.json" "${text}")
+expect_command(0 "transcribe: failed 40.0% - interrupted: the worker process is not running" status ${job3})
+expect_command(0 "${job3}.*failed \\(interrupted\\) 40%" jobs)
+expect_command(1 "use 'tinto resume ${job3} --stage transcribe'" start ${job3} --stage transcribe)
+expect_command(1 "is not running \\(state: failed, interrupted\\)" stop ${job3} --stage transcribe)
+expect_command(0 "transcribe: job ${job3} complete" resume ${job3} --stage transcribe -f)
+expect_command(0 "transcribe: complete 100.0%" status ${job3})
+
+# Record into a pending job through the fake recorder; stop finishes it.
+make_job(job4 1 pending)
+expect_command(0 "start record: worker started|record: worker started" start ${job4} --stage record)
+wait_for_stage(${job4} record running)
+expect_command(1 "already running" start ${job4} --stage record)
+expect_command(0 "record of job ${job4} stopped \\(state: complete\\)" stop ${job4} --stage record)
+job_field(state ${job4} stages record state)
+if(NOT state STREQUAL "complete")
+  message(FATAL_ERROR "record stage after stop: ${state}")
+endif()
+if(EXISTS "${TEST_HOME}/jobs/${job4}/record.pid")
+  message(FATAL_ERROR "stopped record worker left its PID file")
+endif()

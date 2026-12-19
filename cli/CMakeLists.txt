@@ -1,4 +1,5 @@
-add_executable(tinto main.cpp diarize.cpp diagnostics.cpp help.cpp)
+add_executable(tinto main.cpp record.cpp stages.cpp diagnostics.cpp help.cpp)
+target_include_directories(tinto PRIVATE ${PROJECT_SOURCE_DIR}/core/vendor)
 target_link_libraries(tinto PRIVATE tinto_core)
 if(TINTO_DIARIZATION_DLLS)
   add_custom_command(TARGET tinto POST_BUILD
