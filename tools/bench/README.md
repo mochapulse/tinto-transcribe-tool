@@ -143,3 +143,54 @@ bench-run sherpa audio.wav reference-turns.txt \
   so the sherpa model returns no turns on them: the control proves DER plumbing (exact echo 0, a 1 s boundary
   error 0.1), the fit gate and `-` references, not separation quality. Set `-DTINTO_BENCH_SEGMENTATION_MODEL=...
   -DTINTO_BENCH_EMBEDDING_MODEL=...` to also run the real runner inside that test.
+
+## Full runs and the report (T16)
+
+Tags: `bench-run ... --tag KEY=VALUE` (repeatable) is stored in the run's settings as `tag.KEY`. The driver
+uses `tier` (`A` private real recording, `B` Spanish talks with English terms, `C` noisy controls, `D`
+accent controls), `condition` (for example `clean-pr`, `snr10-pr`, `real`) and `reference_kind`
+(`silver` = approximate, `public` = a corpus reference). A model whose weights cannot fit is detected from
+the file size before the file is hashed.
+
+```sh
+# 1. Inputs (scratch outside the repository; never committed). Tier A needs the private recording.
+tools/bench/scripts/prepare-tiers.sh "$SCRATCH/tiers" --real-wav REAL.wav --real-ref REAL.txt
+tools/bench/scripts/prepare-tier-b.sh ~/tinto-bench-data/mtedx-es/extracted "$SCRATCH/tiers"   # when mTEDx is complete
+# 2. Sequential, resumable runs (RTF is measured: keep the machine otherwise idle).
+BENCH_RUN=build/tools/bench/bench-run tools/bench/scripts/run-all.sh "$SCRATCH/tiers" "$SCRATCH/results"
+# 3. Tables and picks.
+build/tools/bench/bench-report --results-dir "$SCRATCH/results" --catalog tools/bench/candidates.tsv \
+  --diarize-catalog tools/bench/candidates/diarization.tsv
+```
+
+* `run-all.sh` runs every eligible whisper candidate whose weights exist (ascending file size) over every item
+  in the tiers directory, plus the sherpa diarization baseline on items tagged `diarize=yes`. Runs already
+  recorded are skipped, so an interrupted run resumes with the same command; tier A items are repeated
+  `REPEATS` times (default 3) and the other items run once; a `does-not-fit` model is not retried on that item.
+  `--dry-run`, `--only-tier T` and `--only-model ID` narrow or preview the plan.
+* Tier D: a deterministic subset of one OpenSLR set (ids sorted, every `STRIDE`-th utterance until about
+  `SET_SECONDS` of audio), concatenated, with the `line_index` texts as reference. Tier C: the first tier D set mixed
+  with DEMAND (PCAFETER ch01) noise at 20, 10, 5 and 0 dB SNR with seed 42 (`tools/data/noise_mix`).
+  Tier B (`prepare-tier-b.sh`): the talks that `select_lang` keeps, as excerpts of their first `EXCERPT_SECONDS`.
+* `bench-report` reads the immutable records of one machine and prints Markdown: one table per task and tier
+  (WER, English-term error where the reference has such terms, median RTF over the repeats, peak RAM and VRAM,
+  load time, size, status including `does-not-fit`), then the selection.
+* Selection (Q6, D9): one pick per stage. The pick is decided on tiers B and C when tier B exists, otherwise on D
+  and C and labelled `provisional`. Each deciding tier counts equally (mean of its conditions); tiers are never
+  pooled into one pile of utterances, and a tier with a silver reference (tier A) is refused as a deciding tier.
+  A model missing a condition that another model has is `incomplete` and not picked. Diarization has one eligible
+  candidate and no turn reference, so its pick rests on fit and speed alone and the report says so.
+
+### Traceability, agreement and the run log
+
+`bench-report` also prints, after the tables and the selection:
+
+* **Cross-model agreement** (tier A): cell (row X, column Y) is the WER of model X using model Y's transcript as the
+  reference, computed offline from the recorded transcripts (no extra runs), plus each model against the silver
+  reference when `--silver-reference FILE` hashes to the recorded `reference_sha256`. It is agreement, not accuracy.
+* **Run log**: every recorded run in chronological order, failures and `does-not-fit` included; `--run-log FILE` adds
+  attempts that produced no record (lines with `FAILED`).
+* **Run index**: every run with its run ID, audio SHA-256, model file SHA-256, settings hash, tinto commit and start
+  time (12-character prefixes, no transcript text). Each table row also lists the run IDs behind it.
+
+`run-all.sh` appends every attempt to `RESULTS_DIR/run-log.txt`; the results directory and its log stay git-ignored.

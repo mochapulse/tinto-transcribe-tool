@@ -11,6 +11,7 @@
 # Usage: run-all.sh TIERS_DIR RESULTS_DIR [--dry-run] [--only-tier T]... [--only-model ID]...
 # Environment: BENCH_RUN (bench-run binary, required unless --dry-run), TINTO_WEIGHTS (default
 #   ~/tinto-weights), REPEATS (default 3), SEG / EMB (sherpa model files), DIAR_THREADS (default 4).
+# A chronological log of every attempt (including failures) is appended to RESULTS_DIR/run-log.txt.
 # Exit code: 0 all runs recorded or skipped, 1 at least one bench-run failed (not recorded).
 set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -33,7 +34,7 @@ bench="${BENCH_RUN:-}"
 command -v jq >/dev/null || { echo "error: jq is required" >&2; exit 1; }
 mkdir -p "$results"
 
-log() { echo "$(date -u +%FT%TZ) $*"; }
+log() { local line; line="$(date -u +%FT%TZ) $*"; echo "$line"; [ "$dry" = 1 ] || echo "$line" >> "$results/run-log.txt"; }
 in_list() { local needle="$1"; shift; [ $# -eq 0 ] && return 0; local x; for x in "$@"; do [ "$x" = "$needle" ] && return 0; done; return 1; }
 tag_value() { sed -n "s/^$2=//p" "$1" | head -1; }
 

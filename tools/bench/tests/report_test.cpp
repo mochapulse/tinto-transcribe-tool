@@ -3,6 +3,7 @@
 #include <vector>
 
 #include "bench/report.hpp"
+#include "bench/sha256.hpp"
 #include "check.hpp"
 #include "json.hpp"
 
@@ -215,8 +216,81 @@ void TestMarkdown() {
   CHECK(md.find("does-not-fit") != std::string::npos);
   CHECK(md.find("Pick: **close-fast**") != std::string::npos);
   CHECK(md.find("nemo/x: not ONNX") != std::string::npos);
+  CHECK(md.find("Accelerator actually used by the benchmark runs: cpu") != std::string::npos);
   // Silver tier A is shown but its model rows never enter the pooled pick table.
   CHECK(md.find("WER tier A") == std::string::npos);
+}
+
+std::string RecT(const std::string& id, const std::string& model, const std::string& text, const std::string& audio_sha,
+                 const std::string& ref_sha, const std::string& started, const std::string& status = "ok",
+                 const std::string& error = "") {
+  json record = {{"run_id", id}, {"task", "transcribe"}, {"status", status},
+                 {"error", error.empty() ? json(nullptr) : json(error)},
+                 {"tool", {{"git_commit", "abcdef0123456789"}}},
+                 {"timestamps", {{"started_utc", started}}},
+                 {"inputs", {{"audio_name", "real.wav"}, {"audio_sha256", audio_sha}, {"reference_sha256", ref_sha},
+                             {"model", {{"id", model}, {"size_bytes", 10 * kMb}, {"file_sha256", "f00dfeed1234567890"}}},
+                             {"settings", {{"tag.tier", "A"}, {"tag.condition", "real"}, {"tag.reference_kind", "silver"},
+                                           {"accel_used", "cpu"}}}}},
+                 {"metrics", {{"rtf", 1.0}, {"load_sec", 1.0}, {"audio_sec", 10.0}, {"peak_ram_mb", 100.0},
+                              {"peak_vram_mb", nullptr}, {"wer", 0.1}}},
+                 {"output", {{"text", text}}}};
+  return record.dump();
+}
+
+void TestAgreementAndTraceability() {
+  const std::string silver = "hola mundo cruel";
+  const std::string audio = "aaaaaaaaaaaaaaaaaaaa", ref = Sha256Hex(silver);
+  const std::vector<RunRecord> records = {
+      P(RecT("run-b", "m2", "hola mundo", audio, ref, "2026-12-19T05:00:00Z")),
+      P(RecT("run-a", "m1", "hola mundo cruel", audio, ref, "2026-12-19T04:00:00Z")),
+      P(RecT("run-c", "m3", "", audio, ref, "2026-12-19T06:00:00Z", "does-not-fit", "weights too big | really"))};
+  Agreement a;
+  std::string error;
+  CHECK(ComputeAgreement(records, "A", silver, &a, &error));
+  CHECK_EQ(a.models, (std::vector<std::string>{"m1", "m2"}));  // m3 has no transcript
+  CHECK_NEAR(a.wer[1][0], 1.0 / 3.0, 1e-9);  // m2 against m1: one deleted word of three
+  CHECK_NEAR(a.wer[0][1], 1.0 / 2.0, 1e-9);  // m1 against m2: one inserted word over two
+  CHECK_NEAR(a.wer[0][0], 0.0, 1e-9);
+  CHECK_NEAR(*a.vs_silver[0], 0.0, 1e-9);
+  CHECK_NEAR(*a.vs_silver[1], 1.0 / 3.0, 1e-9);
+  const std::string md = RenderAgreement(a, "A");
+  CHECK(md.find("agreement, not accuracy") != std::string::npos);
+  CHECK(md.find("33.33%") != std::string::npos);
+
+  // A silver text that does not match the recorded reference hash is not used.
+  Agreement b;
+  CHECK(ComputeAgreement(records, "A", "otro texto", &b, &error));
+  CHECK(!b.vs_silver[0].has_value());
+  CHECK(error.find("does not match") != std::string::npos);
+  // Different recordings on one tier are refused, and so is a tier with no transcripts.
+  std::vector<RunRecord> two = records;
+  two.push_back(P(RecT("run-d", "m4", "hola", "bbbbbbbbbbbbbbbbbbbb", ref, "2026-12-19T07:00:00Z")));
+  CHECK(!ComputeAgreement(two, "A", silver, &b, &error));
+  CHECK(!ComputeAgreement(records, "D", silver, &b, &error));
+
+  // Run index: IDs and 12-character hash prefixes, never transcript text.
+  const std::string index = RenderRunIndex(records);
+  CHECK(index.find("run-a") != std::string::npos && index.find("run-c") != std::string::npos);
+  CHECK(index.find("aaaaaaaaaaaa |") != std::string::npos);
+  CHECK(index.find("aaaaaaaaaaaaa") == std::string::npos);  // truncated to 12
+  CHECK(index.find("f00dfeed1234") != std::string::npos);
+  CHECK(index.find("abcdef012345") != std::string::npos);
+  CHECK(index.find("hola mundo") == std::string::npos);
+
+  // Chronological log: sorted by start time, failures listed, unrecorded attempts appended.
+  const std::string log = RenderRunLog(records, {"2026-12-19T08:00:00Z FAILED (exit 1): whisper m9 item"});
+  CHECK(log.find("run-a") < log.find("run-b"));
+  CHECK(log.find("run-b") < log.find("run-c"));
+  CHECK(log.find("does-not-fit") != std::string::npos);
+  CHECK(log.find("weights too big   really") != std::string::npos);  // pipe sanitised
+  CHECK(log.find("FAILED (exit 1): whisper m9 item") != std::string::npos);
+  CHECK(RenderRunLog(records, {}).find("none") != std::string::npos);
+  CHECK(log.find("hola mundo") == std::string::npos);
+
+  // Every table row names its immutable runs.
+  const std::string tables = RenderMarkdown(Rows(records), Hardware(), {});
+  CHECK(tables.find("run-a") != std::string::npos);
 }
 
 }  // namespace
@@ -230,5 +304,6 @@ int main() {
   TestIncomplete();
   TestNoneFitAndDiarization();
   TestMarkdown();
+  TestAgreementAndTraceability();
   TEST_MAIN_END();
 }

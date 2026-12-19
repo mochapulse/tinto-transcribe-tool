@@ -36,6 +36,10 @@ struct RunRecord {
   std::optional<double> eter;  // English-term error rate
   std::optional<double> der;
   std::optional<int> hypothesis_speakers;
+  // Traceability (D12). Hashes are full SHA-256 hex; the report prints a 12-character prefix.
+  std::string audio_name, audio_sha256, model_sha256, reference_sha256, settings_hash;
+  std::string git_commit, started_utc, error;
+  std::string output_text;  // transcript; used offline for agreement, never printed
 };
 
 bool ParseRunRecord(const std::string& record_json, RunRecord* record);
@@ -46,6 +50,7 @@ std::vector<RunRecord> LoadRunRecords(const std::string& results_root, const std
 struct Row {
   std::string task, tier, condition, reference_kind, model_id;
   std::string status;  // "ok", "does-not-fit" or "error" (worst of the repeats)
+  std::string accel;   // accelerator the engine used ("cpu" or "gpu"); "mixed" when repeats differ
   int runs = 0;
   std::int64_t size_bytes = 0;
   std::optional<double> wer, eter, der;  // mean over the repeats that have it
@@ -54,6 +59,8 @@ struct Row {
   double peak_ram_mb = 0;                // maximum over the repeats
   std::optional<double> peak_vram_mb;    // maximum over the repeats
   std::optional<int> hypothesis_speakers;  // median over the repeats
+  double audio_sec = 0;
+  std::vector<std::string> run_ids;        // every immutable run behind this row
 };
 
 // Groups records by (task, tier, condition, model). Untagged records (no tier) are rejected by
@@ -93,6 +100,25 @@ Selection SelectPooled(const std::vector<PooledModel>& pooled, double tolerance 
 // decided by fit, then speed (RTF median on tier A), ties to the smaller model. `index` refers to
 // the diarize rows passed in.
 Selection SelectDiarization(const std::vector<Row>& diarize_rows);
+
+// Pairwise agreement on one tier (D8): entry [x][y] is the WER of model x measured against model y
+// as if y were the reference, on the first ok run of each model. `vs_silver[x]` is x against the silver
+// reference text when its SHA-256 equals the records' reference_sha256. Agreement, not accuracy.
+struct Agreement {
+  std::vector<std::string> models;
+  std::vector<std::vector<double>> wer;
+  std::vector<std::optional<double>> vs_silver;
+  std::string audio_name;
+};
+bool ComputeAgreement(const std::vector<RunRecord>& records, const std::string& tier,
+                      const std::string& silver_text, Agreement* agreement, std::string* error);
+std::string RenderAgreement(const Agreement& agreement, const std::string& tier);
+
+// Run index: one line per immutable run with its IDs and hashes (no transcript text).
+std::string RenderRunIndex(const std::vector<RunRecord>& records);
+// Chronological log of every recorded run, failures and does-not-fit included, plus attempts the
+// driver logged as failed without a record (`unrecorded`, free text lines).
+std::string RenderRunLog(const std::vector<RunRecord>& records, const std::vector<std::string>& unrecorded);
 
 // Renders the full human report body (tables, picks, labels) as Markdown. `not_eligible` lists
 // candidates that were never run, with their reason ("id: reason").

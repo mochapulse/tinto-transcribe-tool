@@ -1,5 +1,5 @@
 // bench-report --results-dir DIR [--machine KEY] [--catalog candidates.tsv] [--diarize-catalog FILE]
-//              [--out report.md]
+//              [--silver-reference FILE] [--run-log FILE] [--out report.md]
 //
 // Reads the immutable run records of one machine (D12), prints per-tier tables and the selection
 // (D9, Q6) as Markdown. Never prints transcripts or reference text; records stay out of git.
@@ -21,7 +21,8 @@ namespace {
 
 void Usage() {
   std::cerr << "usage: bench-report --results-dir DIR [--machine KEY] [--catalog candidates.tsv]\n"
-               "                    [--diarize-catalog candidates/diarization.tsv] [--out FILE]\n";
+               "                    [--diarize-catalog candidates/diarization.tsv] [--silver-reference FILE]\n"
+               "                    [--run-log FILE] [--out FILE]\n";
 }
 
 std::vector<std::string> NotEligible(const std::string& catalog, const std::string& diarize_catalog) {
@@ -52,7 +53,7 @@ std::vector<std::string> NotEligible(const std::string& catalog, const std::stri
 }  // namespace
 
 int main(int argc, char** argv) {
-  std::string results_dir, machine, catalog, diarize_catalog, out_path;
+  std::string results_dir, machine, catalog, diarize_catalog, out_path, silver_path, run_log_path;
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
     if (i + 1 >= argc) { Usage(); return 1; }
@@ -61,6 +62,8 @@ int main(int argc, char** argv) {
     else if (arg == "--machine") machine = value;
     else if (arg == "--catalog") catalog = value;
     else if (arg == "--diarize-catalog") diarize_catalog = value;
+    else if (arg == "--silver-reference") silver_path = value;
+    else if (arg == "--run-log") run_log_path = value;
     else if (arg == "--out") out_path = value;
     else { Usage(); return 1; }
   }
@@ -103,7 +106,31 @@ int main(int argc, char** argv) {
     std::cerr << "error: " << error << "\n";
     return 1;
   }
-  const std::string markdown = RenderMarkdown(rows, hardware, NotEligible(catalog, diarize_catalog));
+  std::string markdown = RenderMarkdown(rows, hardware, NotEligible(catalog, diarize_catalog));
+  {
+    std::string silver;
+    if (!silver_path.empty() && !ReadFile(silver_path, &silver)) {
+      std::cerr << "cannot read silver reference: " << silver_path << "\n";
+      return 1;
+    }
+    Agreement agreement;
+    std::string agreement_error;
+    if (ComputeAgreement(records, "A", silver, &agreement, &agreement_error)) {
+      markdown += RenderAgreement(agreement, "A");
+      if (!agreement_error.empty()) markdown += "Note: " + agreement_error + ".\n\n";
+    }
+    std::vector<std::string> unrecorded;
+    std::string log_text;
+    if (!run_log_path.empty() && ReadFile(run_log_path, &log_text)) {
+      std::istringstream lines(log_text);
+      std::string line;
+      while (std::getline(lines, line)) {
+        if (line.find("FAILED") != std::string::npos) unrecorded.push_back(line);
+      }
+    }
+    markdown += RenderRunLog(records, unrecorded);
+    markdown += RenderRunIndex(records);
+  }
   if (out_path.empty()) {
     std::cout << markdown;
   } else {
