@@ -5,6 +5,7 @@
 #include <iostream>
 #include <string>
 #include <system_error>
+#include <utility>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -140,7 +141,8 @@ struct WorkerControl::State {
 #endif
 };
 
-DaemonizeResult Daemonize(const std::filesystem::path& log_path) {
+DaemonizeResult Daemonize(const std::filesystem::path& log_path, const std::string& label,
+                          const std::function<bool(std::int32_t)>& ready) {
 #ifdef _WIN32
   SECURITY_ATTRIBUTES inherit{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
   Handle log(CreateFileW(log_path.c_str(), FILE_APPEND_DATA,
@@ -151,7 +153,7 @@ DaemonizeResult Daemonize(const std::filesystem::path& log_path) {
   HANDLE inherited[] = {log.Get(), input.Get()};
   HandleList handles;
   if (!log || !input || !handles.Init(inherited)) {
-    std::cerr << "record: cannot set up background logging\n";
+    std::cerr << label << ": cannot set up background logging\n";
     return DaemonizeResult::kError;
   }
 
@@ -159,7 +161,7 @@ DaemonizeResult Daemonize(const std::filesystem::path& log_path) {
   const DWORD length = GetModuleFileNameW(nullptr, executable.data(),
                                           static_cast<DWORD>(executable.size()));
   if (length == 0 || length >= executable.size()) {
-    std::cerr << "record: cannot locate the current executable\n";
+    std::cerr << label << ": cannot locate the current executable\n";
     return DaemonizeResult::kError;
   }
   executable.resize(length);
@@ -177,7 +179,7 @@ DaemonizeResult Daemonize(const std::filesystem::path& log_path) {
   if (!CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, TRUE,
                       DETACHED_PROCESS | EXTENDED_STARTUPINFO_PRESENT, nullptr,
                       nullptr, &startup.StartupInfo, &info)) {
-    std::cerr << "record: cannot launch the worker (Windows error "
+    std::cerr << label << ": cannot launch the worker (Windows error "
               << GetLastError() << ")\n";
     return DaemonizeResult::kError;
   }
@@ -187,18 +189,20 @@ DaemonizeResult Daemonize(const std::filesystem::path& log_path) {
   const auto deadline = GetTickCount64() + kStartupWaitMs;
   do {
     if (WaitForSingleObject(process.Get(), 50) != WAIT_TIMEOUT) {
-      std::cerr << "record: worker exited during startup; see " << log_path << "\n";
+      std::cerr << label << ": worker exited during startup; see " << log_path << "\n";
       return DaemonizeResult::kError;
     }
-    if (ReadPid() == static_cast<std::int32_t>(info.dwProcessId)) {
-      std::cout << "record: worker started (PID " << info.dwProcessId << ")\n";
+    const auto worker_pid = static_cast<std::int32_t>(info.dwProcessId);
+    if (ready ? ready(worker_pid) : ReadPid() == worker_pid) {
+      std::cout << label << ": worker started (PID " << info.dwProcessId << ")\n";
       return DaemonizeResult::kParent;
     }
   } while (GetTickCount64() < deadline);
-  std::cout << "record: worker still starting (PID " << info.dwProcessId
+  std::cout << label << ": worker still starting (PID " << info.dwProcessId
             << "); see " << log_path << "\n";
   return DaemonizeResult::kParent;
 #else
+  (void)ready;  // only the Windows launcher waits for its worker
   // Flush so buffered output is not duplicated in the child.
   std::cout.flush();
   std::cerr.flush();
@@ -210,7 +214,7 @@ DaemonizeResult Daemonize(const std::filesystem::path& log_path) {
   }
   if (pid > 0) {
     // Parent: report the daemon PID and let the caller exit.
-    std::cout << "record: worker started (PID " << pid << ")\n";
+    std::cout << label << ": worker started (PID " << pid << ")\n";
     return DaemonizeResult::kParent;
   }
 
@@ -244,10 +248,13 @@ DaemonizeResult Daemonize(const std::filesystem::path& log_path) {
 
 WorkerControl::WorkerControl() = default;
 
+WorkerControl::WorkerControl(std::filesystem::path pid_file)
+    : pid_file_(std::move(pid_file)), stage_worker_(true) {}
+
 WorkerControl::~WorkerControl() {
   if (state_ && state_->published) {
     std::error_code error;
-    std::filesystem::remove(PidFilePath(), error);
+    std::filesystem::remove(stage_worker_ ? pid_file_ : PidFilePath(), error);
   }
 }
 
@@ -256,14 +263,17 @@ bool WorkerControl::Acquire() {
   std::filesystem::create_directories(paths::state_dir(), ec);
   const auto lock_path = paths::state_dir() / "worker.lock";
   state_ = std::make_unique<State>();
+  bool locked = true;  // a stage worker is guarded by its job's stage lock instead
+  if (!stage_worker_) {
 #ifdef _WIN32
-  state_->lock.Reset(CreateFileW(lock_path.c_str(), GENERIC_READ | GENERIC_WRITE, 0,
-                                 nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
-  const bool locked = static_cast<bool>(state_->lock);
+    state_->lock.Reset(CreateFileW(lock_path.c_str(), GENERIC_READ | GENERIC_WRITE, 0,
+                                   nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
+    locked = static_cast<bool>(state_->lock);
 #else
-  state_->lock = open(lock_path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
-  const bool locked = state_->lock >= 0 && flock(state_->lock, LOCK_EX | LOCK_NB) == 0;
+    state_->lock = open(lock_path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+    locked = state_->lock >= 0 && flock(state_->lock, LOCK_EX | LOCK_NB) == 0;
 #endif
+  }
   if (!locked) {
     std::cerr << "record: cannot acquire the instance lock; another worker may be starting\n";
     return false;
@@ -305,7 +315,7 @@ bool WorkerControl::Publish() {
     }
   }
 #endif
-  std::ofstream out(PidFilePath(), std::ios::trunc);
+  std::ofstream out(stage_worker_ ? pid_file_ : PidFilePath(), std::ios::trunc);
   if (out) {
     state_->published = true;
     out << CurrentPid() << "\n";
