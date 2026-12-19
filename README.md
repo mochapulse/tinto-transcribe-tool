@@ -115,6 +115,7 @@ tinto jobs                                 # every job with the state and percen
 tinto status <id>                          # one job in detail
 tinto start <id> --stage transcribe        # may run while the recording continues
 tinto stop <id> --stage record             # finish the recording
+tinto resume <id> --stage transcribe       # continue a paused or interrupted stage
 tinto start <id> --stage diarize           # label speakers; independent of the transcript
 tinto align <id>                           # merge the speaker labels into the transcript
 tinto help <command>
@@ -205,7 +206,8 @@ conventions. The `examples/` directory holds hardware-validation probes.
 
 ## Contributing
 
-- **[`plans/`](plans/)** — the full implementation plan and design decisions.
+- **[`plans/`](plans/)** — the full implementation plan and design decisions, including the [staged-jobs revision](plans/2026-12-19_staged-jobs-plan-revision.md).
+- **[Model selection](docs/bench-table.md)**, the [benchmark harness](tools/bench/README.md) and the [benchmark corpora](tools/data/README.md).
 - **[Platform handoff](docs/platform-handoff.md)** — verified Windows state, CPU-only Arch setup, and links to the archived benchmarks.
 - **[`AGENTS.md`](AGENTS.md)** — conventions, starting with the language rule
   (everything we build is English; we talk in Spanish).

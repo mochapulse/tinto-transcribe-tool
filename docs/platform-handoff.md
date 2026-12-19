@@ -1,5 +1,7 @@
 # Tinto on Windows and CPU-only Arch
 
+> **Historic note (staged jobs):** the live/real-time transcription guidance below (`record -m`, `-q`, live threads and windows) describes v0.1.x. tinto now records speech into a job and transcribes later at its own pace; see the [plan revision](../plans/2026-12-19_staged-jobs-plan-revision.md) and the README. Hardware measurements and platform notes remain valid.
+
 Use the [v0.1.1 release](https://github.com/mochapulse/tinto-transcribe-tool/releases/tag/v0.1.1) on both machines. On Windows, use the CPU build with `small` for live transcription. On Arch, initialize a fresh profile and choose `base` if `small` cannot keep up. CUDA and audio separation are experiments, not v0.1.1 features.
 
 ## Windows 11
