@@ -57,6 +57,7 @@ struct BenchProbe {
   std::string clip_id;
   std::string clip_license;
   std::string clip_sha256;
+  std::string clip_url;  // optional https:// URL of the calibration clip; empty when absent
   std::vector<ProbeRtf> rtf;
 };
 

@@ -11,6 +11,8 @@ add_library(tinto_core STATIC
   src/daemon.cpp
   src/models.cpp
   src/model_install.cpp
+  src/downloader.cpp
+  src/calibrate.cpp
   src/pipeline.cpp
   src/whisper_info.cpp
   src/job.cpp

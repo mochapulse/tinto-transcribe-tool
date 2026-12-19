@@ -21,7 +21,8 @@ int PrintHelp(std::ostream& out, std::string_view command) {
         << "stopped and resumed on its own. Quality comes first: stages take as long as\n"
         << "they need and run when you decide.\n\n"
         << "Commands:\n"
-        << "  init      Profile this machine and download all required local models\n"
+        << "  init      Profile this machine, pick its models and download them\n"
+        << "  calibrate Re-measure this machine's speed and update the model pick\n"
         << "  record    Record speech into a new job and print its ID\n"
         << "  jobs      List all jobs with the state and percent of every stage\n"
         << "  status    Show one job in detail\n"
@@ -45,14 +46,32 @@ int PrintHelp(std::ostream& out, std::string_view command) {
         << kExitCodes
         << "Data lives in ~/.tinto unless TINTO_HOME is set. Run 'tinto help <command>'.\n";
   } else if (command == "init") {
-    out << "Usage: tinto init [-n|--skip-models]\n\n"
-        << "Write the machine profile and verify or download all models used by this build.\n"
-        << "The profile holds one transcription model and one diarization model for this\n"
-        << "machine: the measured pick from bench-table.json when one is installed, else the\n"
-        << "built-in default table (init says which).\n"
-        << "  -n, --skip-models  Write the profile without downloading or verifying models\n"
+    out << "Usage: tinto init [-n|--skip-models] [--lazy] [--verify] [--clip <wav>]\n\n"
+        << "Write the machine profile and set up the models. The profile holds one transcription\n"
+        << "model and one diarization model for this machine. Init calibrates (see 'tinto help\n"
+        << "calibrate'): it downloads only the small probe model, measures this machine's speed\n"
+        << "and downloads only the winning model, plus the VAD and diarization models. Without\n"
+        << "network, or on any failure, it uses the built-in default pick and says so.\n"
+        << "  -n, --skip-models  Write the profile without calibrating or downloading models\n"
+        << "  --lazy             Pick the model but do not download it now\n"
+        << "  --verify           Measure the winner's real speed; fall back if far off\n"
+        << "  --clip <wav>       Use a local calibration clip (mono 16 kHz WAV)\n"
         << "  -h, --help         Show this help\n\n"
         << "Example: tinto init -n  # prepare directories on an offline machine\n";
+  } else if (command == "calibrate") {
+    out << "Usage: tinto calibrate [--lazy] [--verify] [--clip <wav>]\n\n"
+        << "Re-run the model selection on this machine and update the profile. Quality comes from\n"
+        << "bench-table.json; calibration measures speed only: it downloads the probe model and a\n"
+        << "short clip, times the probe, predicts each finalist's speed (separately for CPU and\n"
+        << "GPU candidates), picks the fastest finalist within 5% of the best word error rate\n"
+        << "and downloads only that model (resumable, sha256-checked). The profile records the\n"
+        << "decision source: calibration, bench-table (one finalist, no probe needed) or builtin\n"
+        << "(no network, no table or a failure: the built-in default pick).\n"
+        << "  --lazy             Pick the model but do not download it now\n"
+        << "  --verify           Measure the winner's real speed; if it is more than 2x slower\n"
+        << "                     than predicted, try the next finalist\n"
+        << "  --clip <wav>       Use a local calibration clip (mono 16 kHz WAV)\n"
+        << "  -h, --help         Show this help\n";
   } else if (command == "record") {
     out << "Usage: tinto record [options]\n\n"
         << "Create a job, print its ID and record speech into it. Silence is dropped by the\n"
@@ -135,7 +154,10 @@ int PrintHelp(std::ostream& out, std::string_view command) {
   } else if (command == "health" || command == "doctor" || command == "help") {
     out << "Usage: tinto " << command << (command == "help" ? " [command]" : " [-h|--help]")
         << "\n\n";
-    if (command == "health") out << "Check the profile and model sizes without opening an audio stream.\n";
+    if (command == "health") out << "Check the profile and model sizes without opening an audio stream.\n"
+        << "With a profile, the models checked are the VAD, the diarization models and the profile's\n"
+        << "transcription model; a model not downloaded yet ('tinto calibrate --lazy') is reported as\n"
+        << "pending, a file with the wrong size or checksum as a failure.\n";
     if (command == "doctor") out << "Show paths, audio endpoints, and SHA-256 verification for every model.\n";
     if (command == "help") out << "Example: tinto help record\n";
   } else {

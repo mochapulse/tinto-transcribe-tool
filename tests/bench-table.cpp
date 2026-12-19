@@ -194,6 +194,14 @@ int main() {
     BenchTable t;
     Check(!tinto::ParseBenchTable("not json", t, error) && !error.empty(), "rejects non-JSON");
     Check(!tinto::ParseBenchTable("[]", t, error), "rejects a non-object");
+    json with_url = BaseTable();
+    Check(Parse(with_url, t, error) && t.probe.clip_url.empty(), "clip_url is optional");
+    with_url["probe"]["clip_url"] = "https://example.test/clip.wav";
+    Check(Parse(with_url, t, error) && t.probe.clip_url == "https://example.test/clip.wav",
+          "clip_url is read");
+    with_url["probe"]["clip_url"] = "http://example.test/clip.wav";
+    Check(!Parse(with_url, t, error) && error.find("clip_url") != std::string::npos,
+          "a non-https clip_url is rejected: " + error);
     json bad = BaseTable();
     bad["schema_version"] = 2;
     Check(!Parse(bad, t, error) && error.find("schema_version") != std::string::npos,

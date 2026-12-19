@@ -14,6 +14,9 @@
 #include "help.hpp"
 #include "record.hpp"
 #include "stages.hpp"
+#include "tinto/bench_table.hpp"
+#include "tinto/calibrate.hpp"
+#include "tinto/downloader.hpp"
 #include "tinto/model_install.hpp"
 #include "tinto/paths.hpp"
 #include "tinto/profile.hpp"
@@ -21,13 +24,64 @@
 
 namespace {
 
-int CmdInit(bool skip_models) {
+// Measures this machine and picks the transcription model (plan D9, T21). Updates `p`.
+void Calibrate(tinto::Profile& p, const tinto::CalibrateOptions& options) {
+  tinto::BenchTable table;
+  const auto table_path = tinto::FindBenchTablePath();
+  std::string error;
+  const bool have_table = !table_path.empty() && tinto::LoadBenchTable(table_path, table, error);
+  if (!error.empty()) std::cerr << "calibrate: ignoring bench table: " << error << "\n";
+  const auto downloader = tinto::MakeCurlDownloader();
+  const auto runner = tinto::MakeWhisperProbeRunner(p);
+  tinto::CalibrateEnv env;
+  env.downloader = downloader.get();
+  env.runner = runner.get();
+  env.out = &std::cout;
+  env.models_dir = tinto::paths::models_dir();
+  env.cache_dir = tinto::paths::home() / "cache";
+  for (const auto& asset : tinto::RequiredModels()) env.builtin_assets.push_back(asset);
+  const auto outcome = tinto::Calibrate(p, have_table ? &table : nullptr, options, env);
+  p.transcription_model = outcome.transcription_model;
+  p.diarization_model = outcome.diarization_model;
+  p.decision_source = outcome.decision_source;
+}
+
+struct SetupArgs {
+  bool skip_models = false;
+  tinto::CalibrateOptions calibrate;
+};
+
+// Parses the options shared by `init` and `calibrate`; false (with a message) when invalid.
+bool ParseSetupArgs(const std::string& command, const std::vector<std::string>& rest,
+                    bool allow_skip, SetupArgs& out) {
+  for (std::size_t i = 0; i < rest.size(); ++i) {
+    const auto& arg = rest[i];
+    if (allow_skip && (arg == "--skip-models" || arg == "-n")) out.skip_models = true;
+    else if (arg == "--lazy") out.calibrate.lazy = true;
+    else if (arg == "--verify") out.calibrate.verify = true;
+    else if (arg == "--clip" && i + 1 < rest.size()) out.calibrate.clip_override = rest[++i];
+    else {
+      std::cerr << command << ": unexpected argument; see 'tinto help " << command << "'\n";
+      return false;
+    }
+  }
+  if (out.calibrate.lazy && out.calibrate.verify) {
+    std::cerr << command << ": --verify needs the model on disk and cannot be combined with --lazy\n";
+    return false;
+  }
+  return true;
+}
+
+int CmdInit(const SetupArgs& args, bool calibrate_only = false) {
+  const bool skip_models = args.skip_models;
+  const char* const command = calibrate_only ? "calibrate" : "init";
   tinto::paths::ensure_layout();
-  const tinto::Profile p = tinto::DetectAndDecide();
+  tinto::Profile p = tinto::DetectAndDecide();
+  if (!skip_models) Calibrate(p, args.calibrate);
   try {
     tinto::WriteProfile(p);
   } catch (const std::exception& e) {
-    std::cerr << "init: " << e.what() << "\n";
+    std::cerr << command << ": " << e.what() << "\n";
     return 1;
   }
 
@@ -45,13 +99,13 @@ int CmdInit(bool skip_models) {
             << p.threads_batch << ")\n"
             << "  diarization   : " << p.diarization_model << "\n"
             << "  lang=" << p.lang << "  backend=" << p.backend << "\n";
-  if (p.decision_source != "bench-table") {
+  if (p.decision_source == "built-in default table") {
     std::cout << "  note: no bench table found; using the built-in default table "
                  "(one model per machine)\n";
   }
-  if (!skip_models) {
+  if (!skip_models && !calibrate_only) {
     try {
-      tinto::InstallModels(std::cout);
+      tinto::InstallSupportModels(std::cout);
     } catch (const std::exception& error) {
       std::cerr << "init: " << error.what() << "\n";
       return 1;
@@ -84,11 +138,10 @@ int main(int argc, char** argv) {
   if (command == "help" && rest.size() <= 1) {
     return rest.empty() ? PrintHelp(std::cout) : PrintHelp(std::cout, rest[0]);
   }
-  if (command == "init") {
-    if (rest.empty()) return CmdInit(false);
-    if (rest.size() == 1 && (rest[0] == "--skip-models" || rest[0] == "-n")) {
-      return CmdInit(true);
-    }
+  if (command == "init" || command == "calibrate") {
+    SetupArgs setup;
+    if (!ParseSetupArgs(command, rest, command == "init", setup)) return 2;
+    return CmdInit(setup, command == "calibrate");
   } else if (command == "record") {
     return CmdRecord(rest);
   } else if (command == "jobs") {

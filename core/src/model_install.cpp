@@ -207,6 +207,23 @@ const char* ToString(ModelState state) {
   return "unknown";
 }
 
+std::string Sha256OfFile(const fs::path& file) { return Sha256(file); }
+
+bool CurlFetch(const std::string& url, const fs::path& file, bool resume) {
+  std::vector<fs::path> args{"--fail", "--location", "--silent", "--show-error", "--retry", "3",
+                             "--connect-timeout", "20", "--proto", "=https",
+                             "--proto-redir", "=https"};
+  // "-C -" asks curl to continue after the bytes already in the output file (HTTP range).
+  if (resume) {
+    args.emplace_back("--continue-at");
+    args.emplace_back("-");
+  }
+  args.emplace_back("--output");
+  args.emplace_back(file);
+  args.emplace_back(url);
+  return RunCurl(args);
+}
+
 bool ModelDownloaderAvailable() {
 #ifdef _WIN32
   std::error_code error;
@@ -217,8 +234,16 @@ bool ModelDownloaderAvailable() {
 #endif
 }
 
-void InstallModels(std::ostream& progress) {
-  for (const auto& asset : RequiredModels()) {
+namespace {
+
+// Models every build needs whatever the transcription pick is: the VAD and diarization files.
+bool IsSupportModel(const ModelAsset& asset) {
+  const std::string_view name = asset.name;
+  return name.find("silero") != std::string_view::npos || name.rfind("diarization/", 0) == 0;
+}
+
+void InstallAssets(std::ostream& progress, const std::vector<ModelAsset>& assets) {
+  for (const auto& asset : assets) {
     const auto file = paths::models_dir() / asset.name;
     const auto state = InspectModel(file, asset, true);
     if (state == ModelState::kReady) {
@@ -231,9 +256,7 @@ void InstallModels(std::ostream& progress) {
     const auto staging = file.parent_path() / (".download-" + std::to_string(nonce));
     try {
       progress << "init: downloading " << asset.name << " (" << ToString(state) << ')' << std::endl;
-      if (!RunCurl({"--fail", "--location", "--silent", "--show-error", "--retry", "3",
-                    "--connect-timeout", "20", "--proto", "=https", "--proto-redir", "=https",
-                    "--output", staging, asset.url})) {
+      if (!CurlFetch(asset.url, staging, false)) {
         throw std::runtime_error("download failed: " + std::string(asset.name));
       }
       if (InspectModel(staging, asset, true) != ModelState::kReady) {
@@ -246,6 +269,18 @@ void InstallModels(std::ostream& progress) {
       throw;
     }
   }
+}
+
+}  // namespace
+
+void InstallModels(std::ostream& progress) { InstallAssets(progress, RequiredModels()); }
+
+void InstallSupportModels(std::ostream& progress) {
+  std::vector<ModelAsset> support;
+  for (const auto& asset : RequiredModels()) {
+    if (IsSupportModel(asset)) support.push_back(asset);
+  }
+  InstallAssets(progress, support);
 }
 
 }  // namespace tinto
