@@ -192,6 +192,51 @@ void TestIncomplete() {
   CHECK(saw);
 }
 
+void TestExclusions() {
+  Exclusion e;
+  CHECK(ParseExclusion("whisper.cpp/big=dominated on D+C", &e));
+  CHECK_EQ(e.model_id, std::string("whisper.cpp/big"));
+  CHECK_EQ(e.reason, std::string("dominated on D+C"));
+  CHECK(!ParseExclusion("no-reason", &e));
+  CHECK(!ParseExclusion("=reason", &e));
+  CHECK(!ParseExclusion("id=", &e));
+
+  // Tier B exists for `ok` and `late`; `big` has only D and C (tier A silver is ignored in the description).
+  std::vector<RunRecord> r = {
+      P(Rec("1", "ok", 100, "B", "t1", "public", "ok", 0.10, 0.5)), P(Rec("2", "ok", 100, "C", "c1", "public", "ok", 0.10, 0.5)),
+      P(Rec("3", "late", 100, "C", "c1", "public", "ok", 0.05, 0.4)),  // lacks tier B: stays incomplete
+      P(Rec("4", "big", 900, "C", "c1", "public", "ok", 0.80, 1.5)), P(Rec("5", "big", 900, "D", "d1", "public", "ok", 0.60, 1.5)),
+      P(Rec("6", "big", 900, "A", "real", "silver", "ok", 0.30, 1.5))};
+  const std::vector<Exclusion> ex = {{"big", "dominated"}, {"ghost", "never run"}};
+  const std::vector<Row> rows = Rows(r);
+  const auto info = DescribeExclusions(rows, ex);
+  CHECK_EQ(info.size(), std::size_t(2));
+  CHECK_EQ(info[0].tiers.size(), std::size_t(2));  // C and D, not the silver tier A
+  CHECK(info[0].pooled_wer && *info[0].pooled_wer > 0.699 && *info[0].pooled_wer < 0.701);  // mean(0.80, 0.60)
+  CHECK_EQ(info[0].runs, 3);
+  CHECK(!info[1].pooled_wer && info[1].runs == 0);
+  CHECK(WithoutExcluded(rows, ex).size() + 3 == rows.size());
+
+  // The pick ignores the excluded model; an unlisted model without tier B is still "incomplete", never silently dropped.
+  std::vector<PooledModel> pooled;
+  std::string error;
+  CHECK(PoolForSelection(WithoutExcluded(rows, ex), "transcribe", {"B", "C"}, &pooled, &error));
+  bool saw_late = false;
+  for (const auto& p : pooled) {
+    CHECK(p.model_id != "big");
+    if (p.model_id == "late") { saw_late = true; CHECK_EQ(p.status, std::string("incomplete")); }
+  }
+  CHECK(saw_late);
+
+  const std::string md = RenderMarkdown(rows, Hardware(), {}, ex);
+  CHECK(md.find("### Excluded models") != std::string::npos);
+  CHECK(md.find("| big | dominated | C+D | 70.00% | 3 |") != std::string::npos);
+  CHECK(md.find("| ghost | never run | none | - | 0 |") != std::string::npos);
+  CHECK(md.find("| big (excluded) |") != std::string::npos);
+  CHECK(md.find("**(pick)**") != std::string::npos && md.find("big **(pick)**") == std::string::npos);
+  CHECK(RenderMarkdown(rows, Hardware(), {}).find("Excluded models") == std::string::npos);
+}
+
 void TestNoneFitAndDiarization() {
   std::vector<PooledModel> pooled;
   std::string error;
@@ -378,6 +423,7 @@ int main() {
   TestNoneFitAndDiarization();
   TestMarkdown();
   TestVariantAndRerun();
+  TestExclusions();
   TestAgreementAndTraceability();
   TEST_MAIN_END();
 }

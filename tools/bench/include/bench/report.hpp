@@ -76,6 +76,27 @@ struct Row {
 // setting `error`; the order is task, tier, condition, model id.
 bool AggregateRows(const std::vector<RunRecord>& records, std::vector<Row>* rows, std::string* error);
 
+// Early elimination (maintainer decision): a model can be left out of the pick and of the exported table, but only
+// explicitly and with a reason. The incomplete-model rule is untouched: any model that is not listed and lacks a
+// condition is still refused. `--exclude-model ID=reason` on the command lines.
+struct Exclusion {
+  std::string model_id;
+  std::string reason;
+};
+// Parses "ID=reason"; both parts must be non-empty.
+bool ParseExclusion(const std::string& arg, Exclusion* exclusion);
+// What the report and the table state about an excluded model: the non-silver tiers it was measured on and its pooled
+// WER there (mean over those tiers of the tier mean), or nullopt when it has no ok run with a WER.
+struct ExclusionInfo {
+  std::string model_id, reason;
+  std::vector<std::string> tiers;
+  std::optional<double> pooled_wer;
+  int runs = 0;  // recorded runs of the model in `rows`
+};
+std::vector<ExclusionInfo> DescribeExclusions(const std::vector<Row>& rows, const std::vector<Exclusion>& exclusions);
+// Rows without the excluded models (what the selection pools).
+std::vector<Row> WithoutExcluded(const std::vector<Row>& rows, const std::vector<Exclusion>& exclusions);
+
 // Which tiers decide the pick: B and C when tier B exists, otherwise D and C (provisional). Tier A
 // (silver) never decides. Only tiers in `available` are returned.
 struct Deciding {
@@ -132,6 +153,7 @@ std::string RenderRunLog(const std::vector<RunRecord>& records, const std::vecto
 // Renders the full human report body (tables, picks, labels) as Markdown. `not_eligible` lists
 // candidates that were never run, with their reason ("id: reason").
 std::string RenderMarkdown(const std::vector<Row>& rows, const Hardware& hardware,
-                           const std::vector<std::string>& not_eligible);
+                           const std::vector<std::string>& not_eligible,
+                           const std::vector<Exclusion>& exclusions = {});
 
 }  // namespace tinto::bench

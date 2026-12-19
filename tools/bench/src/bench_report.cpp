@@ -22,7 +22,7 @@ namespace {
 void Usage() {
   std::cerr << "usage: bench-report --results-dir DIR [--machine KEY] [--catalog candidates.tsv]\n"
                "                    [--diarize-catalog candidates/diarization.tsv] [--silver-reference FILE]\n"
-               "                    [--run-log FILE] [--variant whole|split] [--out FILE]\n";
+               "                    [--run-log FILE] [--variant whole|split] [--exclude-model ID=reason]... [--out FILE]\n";
 }
 
 std::vector<std::string> NotEligible(const std::string& catalog, const std::string& diarize_catalog) {
@@ -54,6 +54,7 @@ std::vector<std::string> NotEligible(const std::string& catalog, const std::stri
 
 int main(int argc, char** argv) {
   std::string results_dir, machine, catalog, diarize_catalog, out_path, silver_path, run_log_path, variant = "whole";
+  std::vector<Exclusion> exclusions;
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
     if (i + 1 >= argc) { Usage(); return 1; }
@@ -65,6 +66,11 @@ int main(int argc, char** argv) {
     else if (arg == "--silver-reference") silver_path = value;
     else if (arg == "--run-log") run_log_path = value;
     else if (arg == "--variant") variant = value;
+    else if (arg == "--exclude-model") {
+      Exclusion e;
+      if (!ParseExclusion(value, &e)) { std::cerr << "--exclude-model needs ID=reason\n"; return 1; }
+      exclusions.push_back(e);
+    }
     else if (arg == "--out") out_path = value;
     else { Usage(); return 1; }
   }
@@ -111,7 +117,7 @@ int main(int argc, char** argv) {
     std::cerr << "error: " << error << "\n";
     return 1;
   }
-  std::string markdown = RenderMarkdown(rows, hardware, NotEligible(catalog, diarize_catalog));
+  std::string markdown = RenderMarkdown(rows, hardware, NotEligible(catalog, diarize_catalog), exclusions);
   markdown += "## Variant and reruns\n\nThe tables and picks above use the **" + variant + "** variant (" +
               (variant == "split" ? "pause-aligned chunks decoded one by one" : "the whole recording decoded in one pass") +
               ").\n\n";

@@ -294,8 +294,53 @@ Selection SelectDiarization(const std::vector<Row>& rows) {
   return Select(candidates);
 }
 
+bool ParseExclusion(const std::string& arg, Exclusion* exclusion) {
+  const std::size_t eq = arg.find('=');
+  if (eq == std::string::npos || eq == 0 || eq + 1 >= arg.size()) return false;
+  exclusion->model_id = arg.substr(0, eq);
+  exclusion->reason = arg.substr(eq + 1);
+  return true;
+}
+
+namespace {
+bool IsExcluded(const std::string& model_id, const std::vector<Exclusion>& exclusions) {
+  for (const auto& e : exclusions) if (e.model_id == model_id) return true;
+  return false;
+}
+}  // namespace
+
+std::vector<ExclusionInfo> DescribeExclusions(const std::vector<Row>& rows, const std::vector<Exclusion>& exclusions) {
+  std::vector<ExclusionInfo> out;
+  for (const auto& e : exclusions) {
+    ExclusionInfo info;
+    info.model_id = e.model_id;
+    info.reason = e.reason;
+    std::map<std::string, std::vector<double>> by_tier;  // tier -> WER of each ok condition
+    for (const Row& row : rows) {
+      if (row.task != "transcribe" || row.model_id != e.model_id) continue;
+      info.runs += row.runs;
+      if (row.status != "ok" || !row.wer || row.reference_kind.find("silver") != std::string::npos) continue;
+      by_tier[row.tier].push_back(*row.wer);
+    }
+    std::vector<double> tier_means;
+    for (const auto& [tier, wers] : by_tier) {
+      info.tiers.push_back(tier);
+      tier_means.push_back(Mean(wers).value_or(0));
+    }
+    if (!tier_means.empty()) info.pooled_wer = Mean(tier_means);
+    out.push_back(info);
+  }
+  return out;
+}
+
+std::vector<Row> WithoutExcluded(const std::vector<Row>& rows, const std::vector<Exclusion>& exclusions) {
+  std::vector<Row> out;
+  for (const Row& row : rows) if (!IsExcluded(row.model_id, exclusions)) out.push_back(row);
+  return out;
+}
+
 std::string RenderMarkdown(const std::vector<Row>& rows, const Hardware& hw,
-                           const std::vector<std::string>& not_eligible) {
+                           const std::vector<std::string>& not_eligible, const std::vector<Exclusion>& exclusions) {
   std::ostringstream out;
   out << "### Machine\n\n- CPU: " << hw.cpu << " (" << hw.threads << " threads), RAM " << hw.ram_gb
       << " GB\n- GPU: ";
@@ -334,7 +379,7 @@ std::string RenderMarkdown(const std::vector<Row>& rows, const Hardware& hw,
       out << "|---|---|---|---|" << (task == "transcribe" ? "---|---|" : "---|") << "---|---|---|---|---|---|\n";
       for (const Row& row : rows) {
         if (row.task != task || row.tier != tier) continue;
-        out << "| " << row.model_id << " | " << row.condition << " | " << row.runs << " | " << row.status << " | ";
+        out << "| " << row.model_id << (IsExcluded(row.model_id, exclusions) ? " (excluded)" : "") << " | " << row.condition << " | " << row.runs << " | " << row.status << " | ";
         if (task == "transcribe") out << Pct(row.wer) << " | " << Pct(row.eter) << " | ";
         else out << (row.hypothesis_speakers ? std::to_string(*row.hypothesis_speakers) : "-") << " | ";
         out << (row.status == "does-not-fit" ? std::string("-") : Fixed(row.rtf_median, 3)) << " | "
@@ -359,13 +404,14 @@ std::string RenderMarkdown(const std::vector<Row>& rows, const Hardware& hw,
   out << "## Selection\n\nRule (D9, Q6): among models that fit, the best WER; then the fastest among those within 5% "
          "relative WER of the best; ties go to the smaller model. No RTF gate.\n\n";
   {
+    const std::vector<Row> pick_rows = WithoutExcluded(rows, exclusions);
     std::set<std::string> available;
-    for (const Row& row : rows) if (row.task == "transcribe" && row.reference_kind.find("silver") == std::string::npos) available.insert(row.tier);
+    for (const Row& row : pick_rows) if (row.task == "transcribe" && row.reference_kind.find("silver") == std::string::npos) available.insert(row.tier);
     const Deciding deciding = DecidingTiers(available);
     out << "### Transcription pick (" << deciding.label << ")\n\n";
     std::vector<PooledModel> pooled;
     std::string error;
-    if (deciding.tiers.empty() || !PoolForSelection(rows, "transcribe", deciding.tiers, &pooled, &error)) {
+    if (deciding.tiers.empty() || !PoolForSelection(pick_rows, "transcribe", deciding.tiers, &pooled, &error)) {
       out << "No pick: " << (deciding.tiers.empty() ? "no deciding tier has data" : error) << ".\n\n";
     } else {
       const Selection selection = SelectPooled(pooled);
@@ -390,6 +436,20 @@ std::string RenderMarkdown(const std::vector<Row>& rows, const Hardware& hw,
         out << "Pick: none, no candidate fits (`" << selection.rule << "`).\n\n";
       }
     }
+  }
+  if (!exclusions.empty()) {
+    out << "### Excluded models (early elimination)\n\n"
+           "These models are left out of the pick on purpose. The reason is the maintainer's; the numbers are what the "
+           "records show on the tiers they were measured on (their rows stay in the tier tables, marked excluded). Any other "
+           "model that lacks a condition is still refused as incomplete.\n\n"
+           "| Model | Reason | Tiers measured | Pooled WER there | Runs |\n|---|---|---|---|---|\n";
+    for (const ExclusionInfo& info : DescribeExclusions(rows, exclusions)) {
+      std::string tiers;
+      for (const auto& t : info.tiers) tiers += (tiers.empty() ? "" : "+") + t;
+      out << "| " << info.model_id << " | " << info.reason << " | " << (tiers.empty() ? "none" : tiers) << " | "
+          << (info.pooled_wer ? Pct(info.pooled_wer) : "-") << " | " << info.runs << " |\n";
+    }
+    out << "\n";
   }
   {
     std::vector<Row> diarize;

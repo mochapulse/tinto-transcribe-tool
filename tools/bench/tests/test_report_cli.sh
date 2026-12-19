@@ -22,4 +22,9 @@ echo "$whole" | grep -E '^\| m/small \| clean \|' | grep -q "0.303" && fail "the
 split="$("$exe" --results-dir "$tmp/res" --variant split)"
 echo "$split" | grep -E '^\| m/small \| clean \|' | grep -q "0.303" || fail "the split table must hold the split run"
 echo "$split" | grep -E '^\| m/small \| clean \|' | grep -q "0.202" && fail "the whole-variant rerun must not reach the split table"
+excl="$("$exe" --results-dir "$tmp/res" --exclude-model "m/small=dominated in test")"
+echo "$excl" | grep -q "### Excluded models" || fail "the exclusions section must be printed"
+echo "$excl" | grep -q "| m/small | dominated in test | D | 10.00% | 1 |" || fail "reason, tiers, pooled WER and runs must be listed"
+echo "$excl" | grep -q "| m/small (excluded) |" || fail "excluded rows stay in the tier tables, marked"
+if "$exe" --results-dir "$tmp/res" --exclude-model nore >/dev/null 2>&1; then fail "an exclusion without a reason must be refused"; fi
 echo "test_report_cli: all checks passed"

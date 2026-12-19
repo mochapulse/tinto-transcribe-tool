@@ -487,6 +487,22 @@ void TestCommandLine(const std::string& exe) {
     CHECK(rtf > 0.39 && rtf < 0.41);  // (0.2 rerun + 0.6) / 2, not (0.4 + 0.6) / 2 and not the split run
     CHECK(wer < 0.2);
     CHECK_EQ(t3["selection_variant"].get<std::string>(), std::string("whole"));
+  // --exclude-model: the model leaves the pick and the candidates, and the table states why, with its tiers and pooled WER.
+  {
+    const std::string out4 = (root / "table4.json").string();
+    std::string cmd4 = cmd;
+    cmd4.replace(cmd4.find(out), out.size(), out4);
+    cmd4 += " --exclude-model whisper.cpp/ggml-large-v3-turbo-q5_0=dominated-in-test";
+    CHECK_EQ(ShellRun(cmd4), 0);
+    const json t4 = json::parse(Slurp(out4));
+    for (const auto& c : t4["candidates"]) CHECK(c["id"] != "ggml-large-v3-turbo-q5_0");
+    CHECK_EQ(t4["excluded_models"].size(), std::size_t(1));
+    CHECK_EQ(t4["excluded_models"][0]["reason"].get<std::string>(), std::string("dominated-in-test"));
+    CHECK_EQ(t4["excluded_models"][0]["tiers"].dump(), std::string("[\"C\",\"D\"]"));
+    CHECK(t4["excluded_models"][0]["pooled_wer"].get<double>() > 0.1);
+    CHECK(t3["excluded_models"].empty());  // no exclusion given: nothing is listed
+    CHECK(ShellRun(cmd4 + " --exclude-model noreason") != 0);
+  }
   }
   // A licence that is not verified is refused.
   std::ofstream(root / "licences.tsv") << "corpus\turl\tlicence\tstatus\nslr61\tu\tCC-BY-SA-4.0\tunverified\n";

@@ -98,17 +98,19 @@ struct MachineView {
   std::vector<PooledModel> pooled;
 };
 
-bool BuildView(const MachineData& machine, const std::string& device, MachineView* view, std::string* error) {
+bool BuildView(const MachineData& machine, const std::string& device, const std::vector<Exclusion>& exclusions,
+               MachineView* view, std::string* error) {
   const auto records = TranscribeRecords(machine, device);
   if (!AggregateRows(records, &view->rows, error)) return false;
   std::set<std::string> tiers;
-  for (const auto& row : view->rows) tiers.insert(row.tier);
+  const std::vector<Row> pick_rows = WithoutExcluded(view->rows, exclusions);
+  for (const auto& row : pick_rows) tiers.insert(row.tier);
   view->deciding = DecidingTiers(tiers);
   if (view->deciding.tiers.empty()) {
     *error = "machine " + machine.key + " has no deciding tier (B, C or D) for transcription";
     return false;
   }
-  return PoolForSelection(view->rows, "transcribe", view->deciding.tiers, &view->pooled, error);
+  return PoolForSelection(pick_rows, "transcribe", view->deciding.tiers, &view->pooled, error);
 }
 
 // The single device all ok rows of `model` used; empty with `error` when mixed or unknown.
@@ -180,7 +182,7 @@ bool BuildBenchTableJson(const TableConfig& config, std::string* json_text, std:
   if (!reference) return fail("reference machine '" + config.reference_machine + "' has no records");
 
   MachineView ref;
-  if (!BuildView(*reference, config.device, &ref, error)) return false;
+  if (!BuildView(*reference, config.device, config.exclusions, &ref, error)) return false;
 
   std::map<std::string, const PooledModel*> pooled_by_model;
   for (const auto& p : ref.pooled) pooled_by_model[p.model_id] = &p;
@@ -213,6 +215,9 @@ bool BuildBenchTableJson(const TableConfig& config, std::string* json_text, std:
       if (warnings) warnings->push_back(entry.id + ": eligible diarization candidate omitted; the deciding tiers hold no DER "
                                                    "reference, so the built-in diarization default applies");
       continue;
+    }
+    if (std::any_of(config.exclusions.begin(), config.exclusions.end(), [&](const Exclusion& e) { return e.model_id == entry.id; })) {
+      continue;  // listed in "excluded_models" with its reason, tiers and pooled WER
     }
     const auto found = pooled_by_model.find(entry.id);
     if (found == pooled_by_model.end()) {
@@ -283,7 +288,7 @@ bool BuildBenchTableJson(const TableConfig& config, std::string* json_text, std:
   for (const MachineData* m : ordered_machines) {
     MachineView view;
     std::string view_error;
-    if (!BuildView(*m, config.device, &view, &view_error)) {
+    if (!BuildView(*m, config.device, config.exclusions, &view, &view_error)) {
       if (warnings) warnings->push_back("machine " + m->key + ": no probe RTF (" + view_error + ")");
       continue;
     }
@@ -337,10 +342,18 @@ bool BuildBenchTableJson(const TableConfig& config, std::string* json_text, std:
   for (auto& c : eligible_entries) candidates.push_back(std::move(c));
   for (auto& c : ineligible_entries) candidates.push_back(std::move(c));
 
+  ordered excluded = ordered::array();
+  for (const ExclusionInfo& info : DescribeExclusions(ref.rows, config.exclusions)) {
+    if (info.runs == 0 && warnings) warnings->push_back(info.model_id + ": excluded but has no runs on the reference machine");
+    ordered item = {{"id", info.model_id}, {"reason", info.reason}, {"tiers", info.tiers},
+                    {"pooled_wer", info.pooled_wer ? ordered(Round(*info.pooled_wer, 1e6)) : ordered(nullptr)}};
+    excluded.push_back(item);
+  }
   ordered doc = {{"schema_version", kBenchTableSchemaVersion}, {"generated", newest_started},
                  {"tinto_version", tinto_version}, {"provisional", ref.deciding.provisional},
                  {"deciding_tiers", ref.deciding.tiers}, {"deciding_label", ref.deciding.label},
                  {"selection_variant", config.variant},
+                 {"excluded_models", excluded},
                  {"reference_machine", config.reference_machine}, {"machines", machines},
                  {"records", {{"count", run_ids.size()}, {"sha256", Sha256Hex(joined)}}},
                  {"probe", probe}, {"candidates", candidates}};
