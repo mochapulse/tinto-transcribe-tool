@@ -16,6 +16,8 @@ add_library(tinto_core STATIC
   src/job_store.cpp
   src/timemap.cpp
   src/job_recorder.cpp
+  src/diarize_stage.cpp
+  src/align.cpp
   src/job_update.cpp
   src/transcribe_stage.cpp
 )
