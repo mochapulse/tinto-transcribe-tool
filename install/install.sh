@@ -4,9 +4,13 @@ set -euo pipefail
 
 repo=mochapulse/tinto-transcribe-tool
 version=
+branch=
 package=
+prefix=
 minimal=false
 system=false
+update=false
+uninstall=false
 bin_dir="$HOME/.local/bin"
 app_dir="$HOME/.local/lib/tinto"
 
@@ -21,27 +25,92 @@ as_root() {
   fi
 }
 
+usage() {
+  cat <<'HELP'
+Usage: install.sh [-n|--minimal] [-s|--system | --prefix DIR]
+                  [-v|--release TAG | --main | --branch NAME | -p|--package ARCHIVE]
+                  [--update] [--uninstall]
+  -n, --minimal          Skip the model downloads.
+  -s, --system           Install the command under /usr/local/bin.
+      --prefix DIR       Install the command under DIR/bin and the files under DIR/lib/tinto.
+  -v, --release TAG      Install a specific tag instead of the latest release (--version works too).
+      --main             Install the latest CI package of main (no release needed).
+      --branch NAME      Install the latest CI package of a branch, e.g. feat/mybranch.
+  -p, --package ARCHIVE  Install a local archive with its .sha256 file alongside.
+      --update           Install the latest release only when it is newer than the installed one.
+      --uninstall        Remove tinto; ~/.tinto is kept.
+Environment: TINTO_BRANCH, TINTO_RELEASE, TINTO_PREFIX, TINTO_UPDATE=1, TINTO_UNINSTALL=1,
+TINTO_MINIMAL=1, GITHUB_TOKEN (API rate limits).
+HELP
+}
+
+[[ -z "${TINTO_BRANCH:-}" ]] || branch="$TINTO_BRANCH"
+[[ -z "${TINTO_RELEASE:-}" ]] || version="$TINTO_RELEASE"
+[[ -z "${TINTO_PREFIX:-}" ]] || prefix="$TINTO_PREFIX"
+[[ "${TINTO_UPDATE:-}" != 1 ]] || update=true
+[[ "${TINTO_UNINSTALL:-}" != 1 ]] || uninstall=true
+[[ "${TINTO_MINIMAL:-}" != 1 ]] || minimal=true
+
 while (($#)); do
   case "$1" in
     -n|--minimal) minimal=true ;;
-    -s|--system) system=true; bin_dir=/usr/local/bin; app_dir=/usr/local/lib/tinto ;;
-    -v|--version) (($# >= 2)) || fail "$1 requires a release version"; version="$2"; shift ;;
+    -s|--system) system=true ;;
+    --prefix) (($# >= 2)) || fail "$1 requires a directory"; prefix="$2"; shift ;;
+    -v|--version|--release) (($# >= 2)) || fail "$1 requires a release version"; version="$2"; shift ;;
+    --main) [[ -z "$branch" || "$branch" == main ]] || fail '--main and --branch cannot be combined'; branch=main ;;
+    --branch) (($# >= 2)) || fail "$1 requires a branch name"
+      [[ -z "$branch" || "$branch" == "$2" ]] || fail '--main and --branch cannot be combined'
+      branch="$2"; shift ;;
     -p|--package) (($# >= 2)) || fail "$1 requires a local archive"; package="$2"; shift ;;
-    -h|--help)
-      cat <<'HELP'
-Usage: install.sh [-n|--minimal] [-s|--system] [-v|--version VERSION] [-p|--package ARCHIVE]
-  -n, --minimal          Skip the model downloads.
-  -s, --system           Install the command under /usr/local/bin.
-  -v, --version VERSION  Install a specific tag instead of the latest release.
-  -p, --package ARCHIVE  Install a local archive with its .sha256 file alongside.
-HELP
-      exit 0 ;;
-    *) fail "unknown option: $1" ;;
+    --update) update=true ;;
+    --uninstall) uninstall=true ;;
+    -h|--help) usage; exit 0 ;;
+    *) usage >&2; fail "unknown option: $1" ;;
   esac
   shift
 done
 
+selectors=0
+[[ -z "$version" ]] || selectors=$((selectors + 1))
+[[ -z "$branch" ]] || selectors=$((selectors + 1))
+[[ -z "$package" ]] || selectors=$((selectors + 1))
+((selectors <= 1)) || fail 'use only one of --release, --main/--branch, and --package'
+[[ "$update" == false || ( -z "$branch" && -z "$package" ) ]] || fail '--update works with releases only'
+[[ "$uninstall" == false || ( "$selectors" -eq 0 && "$update" == false ) ]] ||
+  fail '--uninstall cannot be combined with an install option'
+[[ "$system" == false || -z "$prefix" ]] || fail 'use only one of --system and --prefix'
+[[ -z "$branch" || "$branch" =~ ^[A-Za-z0-9._/-]+$ ]] || fail 'invalid branch name'
+
+if [[ "$system" == true ]]; then
+  bin_dir=/usr/local/bin
+  app_dir=/usr/local/lib/tinto
+elif [[ -n "$prefix" ]]; then
+  prefix=$(realpath -m -- "$prefix")
+  bin_dir="$prefix/bin"
+  app_dir="$prefix/lib/tinto"
+fi
+
 if [[ -n "$version" && "$version" != v* ]]; then version="v$version"; fi
+
+# Run a file operation as root only for the system install.
+file_op() {
+  if [[ "$system" == true ]]; then as_root "$@"; else "$@"; fi
+}
+
+if [[ "$uninstall" == true ]]; then
+  if [[ -e "$app_dir/tinto" ]]; then
+    if "$app_dir/tinto" status >/dev/null 2>&1; then fail 'run tinto stop before changing an active installation'; fi
+    if [[ -L "$bin_dir/tinto" && "$(readlink "$bin_dir/tinto")" == "$app_dir/tinto" ]]; then
+      file_op rm -f "$bin_dir/tinto"
+    fi
+    file_op rm -rf "$app_dir"
+    printf 'install: removed %s\n' "$app_dir"
+  else
+    printf 'install: no tinto installation at %s\n' "$app_dir"
+  fi
+  printf 'install: done; ~/.tinto was kept\n'
+  exit 0
+fi
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || fail 'requires x86_64 Linux'
 [[ -r /etc/os-release ]] || fail 'cannot detect the Linux distribution'
@@ -79,18 +148,58 @@ printf 'install: detected %s (%s)\n' "$family" "${PRETTY_NAME:-Linux}"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-if [[ -z "$package" ]]; then
-  if [[ -z "$version" ]]; then
-    version=$(curl -fsSL "https://api.github.com/repos/$repo/releases/latest" |
-      sed -n 's/^[[:space:]]*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p')
+curl_auth=()
+[[ -z "${GITHUB_TOKEN:-}" ]] || curl_auth=(-H "Authorization: Bearer $GITHUB_TOKEN")
+github_api() {
+  curl -fsSL --retry 3 -H 'User-Agent: tinto-installer' ${curl_auth[@]+"${curl_auth[@]}"} "$1"
+}
+
+if [[ "$update" == true ]]; then
+  latest=$(github_api "https://api.github.com/repos/$repo/releases/latest" |
+    sed -n 's/^[[:space:]]*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p')
+  [[ "$latest" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 'invalid or unavailable release version'
+  if [[ -x "$app_dir/tinto" ]] && current=$("$app_dir/tinto" -v 2>/dev/null) &&
+     [[ "$current" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    newest=$(printf '%s\n%s\n' "$current" "${latest#v}" | sort -V | tail -n1)
+    if [[ "$newest" == "$current" ]]; then
+      printf 'install: already up to date (%s)\n' "$current"
+      exit 0
+    fi
+    printf 'install: updating %s -> %s\n' "$current" "${latest#v}"
+  else
+    printf 'install: tinto is not installed; installing %s\n' "$latest"
   fi
-  [[ "$version" == v* ]] || version="v$version"
-  [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 'invalid or unavailable release version'
-  asset="tinto-$version-linux-x86_64.tar.gz"
-  release="https://github.com/$repo/releases/download/$version"
-  package="$tmp/$asset"
-  curl -fSL --retry 3 -o "$package" "$release/$asset"
-  curl -fsSL --retry 3 -o "$package.sha256" "$release/$asset.sha256"
+  version="$latest"
+fi
+
+if [[ -z "$package" ]]; then
+  if [[ -n "$branch" ]]; then
+    # CI publishes every branch build as a rolling pre-release named branch-<sanitized name>.
+    tag="branch-$(printf '%s' "$branch" | sed 's/[^A-Za-z0-9._-]/-/g')"
+    metadata=$(github_api "https://api.github.com/repos/$repo/releases/tags/$tag") ||
+      fail "no CI package for branch '$branch' (release $tag); push the branch and wait for CI to finish"
+    url=$(printf '%s\n' "$metadata" |
+      sed -n 's/^[[:space:]]*"browser_download_url":[[:space:]]*"\([^"]*tinto-v[0-9.]*-linux-x86_64\.tar\.gz\)".*/\1/p' |
+      head -n1)
+    [[ -n "$url" ]] || fail "release $tag has no Linux package"
+    commit=$(printf '%s\n' "$metadata" | grep -o 'Commit [0-9a-f]\{7,40\}' | head -n1 || true)
+    [[ -z "$commit" ]] || printf 'install: %s of branch %s\n' "$commit" "$branch"
+    package="$tmp/${url##*/}"
+    curl -fSL --retry 3 -o "$package" "$url"
+    curl -fsSL --retry 3 -o "$package.sha256" "$url.sha256"
+  else
+    if [[ -z "$version" ]]; then
+      version=$(github_api "https://api.github.com/repos/$repo/releases/latest" |
+        sed -n 's/^[[:space:]]*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p')
+    fi
+    [[ "$version" == v* ]] || version="v$version"
+    [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 'invalid or unavailable release version'
+    asset="tinto-$version-linux-x86_64.tar.gz"
+    release="https://github.com/$repo/releases/download/$version"
+    package="$tmp/$asset"
+    curl -fSL --retry 3 -o "$package" "$release/$asset"
+    curl -fsSL --retry 3 -o "$package.sha256" "$release/$asset.sha256"
+  fi
 fi
 
 [[ -r "$package" && -r "$package.sha256" ]] || fail 'cannot read the archive and its .sha256 file'

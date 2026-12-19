@@ -3,7 +3,7 @@ name: CI and release
 on:
   pull_request:
   push:
-    branches: [main, 'release/**']
+    branches: ['**']
     tags: ['v*']
   workflow_dispatch:
 
@@ -150,3 +150,32 @@ jobs:
               --title "tinto $GITHUB_REF_NAME"
           fi
           gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+
+  branch-prerelease:
+    name: Publish branch pre-release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')
+    needs: [build, linux-install]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
+          path: dist
+          merge-multiple: true
+      - name: Publish the verified packages as a rolling pre-release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          # The installers derive the same tag from the branch name: install -Branch / --branch.
+          tag="branch-$(printf '%s' "$BRANCH" | sed 's/[^A-Za-z0-9._-]/-/g')"
+          cd dist
+          sha256sum -c ./*.sha256
+          gh release delete "$tag" --cleanup-tag --yes --repo "$GITHUB_REPOSITORY" || true
+          gh release create "$tag" ./* --repo "$GITHUB_REPOSITORY" --target "$COMMIT" --prerelease \
+            --title "tinto branch $BRANCH" --notes "Commit ${COMMIT:0:12} of branch $BRANCH"

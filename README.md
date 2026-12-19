@@ -60,6 +60,28 @@ Use `tinto health` for a quick setup check and `tinto doctor` for details.
 Use the installer’s `-n` option or `tinto init -n` to skip model downloads.
 
 <details>
+<summary>Installer options (test a branch, update, uninstall)</summary>
+
+| Linux (`install.sh`) | Windows (`install.ps1`) | Effect |
+| --- | --- | --- |
+| `-n`, `--minimal` | `-Minimal` | Skip the model downloads |
+| `-v`, `--release TAG` | `-Release TAG` | Install a specific release |
+| `--main` | `-Main` | Install the latest CI package of `main` |
+| `--branch NAME` | `-Branch NAME` | Install the latest CI package of a branch |
+| `-p`, `--package FILE` | `-Package FILE` | Install a local archive with its `.sha256` |
+| `--prefix DIR`, `-s` | `-Prefix DIR` | Choose the install location (`-s`: system-wide, Linux) |
+| `--update` | `-Update` | Install the latest release only if newer |
+| `--uninstall` | `-Uninstall` | Remove tinto; `~/.tinto` is kept |
+
+CI publishes every pushed branch as a rolling pre-release named `branch-<name>` (characters
+outside `A-Za-z0-9._-` become `-`), with the same checksum-verified package as a release. A piped
+`irm | iex` cannot take parameters; use `TINTO_BRANCH`, `TINTO_RELEASE`, `TINTO_PREFIX`,
+`TINTO_UPDATE=1`, `TINTO_UNINSTALL=1`, or `TINTO_MINIMAL=1` instead, for example
+`$env:TINTO_BRANCH = 'feat/mybranch'; irm <install.ps1 url> | iex`.
+
+</details>
+
+<details>
 <summary>Build from source</summary>
 
 From a developer shell with CMake, a C++ compiler, Ninja, and Git:

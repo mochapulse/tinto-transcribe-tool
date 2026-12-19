@@ -224,6 +224,11 @@ Windows checks the desktop build and x64 architecture. Each installs missing
 runtime packages, verifies the SHA-256 of the release archive, and installs
 the executable and its runtime libraries on the user’s PATH.
 
+Both installers also accept `--main`/`--branch NAME` (`-Main`/`-Branch`) to install the
+latest CI package of a branch (a rolling pre-release `branch-<name>` that CI publishes on every
+push), plus `--release`, `--prefix`, `--update`, and `--uninstall` (and the `-Release`,
+`-Prefix`, `-Update`, `-Uninstall` forms), for fast testing of unreleased builds.
+
 `tinto init` owns model provisioning on every platform. It verifies or fetches
 all enabled Whisper, Silero, and diarization models using pinned file hashes.
 `-n` skips that step when preparing an offline installation. `health` reports
