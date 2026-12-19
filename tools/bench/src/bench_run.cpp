@@ -1,0 +1,144 @@
+// bench-run <runner> <wav> <reference> [options]
+//
+// Runs one candidate on one WAV, scores it against a reference and writes an immutable run
+// file under the per-machine results directory. Exit codes: 0 run recorded as ok, 1 usage or
+// I/O error, 2 run recorded but status is "does-not-fit" or "error".
+
+#include <cstdio>
+#include <filesystem>
+#include <iostream>
+#include <memory>
+#include <string>
+
+#include "bench/metrics.hpp"
+#include "bench/results.hpp"
+#include "bench/runner.hpp"
+#include "bench/sampler.hpp"
+#include "bench/sha256.hpp"
+#include "bench/text.hpp"
+#include "tinto/profile.hpp"
+#include "tinto/version.hpp"
+
+#ifndef TINTO_BENCH_GIT_COMMIT
+#define TINTO_BENCH_GIT_COMMIT "unknown"
+#endif
+
+namespace {
+
+using namespace tinto::bench;
+
+void Usage() {
+  std::cerr << "usage: bench-run <runner> <wav> <reference> [--results-dir DIR] [--model-file FILE]\n"
+               "                 [--model-id ID]\n"
+               "runners: fake (echoes the reference text), fake-diarize (echoes reference turns)\n"
+               "reference: UTF-8 text for transcription, or lines 'start end speaker' for diarization\n"
+               "results-dir default: tools/bench/results (git-ignored)\n";
+}
+
+Hardware DetectHardware() {
+  const tinto::Profile p = tinto::DetectAndDecide();
+  Hardware h;
+  h.cpu = p.cpu;
+  h.threads = p.threads_logical;
+  h.ram_gb = p.ram_gb;
+  h.gpu = p.gpu;
+  h.accel = p.accel;
+  const VramInfo vram = QueryVram();
+  h.vram_mb = vram.available ? static_cast<int>(vram.total_mb) : 0;
+  return h;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc < 4) {
+    Usage();
+    return 1;
+  }
+  const std::string runner_name = argv[1];
+  const std::string wav = argv[2];
+  const std::string reference_path = argv[3];
+  std::string results_dir = "tools/bench/results";
+  std::string model_file;
+  std::string model_id;
+  for (int i = 4; i < argc; ++i) {
+    const std::string arg = argv[i];
+    if ((arg == "--results-dir" || arg == "--model-file" || arg == "--model-id") && i + 1 < argc) {
+      (arg == "--results-dir" ? results_dir : arg == "--model-file" ? model_file : model_id) = argv[++i];
+    } else {
+      Usage();
+      return 1;
+    }
+  }
+
+  std::string reference_text;
+  if (!ReadFile(reference_path, &reference_text)) {
+    std::cerr << "cannot read reference: " << reference_path << "\n";
+    return 1;
+  }
+
+  Reference reference;
+  FakeSpec spec;
+  spec.model.id = model_id.empty() ? "fake/model" : model_id;
+  spec.model.file = model_file;
+  if (!model_file.empty()) {
+    std::error_code ec;
+    spec.model.size_bytes = static_cast<std::int64_t>(std::filesystem::file_size(model_file, ec));
+  }
+  if (runner_name == "fake") {
+    spec.task = Task::kTranscribe;
+    spec.transcript.text = reference_text;
+    reference.text = reference_text;
+  } else if (runner_name == "fake-diarize") {
+    spec.task = Task::kDiarize;
+    std::string error;
+    if (!ParseTurns(reference_text, &reference.turns, &error)) {
+      std::cerr << "bad reference turns: " << error << "\n";
+      return 1;
+    }
+    spec.turns = reference.turns;
+  } else {
+    std::cerr << "unknown runner: " << runner_name << "\n";
+    Usage();
+    return 1;
+  }
+  spec.name = runner_name;
+  FakeRunner runner(spec);
+
+  RunInputs inputs;
+  inputs.hardware = DetectHardware();
+  inputs.tinto_version = tinto::kVersion;
+  inputs.git_commit = TINTO_BENCH_GIT_COMMIT;
+  inputs.runner = runner.Name();
+  inputs.task = runner.GetTask();
+  inputs.audio_name = std::filesystem::path(wav).filename().string();
+  inputs.audio_sha256 = Sha256FileHex(wav);
+  inputs.reference_sha256 = Sha256Hex(reference_text);
+  inputs.model = runner.Model();
+  if (!inputs.model.file.empty()) inputs.model_file_sha256 = Sha256FileHex(inputs.model.file);
+  inputs.settings = runner.Settings();
+  if (inputs.audio_sha256.empty()) {
+    std::cerr << "cannot read audio: " << wav << "\n";
+    return 1;
+  }
+
+  inputs.started_utc = UtcNowIso();
+  const Measurement measurement = Measure(runner, wav);
+  inputs.finished_utc = UtcNowIso();
+
+  std::string path, error;
+  for (int attempt = 0; attempt < 5; ++attempt) {
+    inputs.run_id = MakeRunId(inputs.audio_sha256 + inputs.model.id + inputs.runner);
+    const std::string record = BuildRunRecordJson(inputs, measurement, reference);
+    if (WriteRun(results_dir, inputs.hardware, inputs.run_id, record, &path, &error)) {
+      std::cout << path << "\n";
+      return measurement.ok && FitGate(measurement.peak_ram_bytes, measurement.free_ram_bytes,
+                                       measurement.vram_available, measurement.peak_vram_mb,
+                                       measurement.free_vram_mb).ok
+                 ? 0
+                 : 2;
+    }
+  }
+  std::cerr << "cannot write run: " << error << "\n";
+  return 1;
+}
