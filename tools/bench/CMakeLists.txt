@@ -96,3 +96,15 @@ if(BUILD_TESTING)
     $<TARGET_FILE:bench-run> ${bench_diarize_models})
 endif()
 # --- end T15 ---------------------------------------------------------------------------------
+
+# --- T16: full-run driver and tier B hook (shell, fake bench-run) -----------------------------
+if(BUILD_TESTING AND NOT WIN32)
+  find_program(TINTO_BASH bash)
+  find_program(TINTO_JQ jq)
+  if(TINTO_BASH AND TINTO_JQ)
+    set(TINTO_BENCH_SELECT_LANG "" CACHE FILEPATH "select_lang binary (tools/data) for the tier B hook test")
+    add_test(NAME bench-run-all COMMAND "${TINTO_BASH}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_run_all.sh"
+      "${CMAKE_CURRENT_SOURCE_DIR}/scripts" "${TINTO_BENCH_SELECT_LANG}")
+  endif()
+endif()
+# --- end T16 ----------------------------------------------------------------------------------
