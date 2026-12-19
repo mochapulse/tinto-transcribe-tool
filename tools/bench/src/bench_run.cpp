@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <string>
 
@@ -35,7 +36,7 @@ using namespace tinto::bench;
 
 void Usage() {
   std::cerr << "usage: bench-run <runner> <wav> <reference> [--results-dir DIR] [--model-file FILE]\n"
-               "                 [--model-id ID]\n"
+               "                 [--model-id ID] [--tag KEY=VALUE]...\n"
                "                 [--segmentation FILE] [--embedding FILE] [--threads N] [--speakers N]\n"
                "runners: fake (echoes the reference text), fake-diarize (echoes reference turns),\n"
                "         whisper (whisper.cpp, needs --model-file; only when built with TINTO_WITH_WHISPER)"
@@ -76,6 +77,7 @@ int main(int argc, char** argv) {
   std::string model_id;
   std::string segmentation, embedding;
   int threads = 4, speakers = 0;
+  std::map<std::string, std::string> tags;  // --tag key=value, stored as settings "tag.<key>"
   for (int i = 4; i < argc; ++i) {
     const std::string arg = argv[i];
     if ((arg == "--results-dir" || arg == "--model-file" || arg == "--model-id" ||
@@ -90,6 +92,14 @@ int main(int argc, char** argv) {
         return 1;
       }
       (arg == "--threads" ? threads : speakers) = static_cast<int>(v);
+    } else if (arg == "--tag" && i + 1 < argc) {
+      const std::string kv = argv[++i];
+      const std::size_t eq = kv.find('=');
+      if (eq == std::string::npos || eq == 0) {
+        Usage();
+        return 1;
+      }
+      tags[kv.substr(0, eq)] = kv.substr(eq + 1);
     } else {
       Usage();
       return 1;
@@ -185,18 +195,30 @@ int main(int argc, char** argv) {
   inputs.audio_sha256 = Sha256FileHex(wav);
   inputs.reference_sha256 = Sha256Hex(reference_text);
   inputs.model = runner.Model();
-  if (!inputs.model.file.empty()) inputs.model_file_sha256 = Sha256FileHex(inputs.model.file);
   inputs.settings = runner.Settings();
+  for (const auto& kv : tags) inputs.settings["tag." + kv.first] = kv.second;
   if (!inputs.model.file.empty()) {
-    // D12: weights under a manifest directory are checked against its sha256 and the result is recorded.
-    std::string expected;
-    const ManifestStatus manifest =
-        CheckManifestForFile(inputs.model.file, inputs.model_file_sha256, &expected);
-    inputs.settings["weights_manifest"] = ManifestStatusName(manifest);
-    if (manifest == ManifestStatus::kMismatch) {
-      std::cerr << "model file does not match MANIFEST.json (expected " << expected
-                << ", got " << inputs.model_file_sha256 << "): refusing to run\n";
-      return 1;
+    // Check the fit gate from the file size BEFORE hashing: a model that cannot fit is recorded
+    // as does-not-fit by the runner's own load check, so hashing gigabytes of weights is wasted.
+    const auto accel = inputs.settings.find("accel_used");
+    const bool uses_gpu = accel != inputs.settings.end() && accel->second == "gpu";
+    const VramInfo vram = QueryVram();
+    const bool fits = WeightsFit(inputs.model.size_bytes, uses_gpu, FreeRamBytes(), vram.available,
+                                 vram.free_mb).ok;
+    if (!fits) {
+      inputs.settings["weights_manifest"] = "not-checked-does-not-fit";
+    } else {
+      inputs.model_file_sha256 = Sha256FileHex(inputs.model.file);
+      // D12: weights under a manifest directory are checked against its sha256 and the result is recorded.
+      std::string expected;
+      const ManifestStatus manifest =
+          CheckManifestForFile(inputs.model.file, inputs.model_file_sha256, &expected);
+      inputs.settings["weights_manifest"] = ManifestStatusName(manifest);
+      if (manifest == ManifestStatus::kMismatch) {
+        std::cerr << "model file does not match MANIFEST.json (expected " << expected
+                  << ", got " << inputs.model_file_sha256 << "): refusing to run\n";
+        return 1;
+      }
     }
   }
   if (inputs.audio_sha256.empty()) {
