@@ -11,8 +11,12 @@
 #include <string>
 
 #include "bench/metrics.hpp"
+#include "bench/catalog.hpp"
 #include "bench/results.hpp"
 #include "bench/runner.hpp"
+#ifdef TINTO_WITH_WHISPER
+#include "bench/runner_whisper.hpp"
+#endif
 #include "bench/sampler.hpp"
 #include "bench/sha256.hpp"
 #include "bench/text.hpp"
@@ -31,6 +35,7 @@ void Usage() {
   std::cerr << "usage: bench-run <runner> <wav> <reference> [--results-dir DIR] [--model-file FILE]\n"
                "                 [--model-id ID]\n"
                "runners: fake (echoes the reference text), fake-diarize (echoes reference turns)\n"
+               "         whisper (whisper.cpp, needs --model-file; only when built with TINTO_WITH_WHISPER)\n"
                "reference: UTF-8 text for transcription, or lines 'start end speaker' for diarization\n"
                "results-dir default: tools/bench/results (git-ignored)\n";
 }
@@ -78,6 +83,7 @@ int main(int argc, char** argv) {
   }
 
   Reference reference;
+  std::unique_ptr<Runner> real_runner;
   FakeSpec spec;
   spec.model.id = model_id.empty() ? "fake/model" : model_id;
   spec.model.file = model_file;
@@ -97,13 +103,26 @@ int main(int argc, char** argv) {
       return 1;
     }
     spec.turns = reference.turns;
+  } else if (runner_name == "whisper") {
+#ifdef TINTO_WITH_WHISPER
+    if (model_file.empty()) {
+      std::cerr << "whisper runner needs --model-file\n";
+      return 1;
+    }
+    real_runner = MakeWhisperRunner(model_file, model_id);
+    reference.text = reference_text;
+#else
+    std::cerr << "whisper runner is not available: built without TINTO_WITH_WHISPER\n";
+    return 1;
+#endif
   } else {
     std::cerr << "unknown runner: " << runner_name << "\n";
     Usage();
     return 1;
   }
   spec.name = runner_name;
-  FakeRunner runner(spec);
+  if (!real_runner) real_runner = std::make_unique<FakeRunner>(spec);
+  Runner& runner = *real_runner;
 
   RunInputs inputs;
   inputs.hardware = DetectHardware();
@@ -117,6 +136,18 @@ int main(int argc, char** argv) {
   inputs.model = runner.Model();
   if (!inputs.model.file.empty()) inputs.model_file_sha256 = Sha256FileHex(inputs.model.file);
   inputs.settings = runner.Settings();
+  if (!inputs.model.file.empty()) {
+    // D12: weights under a manifest directory are checked against its sha256 and the result is recorded.
+    std::string expected;
+    const ManifestStatus manifest =
+        CheckManifestForFile(inputs.model.file, inputs.model_file_sha256, &expected);
+    inputs.settings["weights_manifest"] = ManifestStatusName(manifest);
+    if (manifest == ManifestStatus::kMismatch) {
+      std::cerr << "model file does not match MANIFEST.json (expected " << expected
+                << ", got " << inputs.model_file_sha256 << "): refusing to run\n";
+      return 1;
+    }
+  }
   if (inputs.audio_sha256.empty()) {
     std::cerr << "cannot read audio: " << wav << "\n";
     return 1;
