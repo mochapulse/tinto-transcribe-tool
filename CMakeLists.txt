@@ -104,6 +104,9 @@ if(BUILD_TESTING)
   target_link_libraries(model-cache-test PRIVATE tinto_core)
   add_test(NAME model-cache COMMAND model-cache-test
     "${CMAKE_CURRENT_BINARY_DIR}/test model cache.bin")
+  add_executable(job-update-test tests/job-update.cpp)
+  target_link_libraries(job-update-test PRIVATE tinto_core)
+  add_test(NAME job-update COMMAND job-update-test "${CMAKE_CURRENT_BINARY_DIR}/test-job-update")
   add_test(NAME cli-smoke COMMAND ${CMAKE_COMMAND}
     -DTINTO_EXE=$<TARGET_FILE:tinto>
     -DTINTO_VERSION=${TINTO_VERSION}
