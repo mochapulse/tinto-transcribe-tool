@@ -85,8 +85,11 @@ if [ -n "$select_lang" ] && [ -x "$select_lang" ] && command -v ffmpeg >/dev/nul
     echo "hoy vamos a hablar sobre la inteligencia artificial en nuestras escuelas y el machine learning de los datos que usamos en casa todos los dias para aprender mejor" >> "$seg/train.es"
     s=$((s + 10))
   done
-  TALKS=2 EXCERPT_SECONDS=25 SELECT_LANG="$select_lang" "$scripts/prepare-tier-b.sh" "$tmp/mtedx" "$tmp/tb" | grep -q 'tier B: 1 talk' \
-    || fail "tier B hook should produce one excerpt"
+  out="$(TALKS=2 EXCERPT_SECONDS=25 SELECT_ARGS="--hours-budget 1" SELECT_LANG="$select_lang" "$scripts/prepare-tier-b.sh" "$tmp/mtedx" "$tmp/tb")"
+  echo "$out" | grep -q 'tier B: 1 talk' || fail "tier B hook should produce one excerpt: $out"
+  echo "$out" | grep -q 'English-term share of the excerpts' || fail "tier B should report the excerpt English share: $out"
+  share="$(jq -r .english_term_share "$tmp/tb/.work-b/excerpt-summary.json")"
+  awk -v s="$share" 'BEGIN{exit !(s > 0.03 && s < 0.15)}' || fail "excerpt English share should be about 1 term in 30, got $share"
   [ -f "$tmp/tb/tierB-talk1.wav" ] || fail "tierB-talk1.wav missing"
   [ "$(wc -l < "$tmp/tb/tierB-talk1.ref.txt" | tr -d ' ')" = 2 ] || fail "excerpt should hold the 2 segments ending within 25 s"
   grep -qx 'tier=B' "$tmp/tb/tierB-talk1.tags" || fail "tier B tag missing"
