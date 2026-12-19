@@ -16,6 +16,7 @@ add_library(tinto_bench STATIC
   src/text.cpp
   src/metrics.cpp
   src/sampler.cpp
+  src/catalog.cpp
   src/runner.cpp
   src/results.cpp)
 target_include_directories(tinto_bench PUBLIC include)
@@ -42,8 +43,14 @@ else()
   target_compile_options(bench-run PRIVATE -Wall -Wextra)
 endif()
 
+# --- T14: whisper transcription runner (only with TINTO_WITH_WHISPER) ---
+if(TINTO_WITH_WHISPER)
+  target_sources(bench-run PRIVATE src/runner_whisper.cpp)
+endif()
+# --- end T14 ---
+
 if(BUILD_TESTING)
-  foreach(name text metrics sampler results)
+  foreach(name text metrics sampler results catalog)
     add_executable(bench-${name}-test tests/${name}_test.cpp)
     target_link_libraries(bench-${name}-test PRIVATE tinto_bench)
     target_include_directories(bench-${name}-test PRIVATE "${CMAKE_SOURCE_DIR}/core/vendor")
@@ -52,6 +59,7 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME bench-${name} COMMAND bench-${name}-test "${CMAKE_CURRENT_BINARY_DIR}/test-${name}")
   endforeach()
+  target_compile_definitions(bench-catalog-test PRIVATE TINTO_BENCH_CATALOG="${CMAKE_CURRENT_SOURCE_DIR}/candidates.tsv")
   add_executable(bench-smoke-test tests/smoke_test.cpp)
   target_link_libraries(bench-smoke-test PRIVATE tinto_bench)
   target_include_directories(bench-smoke-test PRIVATE "${CMAKE_SOURCE_DIR}/core/vendor")
