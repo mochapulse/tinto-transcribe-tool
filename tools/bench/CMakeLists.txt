@@ -1,0 +1,60 @@
+# Model benchmark harness (plan: odd/pipeline/staged-jobs, T13). Not part of the shipped
+# product; enabled with -DTINTO_BUILD_BENCH=ON. C++17 only, no Python (D10).
+
+execute_process(
+  COMMAND git rev-parse HEAD
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+  OUTPUT_VARIABLE TINTO_BENCH_GIT_COMMIT
+  OUTPUT_STRIP_TRAILING_WHITESPACE
+  ERROR_QUIET)
+if(NOT TINTO_BENCH_GIT_COMMIT)
+  set(TINTO_BENCH_GIT_COMMIT "unknown")
+endif()
+
+add_library(tinto_bench STATIC
+  src/sha256.cpp
+  src/text.cpp
+  src/metrics.cpp
+  src/sampler.cpp
+  src/runner.cpp
+  src/results.cpp)
+target_include_directories(tinto_bench PUBLIC include)
+# nlohmann json is vendored with the core; only the header is reused.
+target_include_directories(tinto_bench PRIVATE "${CMAKE_SOURCE_DIR}/core/vendor")
+target_compile_features(tinto_bench PUBLIC cxx_std_17)
+find_package(Threads REQUIRED)
+target_link_libraries(tinto_bench PUBLIC Threads::Threads)
+if(WIN32)
+  target_link_libraries(tinto_bench PUBLIC psapi)
+endif()
+if(MSVC)
+  target_compile_options(tinto_bench PRIVATE /W4 /utf-8)
+else()
+  target_compile_options(tinto_bench PRIVATE -Wall -Wextra)
+endif()
+
+add_executable(bench-run src/bench_run.cpp)
+target_link_libraries(bench-run PRIVATE tinto_bench tinto_core)
+target_compile_definitions(bench-run PRIVATE TINTO_BENCH_GIT_COMMIT="${TINTO_BENCH_GIT_COMMIT}")
+if(MSVC)
+  target_compile_options(bench-run PRIVATE /W4 /utf-8)
+else()
+  target_compile_options(bench-run PRIVATE -Wall -Wextra)
+endif()
+
+if(BUILD_TESTING)
+  foreach(name text metrics sampler results)
+    add_executable(bench-${name}-test tests/${name}_test.cpp)
+    target_link_libraries(bench-${name}-test PRIVATE tinto_bench)
+    target_include_directories(bench-${name}-test PRIVATE "${CMAKE_SOURCE_DIR}/core/vendor")
+    if(MSVC)
+      target_compile_options(bench-${name}-test PRIVATE /utf-8)
+    endif()
+    add_test(NAME bench-${name} COMMAND bench-${name}-test "${CMAKE_CURRENT_BINARY_DIR}/test-${name}")
+  endforeach()
+  add_executable(bench-smoke-test tests/smoke_test.cpp)
+  target_link_libraries(bench-smoke-test PRIVATE tinto_bench)
+  target_include_directories(bench-smoke-test PRIVATE "${CMAKE_SOURCE_DIR}/core/vendor")
+  add_test(NAME bench-run-smoke COMMAND bench-smoke-test $<TARGET_FILE:bench-run>
+    "${CMAKE_CURRENT_BINARY_DIR}/test-smoke")
+endif()

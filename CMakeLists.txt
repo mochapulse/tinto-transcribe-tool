@@ -106,3 +106,9 @@ if(BUILD_TESTING)
     -DTEST_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-home
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli-smoke.cmake)
 endif()
+
+# Model benchmark harness (T13); off by default. Keep at the end of the file.
+option(TINTO_BUILD_BENCH "Build the model benchmark harness (tools/bench)" OFF)
+if(TINTO_BUILD_BENCH)
+  add_subdirectory(tools/bench)
+endif()
