@@ -1,0 +1,19 @@
+# Transcription and diarization candidates (plan D10, Q9, Q10). Tab-separated.
+# eligibility: `eligible` runs through whisper.cpp (ggml) or sherpa-onnx (ONNX); `not-eligible` is
+# listed with the reason and never run. weights is relative to ~/tinto-weights.
+# Diarization candidates live in candidates/diarization.tsv (T15).
+id	task	runtime	weights	eligibility	reason
+whisper.cpp/ggml-base-q5_1	transcribe	whisper.cpp	whisper.cpp/ggml-base-q5_1.bin	eligible	
+whisper.cpp/ggml-small-q5_1	transcribe	whisper.cpp	whisper.cpp/ggml-small-q5_1.bin	eligible	current product baseline
+whisper.cpp/ggml-medium-q5_0	transcribe	whisper.cpp	whisper.cpp/ggml-medium-q5_0.bin	eligible	
+whisper.cpp/ggml-large-v3	transcribe	whisper.cpp	whisper.cpp/ggml-large-v3.bin	eligible	
+whisper.cpp/ggml-large-v3-q5_0	transcribe	whisper.cpp	whisper.cpp/ggml-large-v3-q5_0.bin	eligible	
+whisper.cpp/ggml-large-v3-turbo	transcribe	whisper.cpp	whisper.cpp/ggml-large-v3-turbo.bin	eligible	
+whisper.cpp/ggml-large-v3-turbo-q5_0	transcribe	whisper.cpp	whisper.cpp/ggml-large-v3-turbo-q5_0.bin	eligible	
+whisper.cpp/ggml-large-v3-turbo-q8_0	transcribe	whisper.cpp	whisper.cpp/ggml-large-v3-turbo-q8_0.bin	eligible	
+nemo/parakeet-tdt-0.6b-v3	transcribe	nemo	parakeet-tdt-0.6b-v3/parakeet-tdt-0.6b-v3.nemo	not-eligible	.nemo checkpoint only: no ONNX or ggml version on disk (D10, Q9); a sherpa-onnx package would need a download (Q10)
+nemo/canary-1b-v2	transcribe	nemo	canary-1b-v2/canary-1b-v2.nemo	not-eligible	.nemo checkpoint only: no ONNX or ggml version (D10, Q9)
+hf/Qwen3-ASR-0.6B	transcribe	transformers	Qwen3-ASR-0.6B	not-eligible	safetensors only: no ONNX or ggml version (D10, Q9)
+hf/Qwen3-ASR-1.7B	transcribe	transformers	Qwen3-ASR-1.7B	not-eligible	safetensors only: no ONNX or ggml version (D10, Q9)
+hf/granite-speech-4.1-2b	transcribe	transformers	granite-speech-4.1-2b	not-eligible	safetensors only: no ONNX or ggml version (D10, Q9)
+cohere/transcribe	transcribe	transformers		not-eligible	gated model, not downloaded, and no ONNX or ggml version (D10, Q9)

@@ -44,6 +44,11 @@ FitResult FitGate(std::int64_t peak_ram_bytes, std::int64_t free_ram_bytes, bool
                   std::int64_t peak_vram_mb, std::int64_t free_vram_mb,
                   double fraction = kFitFraction);
 
+// Pre-load check: the weights alone must fit within the fit fraction of the free memory of the
+// device that holds them (VRAM when `uses_gpu`, else RAM). Unknown budgets are not gated.
+FitResult WeightsFit(std::int64_t weights_bytes, bool uses_gpu, std::int64_t free_ram_bytes,
+                     bool vram_known, std::int64_t free_vram_mb);
+
 struct RunInputs {
   Hardware hardware;
   std::string tinto_version;

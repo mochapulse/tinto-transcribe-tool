@@ -19,6 +19,7 @@ std::vector<SpeakerTurn> Runner::Diarize(const std::string&) {
 
 void FakeRunner::Load() {
   if (spec_.load_delay_ms > 0) std::this_thread::sleep_for(std::chrono::milliseconds(spec_.load_delay_ms));
+  if (!spec_.does_not_fit_reason.empty()) throw DoesNotFit(spec_.does_not_fit_reason);
   if (spec_.fail_on_load) throw std::runtime_error("fake load failure");
 }
 
@@ -62,6 +63,9 @@ Measurement Measure(Runner& runner, const std::string& wav_path) {
     m.load_sec = std::chrono::duration<double>(t1 - t0).count();
     m.wall_sec = std::chrono::duration<double>(t2 - t1).count();
     m.ok = true;
+  } catch (const DoesNotFit& e) {
+    m.does_not_fit = true;
+    m.error = e.what();
   } catch (const std::exception& e) {
     m.error = e.what();
   }

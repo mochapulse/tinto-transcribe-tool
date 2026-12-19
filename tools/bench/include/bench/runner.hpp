@@ -33,6 +33,13 @@ struct ModelInfo {
   std::int64_t size_bytes = 0;  // model size on disk
 };
 
+// Thrown by Runner::Load() when the model cannot fit the machine, so that it is recorded as
+// `does-not-fit` before anything is loaded instead of crashing the process.
+class DoesNotFit : public std::runtime_error {
+ public:
+  using std::runtime_error::runtime_error;
+};
+
 class Runner {
  public:
   virtual ~Runner() = default;
@@ -55,6 +62,7 @@ struct FakeSpec {
   int load_delay_ms = 0;
   int run_delay_ms = 0;
   bool fail_on_load = false;
+  std::string does_not_fit_reason;  // non-empty: Load() throws DoesNotFit with this reason
 };
 
 class FakeRunner : public Runner {
@@ -74,6 +82,7 @@ class FakeRunner : public Runner {
 
 struct Measurement {
   bool ok = false;
+  bool does_not_fit = false;  // Load() refused the model (DoesNotFit); `error` holds the reason
   std::string error;
   double audio_sec = 0;
   double load_sec = 0;

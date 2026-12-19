@@ -267,6 +267,57 @@ void TestFakeDiarizeRecord(const fs::path& dir) {
   CHECK_EQ(MachineKey(Hw()), MachineKey(Hw()));
 }
 
+void TestWeightsFitAndPreloadDoesNotFit(const fs::path& dir) {
+  // CPU: weights judged against free RAM; GPU: against free VRAM.
+  CHECK(WeightsFit(800 * kMb, false, 1000 * kMb, false, 0).ok);
+  const FitResult ram = WeightsFit(801 * kMb, false, 1000 * kMb, false, 0);
+  CHECK(!ram.ok);
+  CHECK(ram.reason.find("RAM") != std::string::npos);
+  CHECK(WeightsFit(3200 * kMb, true, 1, true, 4000).ok);
+  const FitResult vram = WeightsFit(3201 * kMb, true, 1, true, 4000);
+  CHECK(!vram.ok);
+  CHECK(vram.reason.find("VRAM") != std::string::npos);
+  CHECK(WeightsFit(99999 * kMb, true, 1, false, 0).ok);  // VRAM unknown: not gated
+
+  // A runner that refuses the model in Load() is recorded as does-not-fit, never as error,
+  // and the process does not crash.
+  const std::string wav = (dir / "dnf.wav").string();
+  WriteWav(wav, 2);
+  FakeSpec spec;
+  spec.does_not_fit_reason = "model weights on CPU: too large";
+  spec.model = {"fake/big", "", 123};
+  FakeRunner runner(spec);
+  const Measurement m = Measure(runner, wav);
+  CHECK(!m.ok);
+  CHECK(m.does_not_fit);
+  RunInputs in;
+  in.hardware = Hw();
+  in.runner = "fake";
+  in.task = Task::kTranscribe;
+  in.model = spec.model;
+  in.run_id = "20261218T000000Z-deadbeef";
+  Reference ref;
+  ref.text = "hola";
+  const std::string record = BuildRunRecordJson(in, m, ref);
+  const json j = json::parse(record);
+  CHECK_EQ(j.at("status").get<std::string>(), std::string("does-not-fit"));
+  CHECK(!j.at("fit").at("ok").get<bool>());
+  CHECK(j.at("fit").at("reason").get<std::string>().find("too large") != std::string::npos);
+  Candidate c;
+  CHECK(ParseCandidate(record, &c));
+  CHECK_EQ(c.status, std::string("does-not-fit"));
+  // It is listed but never selected, even when it is the only candidate.
+  CHECK_EQ(Select({c}).index, -1);
+
+  // Unchanged behaviour: a runner that throws something else is still an error.
+  FakeSpec failing;
+  failing.fail_on_load = true;
+  FakeRunner failing_runner(failing);
+  const Measurement e = Measure(failing_runner, wav);
+  CHECK(!e.ok);
+  CHECK(!e.does_not_fit);
+}
+
 }  // namespace
 
 int main(int, char** argv) {
@@ -276,6 +327,7 @@ int main(int, char** argv) {
   TestFitGate();
   TestSelection();
   TestFakeRunnerResultsFile(dir);
+  TestWeightsFitAndPreloadDoesNotFit(dir);
   TestFakeDiarizeRecord(dir);
   fs::remove_all(dir);
   TEST_MAIN_END();
