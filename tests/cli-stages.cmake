@@ -62,11 +62,15 @@ if(NOT diarize_state STREQUAL "paused")
   message(FATAL_ERROR "diarize after stop: ${diarize_state}")
 endif()
 
-# A crashed worker (SIGKILL) interrupts only its own stage.
-if(UNIX)
+# A crashed worker (SIGKILL, or taskkill /F on Windows) interrupts only its own stage.
+if(UNIX OR WIN32)
   worker_pid(victim ${a} transcribe)
   stage_fields(diarize_paused ${a} diarize)
-  execute_process(COMMAND kill -9 ${victim} RESULT_VARIABLE killed)
+  if(WIN32)
+    execute_process(COMMAND taskkill /F /PID ${victim} OUTPUT_QUIET RESULT_VARIABLE killed)
+  else()
+    execute_process(COMMAND kill -9 ${victim} RESULT_VARIABLE killed)
+  endif()
   if(NOT killed EQUAL 0)
     message(FATAL_ERROR "cannot kill worker ${victim}")
   endif()
