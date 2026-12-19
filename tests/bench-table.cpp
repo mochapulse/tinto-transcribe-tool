@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <set>
 #include <string>
 
 #include "json.hpp"
@@ -146,6 +147,23 @@ int main() {
     const auto sel = tinto::Lookup(table, Hardware(64, 0, "cpu", 16));
     Check(PickId(table, sel.transcription) == "huge-cpu", "big machine picks the best model");
     for (auto i : sel.transcription.finalists) Check(table.candidates[i].eligible, "eligible only");
+  }
+  // The 5% relative tolerance is pinned at its edges: best 0.10, so 0.1049 and
+  // 0.105 are finalists and 0.1051 is not (0.04 or 0.10 would change the set).
+  {
+    json edge = BaseTable();
+    edge["candidates"].push_back(Candidate("best", "transcription", "cpu", 0.10, 100, 0, 1.0, 500));
+    edge["candidates"].push_back(Candidate("in-a", "transcription", "cpu", 0.1049, 100, 0, 0.9, 500));
+    edge["candidates"].push_back(Candidate("on-edge", "transcription", "cpu", 0.105, 100, 0, 0.8, 500));
+    edge["candidates"].push_back(Candidate("out", "transcription", "cpu", 0.1051, 100, 0, 0.1, 500));
+    BenchTable t;
+    Check(Parse(edge, t, error), "edge table parses");
+    const auto sel = tinto::Lookup(t, Hardware(8, 0, "cpu", 4)).transcription;
+    std::set<std::string> ids;
+    for (auto i : sel.finalists) ids.insert(t.candidates[i].id);
+    Check(ids == std::set<std::string>({"best", "in-a", "on-edge"}),
+          "finalists are exactly best, 0.1049 and 0.105");
+    Check(PickId(t, sel) == "on-edge", "fastest finalist wins; 0.1051 is too far even if faster");
   }
   // Ties on error rate and RTF go to the smaller model.
   {

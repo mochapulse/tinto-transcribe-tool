@@ -329,24 +329,6 @@ class FakeDiarizer : public tinto::IDiarizer {
   }
 };
 
-#ifdef TINTO_WITH_WHISPER
-// A model identifier names a size ("base", "small", "medium") or a Whisper
-// large turbo variant; measured picks from the bench table carry the full id
-// (for example "large-v3-turbo-q5_0" or "small-q5_1").
-tinto::Quality ParseQuality(const std::string& name, bool& known) {
-  known = true;
-  if (name.find("turbo") != std::string::npos) return tinto::Quality::kTurbo;
-  for (const auto& [prefix, quality] :
-       {std::pair<const char*, tinto::Quality>{"base", tinto::Quality::kBase},
-        {"small", tinto::Quality::kSmall},
-        {"medium", tinto::Quality::kMedium}}) {
-    if (name.rfind(prefix, 0) == 0) return quality;
-  }
-  known = false;
-  return tinto::Quality::kSmall;
-}
-#endif
-
 struct ResolvedModel {
   std::string path;
   std::string id;
@@ -393,12 +375,11 @@ bool ResolveTranscriptionModel(const StageArgs& args, ResolvedModel& out, std::s
     out.path = wanted;
   } else {
     bool known = false;
-    const auto quality = ParseQuality(wanted, known);
+    out.path = tinto::FindAsrModelById(wanted, known);
     if (!known) {
       error = "unknown model '" + wanted + "' (use base, small, medium, turbo or a ggml file)";
       return false;
     }
-    out.path = tinto::FindAsrModel(quality);
     if (out.path.empty()) {
       error = "no " + wanted + " model found in " + tinto::paths::models_dir().string() +
               "; run 'tinto init'";

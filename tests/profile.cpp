@@ -7,6 +7,7 @@
 
 #include "tinto/bench_table.hpp"
 #include "tinto/config.hpp"
+#include "tinto/models.hpp"
 #include "tinto/paths.hpp"
 #include "tinto/profile.hpp"
 
@@ -130,6 +131,35 @@ int main(int argc, char** argv) {
     Check(from_flag.transcription_model == "from-flag", "flag beats the profile (model)");
     Check(from_flag.threads == 2 && from_flag.lang == "fr", "flag beats the profile (threads, lang)");
     Check(from_flag.diarization_model == "diar-from-profile", "unset flag still takes the profile");
+  }
+
+  // Table picks resolve to the exact ggml file; size names keep working.
+  {
+    const auto models = tinto::paths::models_dir();
+    std::filesystem::create_directories(models);
+    for (const char* name : {"ggml-large-v3.bin", "ggml-large-v3-q5_0.bin",
+                             "ggml-large-v3-turbo-q5_0.bin", "ggml-large-v3-turbo-q8_0.bin",
+                             "ggml-small-q5_1.bin", "ggml-base-q5_1.bin"}) {
+      std::ofstream(models / name) << "x";
+    }
+    const auto file = [&](const std::string& id, bool& known) {
+      return std::filesystem::path(tinto::FindAsrModelById(id, known)).filename().string();
+    };
+    bool known = false;
+    Check(file("large-v3", known) == "ggml-large-v3.bin" && known, "large-v3 -> its own file");
+    Check(file("large-v3-q5_0", known) == "ggml-large-v3-q5_0.bin", "large-v3-q5_0 exact");
+    Check(file("large-v3-turbo-q8_0", known) == "ggml-large-v3-turbo-q8_0.bin",
+          "large-v3-turbo-q8_0 exact (not the q5_0 turbo)");
+    Check(file("large-v3-turbo-q5_0", known) == "ggml-large-v3-turbo-q5_0.bin", "turbo q5_0 exact");
+    Check(file("small", known) == "ggml-small-q5_1.bin" && known, "size name small falls back");
+    Check(file("base", known) == "ggml-base-q5_1.bin", "size name base falls back");
+    Check(file("turbo", known).find("turbo") != std::string::npos, "size name turbo falls back");
+    known = true;
+    Check(file("large-v3-turbo-q4_0", known).empty() && known,
+          "a pinned quantization that is missing is not replaced by another one");
+    Check(file("medium", known).empty() && known, "known size without a file -> empty, known");
+    known = true;
+    Check(file("whisper-xl", known).empty() && !known, "unknown id is reported unknown");
   }
 
   std::filesystem::remove_all(home);

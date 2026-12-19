@@ -22,10 +22,9 @@ TINTO_HOME=/tmp/tinto ./arch-09-profile.sh   # custom root
 
 ## Heuristic (decision table)
 
-This shell script is the original prototype and still writes the old live/batch
-fields. The product (`tinto init`, `DetectAndDecide()`) no longer does: there is no
-live mode and no performance modes (plan D9), so each machine gets exactly one
-transcription model and one diarization model.
+There is no live mode and no performance modes (plan D9), so each machine gets exactly
+one transcription model and one diarization model. The script mirrors the built-in
+default table of `tinto init` (step 2); the product also does step 1.
 
 1. **Measured pick.** If a `bench-table.json` is available (`$TINTO_BENCH_TABLE`,
    `~/.tinto/bench-table.json`, or next to the installed binary) `init` looks up the
