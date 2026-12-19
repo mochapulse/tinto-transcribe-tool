@@ -97,7 +97,7 @@ diarization option for a build without speaker labeling.
 ## Usage
 
 ```sh
-tinto init                                 # write the profile and download all models
+tinto init                                 # write the profile (one model per stage) and download all models
 tinto health                               # check the setup
 tinto doctor                               # verify checksums and show diagnostics
 tinto record                               # record speech into a new job; prints its ID
@@ -121,7 +121,9 @@ recording is a **job** with three independent stages, `record`, `transcribe` and
   record` finishes it.
 - `transcribe` reads `audio.wav` at its own pace, never past the recorded audio, so it
   can run while recording continues. `--model` selects a ggml file or `base`,
-  `small`, `medium` or `turbo`; `--lang` sets the language.
+  `small`, `medium` or `turbo`; without it the transcription model in
+  `~/.tinto/profile.json` is used (precedence: flag, profile, built-in default). The
+  models a job used are recorded in its `job.json`. `--lang` sets the language.
 - `diarize` labels speakers from `audio.wav` alone. `tinto align <id>` is a separate,
   cheap step that merges the speaker turns into the transcript
   (`diarize/<run>/aligned.md`) and can be repeated.

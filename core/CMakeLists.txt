@@ -5,6 +5,7 @@ add_library(tinto_core STATIC
   src/speech_window.cpp
   src/capture_miniaudio.cpp
   src/profile.cpp
+  src/bench_table.cpp
   src/storage.cpp
   src/diarization_labels.cpp
   src/daemon.cpp

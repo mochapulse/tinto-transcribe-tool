@@ -16,28 +16,33 @@ struct Profile {
   int cores_physical = 0;
   int threads_logical = 0;
   int ram_gb = 0;
+  int vram_mb = 0;  // total VRAM of the largest NVIDIA GPU (nvidia-smi); 0 when none
   bool avx2 = false;
   std::string gpu;
   std::string accel;  // "cuda", "rocm" or "cpu"
 
-  // chosen defaults
-  std::string quality_live;
-  std::string quality_batch;
-  int threads_live = 1;
+  // chosen defaults (plan D9: one model per stage, no live/batch split)
+  std::string transcription_model;  // identifier, e.g. "large-v3-turbo-q5_0"
+  std::string diarization_model;
+  std::string decision_source;      // "bench-table" or "built-in default table"
   int threads_batch = 1;
-  int window_sec = 30;
   std::string lang = "es";
   std::string backend = "local";
 };
 
-// Detects hardware on the current platform and decides the default parameters.
+// Detects hardware on the current platform and decides the default parameters:
+// the measured pick from the bench table when one is available (see
+// bench_table.hpp), else the built-in default table.
 Profile DetectAndDecide();
 
 // Writes the profile to paths::profile(), creating the ~/.tinto layout first.
 // Throws std::runtime_error if the file cannot be written.
 void WriteProfile(const Profile& profile);
 
-// Reads the profile back; std::nullopt if it is missing or malformed.
+// Reads the profile back; std::nullopt if it is missing or malformed. Files
+// written by older versions still read: removed keys (quality_live, threads_live,
+// window_sec, ...) are ignored, and quality_batch becomes transcription_model
+// when the file has no transcription_model.
 std::optional<Profile> ReadProfile();
 
 }  // namespace tinto

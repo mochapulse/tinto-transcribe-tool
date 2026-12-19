@@ -1,0 +1,138 @@
+// Machine profile persistence and precedence (plan T17, D9, D14).
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <string>
+
+#include "tinto/bench_table.hpp"
+#include "tinto/config.hpp"
+#include "tinto/paths.hpp"
+#include "tinto/profile.hpp"
+
+namespace {
+
+int failures = 0;
+void Check(bool ok, const std::string& what) {
+  if (!ok) {
+    std::cerr << "FAIL: " << what << "\n";
+    ++failures;
+  }
+}
+
+void SetEnv(const char* name, const std::string& value) {
+#ifdef _WIN32
+  _putenv_s(name, value.c_str());
+#else
+  setenv(name, value.c_str(), 1);
+#endif
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc < 2) return 2;
+  const std::filesystem::path home = argv[1];
+  std::filesystem::remove_all(home);
+  std::filesystem::create_directories(home);
+  SetEnv("TINTO_HOME", home.string());
+  SetEnv("TINTO_BENCH_TABLE", (home / "missing-table.json").string());
+
+  // A profile written before D9 (live/batch split, window) still reads: removed
+  // keys are ignored and quality_batch names the transcription model.
+  {
+    std::ofstream out(tinto::paths::profile(), std::ios::trunc);
+    out << R"({
+  "schema": 1,
+  "generated": "2026-01-01T00:00:00Z",
+  "hardware": {"os": "Linux", "distro": "arch", "cpu": "x", "cores_physical": 8,
+               "threads_logical": 16, "ram_gb": 15, "avx2": true, "gpu": "g", "accel": "cpu"},
+  "defaults": {"quality_live": "small", "quality_batch": "large-v3-turbo", "threads_live": 6,
+               "threads_batch": 8, "window_sec": 30, "overlap_sec": 5, "storage_mode3": "ram",
+               "format": "wav", "backend": "local", "diarize": false, "lang": "es",
+               "some_future_key": [1, 2, 3]}
+})";
+  }
+  const auto old = tinto::ReadProfile();
+  Check(old.has_value(), "an old profile.json still reads");
+  if (old) {
+    Check(old->ram_gb == 15 && old->cores_physical == 8, "old hardware fields are kept");
+    Check(old->vram_mb == 0, "missing vram_mb reads as 0");
+    Check(old->transcription_model == "large-v3-turbo", "quality_batch becomes the transcription model");
+    Check(old->diarization_model.empty(), "missing diarization model reads empty");
+    Check(old->threads_batch == 8 && old->lang == "es", "kept defaults are read");
+  }
+
+  // Write then read back: the new fields round-trip and no live key is written.
+  {
+    tinto::Profile p;
+    p.os = "Linux";
+    p.distro = "arch";
+    p.cpu = "cpu";
+    p.cores_physical = 4;
+    p.threads_logical = 8;
+    p.ram_gb = 16;
+    p.vram_mb = 4096;
+    p.gpu = "gpu";
+    p.accel = "cuda";
+    p.transcription_model = "model-a";
+    p.diarization_model = "model-b";
+    p.decision_source = "bench-table";
+    p.threads_batch = 4;
+    tinto::WriteProfile(p);
+    const auto back = tinto::ReadProfile();
+    Check(back.has_value(), "a written profile reads back");
+    if (back) {
+      Check(back->vram_mb == 4096, "vram_mb round-trips");
+      Check(back->transcription_model == "model-a" && back->diarization_model == "model-b",
+            "model identifiers round-trip");
+      Check(back->decision_source == "bench-table", "decision source round-trips");
+    }
+    std::ifstream in(tinto::paths::profile());
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    for (const char* removed : {"quality_live", "quality_batch", "threads_live", "window_sec"}) {
+      Check(text.find(removed) == std::string::npos, std::string("profile no longer writes ") + removed);
+    }
+  }
+
+  // Without a table, DetectAndDecide uses the built-in default table and says so.
+  {
+    const tinto::Profile p = tinto::DetectAndDecide();
+    Check(p.decision_source == "built-in default table", "no table -> built-in default table");
+    Check(!p.transcription_model.empty(), "built-in pick has a transcription model");
+    Check(p.diarization_model == tinto::kBuiltinDiarizationModel, "built-in diarization model");
+  }
+
+  // Precedence: CLI flag > machine profile > built-in default.
+  {
+    tinto::Profile p;
+    p.transcription_model = "from-profile";
+    p.diarization_model = "diar-from-profile";
+    p.threads_batch = 6;
+    p.lang = "en";
+
+    tinto::Config only_default = tinto::DefaultConfig();
+    Check(only_default.transcription_model.empty() && only_default.lang == "es" &&
+              only_default.threads == 0,
+          "built-in default: no model, lang es, auto threads");
+
+    tinto::Config from_profile = tinto::DefaultConfig();
+    tinto::MergeProfile(from_profile, p);
+    Check(from_profile.transcription_model == "from-profile", "profile beats the default (model)");
+    Check(from_profile.diarization_model == "diar-from-profile", "profile beats the default (diarization)");
+    Check(from_profile.threads == 6 && from_profile.lang == "en", "profile beats the default (threads, lang)");
+
+    tinto::Config from_flag = tinto::DefaultConfig();
+    from_flag.transcription_model = "from-flag";
+    from_flag.threads = 2;
+    from_flag.lang = "fr";
+    tinto::MergeProfile(from_flag, p);
+    Check(from_flag.transcription_model == "from-flag", "flag beats the profile (model)");
+    Check(from_flag.threads == 2 && from_flag.lang == "fr", "flag beats the profile (threads, lang)");
+    Check(from_flag.diarization_model == "diar-from-profile", "unset flag still takes the profile");
+  }
+
+  std::filesystem::remove_all(home);
+  if (failures == 0) std::cout << "profile: all checks passed\n";
+  return failures == 0 ? 0 : 1;
+}

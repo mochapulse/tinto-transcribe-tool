@@ -47,6 +47,9 @@ int PrintHelp(std::ostream& out, std::string_view command) {
   } else if (command == "init") {
     out << "Usage: tinto init [-n|--skip-models]\n\n"
         << "Write the machine profile and verify or download all models used by this build.\n"
+        << "The profile holds one transcription model and one diarization model for this\n"
+        << "machine: the measured pick from bench-table.json when one is installed, else the\n"
+        << "built-in default table (init says which).\n"
         << "  -n, --skip-models  Write the profile without downloading or verifying models\n"
         << "  -h, --help         Show this help\n\n"
         << "Example: tinto init -n  # prepare directories on an offline machine\n";
@@ -102,8 +105,10 @@ int PrintHelp(std::ostream& out, std::string_view command) {
         << "Options:\n"
         << "  --stage STAGE     Required: record, transcribe or diarize.\n"
         << "  -f, --foreground  Run in this console instead of the background.\n"
-        << "  --model MODEL     transcribe: a ggml file or base, small, medium, turbo.\n"
-        << "                    Default: the profile's batch model.\n"
+        << "  --model MODEL     transcribe: a ggml file or a model name (base, small, medium,\n"
+        << "                    turbo). Default: the transcription model in the profile,\n"
+        << "                    which 'tinto init' picks for this machine. The model used\n"
+        << "                    is recorded in the job.\n"
         << "  --lang CODE       transcribe: language code, e.g. es or en.\n"
         << "  --threads N       transcribe, diarize: CPU threads.\n"
         << "  --speakers N      diarize: known speaker count (default: automatic).\n"
