@@ -171,7 +171,38 @@ build/tools/bench/bench-report --results-dir "$SCRATCH/results" --catalog tools/
 * Tier D: a deterministic subset of one OpenSLR set (ids sorted, every `STRIDE`-th utterance until about
   `SET_SECONDS` of audio), concatenated, with the `line_index` texts as reference. Tier C: the first tier D set mixed
   with DEMAND (PCAFETER ch01) noise at 20, 10, 5 and 0 dB SNR with seed 42 (`tools/data/noise_mix`).
-  Tier B (`prepare-tier-b.sh`): the talks that `select_lang` keeps, as excerpts of their first `EXCERPT_SECONDS`.
+  Tier B (`prepare-tier-b.sh`): the talks that `select_lang` keeps, as excerpts of their first `EXCERPT_SECONDS`
+  (`TALKS` of them; `SELECT_ARGS="--hours-budget H"` ranks the pool by English-term share first). It prints the English-term
+  share of the excerpts actually used and checks each excerpt's length against its last reference timestamp.
+* **Variants and reruns.** `bench-run whisper ... --split-sec N` (5-30) decodes consecutive chunks cut at the quietest
+  200 ms of the last 40% of each chunk (`src/split.cpp`, no model, deterministic) instead of one long stream; the run
+  records `chunking=pause-split-Ns` and `tag.variant=split`. Whole-recording decoding (the product's behaviour) stays
+  the default and the `whole` variant. `run-all.sh` takes `VARIANT=split` (and `SPLIT_SEC`) and `RERUN=label`
+  (new whisper runs tagged `rerun=label`, counted separately, so a repeat on an idle machine is recorded next to the
+  old ones). Both skip diarization. Reason for the split variant: on long stitched input the greedy decoder can fall
+  into a repetition loop, which scores a WER above 100% and says nothing about model quality.
+* **Tier B as measured (read this before trusting a pick).** The first tier B is 6 mTEDx excerpts of at most 200 s
+  (1027 s, 1491 reference words), the first 6 talks of an English-share-ranked pool of 1 h, taken in alphabetical order,
+  not hand-picked. Their measured English-term share is **2.28%** overall (per talk 3.0, 3.9, 4.2, 0.3, 0 and 1.8%), below
+  the 5-15% target of D7: no selection of mTEDx talks reaches it (0.14% over all talks, 4.5% at most per talk), so the maintainer accepted
+  tier B as it is on 2026-12-19 (D7 closed; Bangor Miami is not downloaded). Tier B is labelled with its real share. Tier B is small and its references are
+  subtitles with untranscribed stretches (1.45 words per second), so a selection made on it is weak evidence.
+* The `split` variant is an approximate **energy-based pause split** (20 s chunks by default, cut at the quietest 200 ms of
+  the last 40% of each chunk), not a voice-activity detector. It bounds a repetition loop to one chunk; it does not
+  reproduce the product's VAD gate.
+* `bench-report` and `bench-table generate` take `--variant whole|split` (default `whole`) and apply the **rerun rule**:
+  when a (task, tier, condition, model, variant) cell has runs tagged `rerun`, only those count in the tables, the picks
+  and the exported table; the older runs stay on disk and are listed as superseded in the report (never deleted, D12).
+* **Exclusions (early elimination).** `bench-report` and `bench-table generate` take `--exclude-model ID=reason`
+  (repeatable; the reason is required). An excluded model leaves the pick and the exported candidates; the report lists it
+  under "Excluded models" with the reason, the non-silver tiers it was measured on and its pooled WER there (its rows stay in
+  the tier tables, marked `(excluded)`), and the table records the same in `excluded_models`. Nothing else changes: a model
+  that is not listed and lacks a condition another model has is still `incomplete` and never picked.
+  For the first tier B (maintainer, 2026-12-19) `ggml-large-v3` and `ggml-large-v3-q5_0` are excluded from tier B and from
+  every split run because they are dominated on the whole-recording tiers already run (A, C, D): pooled WER about 70-78%
+  against about 3% for the best, and the slowest RTF (1.2-1.6). The split variant is measured on tier B only (no split
+  runs on tiers C and D), so the selection rests on tier B (whole and split reported separately) with tier C whole as
+  secondary evidence.
 * `bench-report` reads the immutable records of one machine and prints Markdown: one table per task and tier
   (WER, English-term error where the reference has such terms, median RTF over the repeats, peak RAM and VRAM,
   load time, size, status including `does-not-fit`), then the selection.

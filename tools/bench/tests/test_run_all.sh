@@ -28,14 +28,20 @@ item tierB-talk B
 cat > "$tmp/fake-bench" <<'FAKE'
 #!/usr/bin/env bash
 runner="$1"; wav="$2"; shift 3
-model="sherpa-fake"; results=""
+model="sherpa-fake"; results=""; settings=""
 while [ $# -gt 0 ]; do
-  case "$1" in --model-id) model="$2"; shift 2;; --results-dir) results="$2"; shift 2;; *) shift;; esac
+  case "$1" in
+    --model-id) model="$2"; shift 2;;
+    --results-dir) results="$2"; shift 2;;
+    --split-sec) settings="$settings\"tag.variant\":\"split\",\"chunking\":\"$2\","; shift 2;;
+    --tag) case "$2" in rerun=*) settings="$settings\"tag.rerun\":\"${2#rerun=}\","; esac; shift 2;;
+    *) shift;;
+  esac
 done
 status=ok; [ "${FAKE_DNF:-}" = "$model" ] && status=does-not-fit
 mkdir -p "$results/m-fake/runs"
-printf '{"runner":"%s","status":"%s","inputs":{"model":{"id":"%s"},"audio_name":"%s"}}\n' \
-  "$runner" "$status" "$model" "$(basename "$wav")" > "$results/m-fake/runs/$(date +%s%N)-$RANDOM.json"
+printf '{"runner":"%s","status":"%s","inputs":{"model":{"id":"%s"},"audio_name":"%s","settings":{%s"x":"y"}}}\n' \
+  "$runner" "$status" "$model" "$(basename "$wav")" "$settings" > "$results/m-fake/runs/$(date +%s%N)-$RANDOM.json"
 [ "$status" = ok ] || exit 2
 FAKE
 chmod +x "$tmp/fake-bench"
@@ -62,6 +68,22 @@ a="$(grep -l '"tierA-real.wav"' "$tmp"/res/m-fake/runs/*.json | xargs grep -l '"
 "$scripts/run-all.sh" "$tmp/tiers" "$tmp/res" | grep -q 'executed=0 failures=0' || fail "resume must execute 0"
 [ "$(count)" = 13 ] || fail "resume changed the record count"
 
+# VARIANT=split: whisper only (no diarization), counted apart from the whole-recording runs, resumable.
+[ "$(VARIANT=split "$scripts/run-all.sh" "$tmp/tiers" "$tmp/res" --dry-run | grep -c '^PLAN')" = 10 ] \
+  || fail "split dry run should plan 2 models x (3+1+1) whisper runs only"
+VARIANT=split "$scripts/run-all.sh" "$tmp/tiers" "$tmp/res" --only-tier B | grep -q 'executed=2 failures=0' || fail "split B should execute 2"
+VARIANT=split "$scripts/run-all.sh" "$tmp/tiers" "$tmp/res" --only-tier B | grep -q 'executed=0' || fail "split resume must execute 0"
+[ "$(grep -l '"tag.variant":"split"' "$tmp"/res/m-fake/runs/*.json | wc -l | tr -d ' ')" = 2 ] || fail "2 split records expected"
+grep -h '"tag.variant":"split"' "$tmp"/res/m-fake/runs/*.json | grep -q '"chunking":"20"' || fail "default SPLIT_SEC is 20"
+"$scripts/run-all.sh" "$tmp/tiers" "$tmp/res" | grep -q 'executed=0 failures=0' || fail "split runs must not satisfy the whole variant"
+if VARIANT=other "$scripts/run-all.sh" "$tmp/tiers" "$tmp/res" --dry-run >/dev/null 2>&1; then fail "unknown VARIANT must fail"; fi
+
+# RERUN=label: new whisper runs next to the old ones, tagged, counted separately, resumable; no diarization.
+RERUN=idle "$scripts/run-all.sh" "$tmp/tiers" "$tmp/res" --only-tier B | grep -q 'executed=2 failures=0' || fail "rerun B should execute 2"
+RERUN=idle "$scripts/run-all.sh" "$tmp/tiers" "$tmp/res" --only-tier B | grep -q 'executed=0' || fail "rerun resume must execute 0"
+[ "$(grep -l '"tag.rerun":"idle"' "$tmp"/res/m-fake/runs/*.json | wc -l | tr -d ' ')" = 2 ] || fail "2 rerun records expected"
+[ "$(RERUN=idle "$scripts/run-all.sh" "$tmp/tiers" "$tmp/res" --dry-run | grep -c '^PLAN.*sherpa')" = 0 ] || fail "rerun must not plan diarization"
+
 # A model recorded as does-not-fit is tried once per item, not repeated.
 rm -rf "$tmp/res"; mkdir "$tmp/res"
 FAKE_DNF=m/big "$scripts/run-all.sh" "$tmp/tiers" "$tmp/res" --only-model m/big >/dev/null
@@ -85,11 +107,25 @@ if [ -n "$select_lang" ] && [ -x "$select_lang" ] && command -v ffmpeg >/dev/nul
     echo "hoy vamos a hablar sobre la inteligencia artificial en nuestras escuelas y el machine learning de los datos que usamos en casa todos los dias para aprender mejor" >> "$seg/train.es"
     s=$((s + 10))
   done
-  TALKS=2 EXCERPT_SECONDS=25 SELECT_LANG="$select_lang" "$scripts/prepare-tier-b.sh" "$tmp/mtedx" "$tmp/tb" | grep -q 'tier B: 1 talk' \
-    || fail "tier B hook should produce one excerpt"
+  out="$(TALKS=2 EXCERPT_SECONDS=25 SELECT_ARGS="--hours-budget 1" SELECT_LANG="$select_lang" "$scripts/prepare-tier-b.sh" "$tmp/mtedx" "$tmp/tb")"
+  echo "$out" | grep -q 'tier B: 1 talk' || fail "tier B hook should produce one excerpt: $out"
+  echo "$out" | grep -q 'English-term share of the excerpts' || fail "tier B should report the excerpt English share: $out"
+  share="$(jq -r .english_term_share "$tmp/tb/.work-b/excerpt-summary.json")"
+  awk -v s="$share" 'BEGIN{exit !(s > 0.03 && s < 0.15)}' || fail "excerpt English share should be about 1 term in 30, got $share"
   [ -f "$tmp/tb/tierB-talk1.wav" ] || fail "tierB-talk1.wav missing"
   [ "$(wc -l < "$tmp/tb/tierB-talk1.ref.txt" | tr -d ' ')" = 2 ] || fail "excerpt should hold the 2 segments ending within 25 s"
   grep -qx 'tier=B' "$tmp/tb/tierB-talk1.tags" || fail "tier B tag missing"
+  # A failure of the second select_lang call (the excerpt English share) must fail the hook, not be masked.
+  cat > "$tmp/flaky-select" <<FLAKY
+#!/usr/bin/env bash
+n=\$(cat "$tmp/select.count" 2>/dev/null || echo 0); echo \$((n + 1)) > "$tmp/select.count"
+[ "\$n" -ge 1 ] && exit 9
+exec "$select_lang" "\$@"
+FLAKY
+  chmod +x "$tmp/flaky-select"; rm -rf "$tmp/tb2"
+  if TALKS=2 EXCERPT_SECONDS=25 SELECT_LANG="$tmp/flaky-select" "$scripts/prepare-tier-b.sh" "$tmp/mtedx" "$tmp/tb2" >/dev/null 2>&1; then
+    fail "a failing excerpt-share select_lang must make prepare-tier-b.sh exit nonzero"
+  fi
   d="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$tmp/tb/tierB-talk1.wav")"
   awk -v d="$d" 'BEGIN{exit !(d > 19.5 && d < 20.5)}' || fail "excerpt duration should be 20 s, got $d"
 else

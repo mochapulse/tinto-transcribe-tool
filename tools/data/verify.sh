@@ -4,7 +4,10 @@
 #   verify.sh sha256                         every manifest file exists with the recorded size and sha256,
 #                                            and no unlisted file sits in a corpus directory
 #   verify.sh english-share SUMMARY.json...  each selection summary is inside its target range
-#   verify.sh durations FILE.tsv [TOL=1]     lines "audio_path<TAB>reference_end_seconds"; |audio - reference| <= TOL s
+#   verify.sh durations FILE.tsv [TOL=1] [--covered]
+#                                            lines "audio_path<TAB>reference_end_seconds"; |audio - reference| <= TOL s.
+#                                            --covered: the audio may run longer than its reference (untranscribed
+#                                            intro/outro, as in mTEDx talks) but may be shorter by at most TOL s.
 #   verify.sh licences                       no file exists for a corpus whose licence is not "verified"
 set -eu
 . "$(dirname "${BASH_SOURCE[0]}")/common.sh"
@@ -42,15 +45,20 @@ case "$cmd" in
     done
     ;;
   durations)
-    f="${1:?usage: verify.sh durations FILE.tsv [TOL]}"; tol="${2:-1}"; n=0
+    f="${1:?usage: verify.sh durations FILE.tsv [TOL] [--covered]}"; tol="${2:-1}"; covered=0; n=0; tails=0
+    [ "${2:-}" = --covered ] && { tol=1; covered=1; }
+    [ "${3:-}" = --covered ] && covered=1
     while IFS=$'\t' read -r audio ref; do
       [ -n "$audio" ] || continue
       n=$((n+1)); d="$(audio_seconds "$audio")"
       if [ -z "$d" ]; then echo "UNREADABLE $audio"; rc=1; continue; fi
-      if ! awk -v d="$d" -v r="$ref" -v t="$tol" 'BEGIN{x=d-r; if(x<0)x=-x; exit !(x<=t)}'; then
+      if ! awk -v d="$d" -v r="$ref" -v t="$tol" -v c="$covered" 'BEGIN{x=d-r; if(c==1){ exit !(x>=-t) } if(x<0)x=-x; exit !(x<=t)}'; then
         echo "DURATION MISMATCH $audio audio=$d reference=$ref"; rc=1
+      elif [ "$covered" = 1 ] && awk -v d="$d" -v r="$ref" -v t="$tol" 'BEGIN{exit !(d-r>t)}'; then
+        tails=$((tails+1))
       fi
     done < "$f"
+    [ "$covered" = 1 ] && echo "durations: $tails of $n audio files run longer than their reference (untranscribed tail)"
     echo "durations: checked $n files, rc=$rc"
     ;;
   licences)

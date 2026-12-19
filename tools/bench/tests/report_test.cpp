@@ -1,4 +1,5 @@
 // bench-report: aggregation, deciding tiers and the selection rule on hand-built records.
+#include <map>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -191,6 +192,51 @@ void TestIncomplete() {
   CHECK(saw);
 }
 
+void TestExclusions() {
+  Exclusion e;
+  CHECK(ParseExclusion("whisper.cpp/big=dominated on D+C", &e));
+  CHECK_EQ(e.model_id, std::string("whisper.cpp/big"));
+  CHECK_EQ(e.reason, std::string("dominated on D+C"));
+  CHECK(!ParseExclusion("no-reason", &e));
+  CHECK(!ParseExclusion("=reason", &e));
+  CHECK(!ParseExclusion("id=", &e));
+
+  // Tier B exists for `ok` and `late`; `big` has only D and C (tier A silver is ignored in the description).
+  std::vector<RunRecord> r = {
+      P(Rec("1", "ok", 100, "B", "t1", "public", "ok", 0.10, 0.5)), P(Rec("2", "ok", 100, "C", "c1", "public", "ok", 0.10, 0.5)),
+      P(Rec("3", "late", 100, "C", "c1", "public", "ok", 0.05, 0.4)),  // lacks tier B: stays incomplete
+      P(Rec("4", "big", 900, "C", "c1", "public", "ok", 0.80, 1.5)), P(Rec("5", "big", 900, "D", "d1", "public", "ok", 0.60, 1.5)),
+      P(Rec("6", "big", 900, "A", "real", "silver", "ok", 0.30, 1.5))};
+  const std::vector<Exclusion> ex = {{"big", "dominated"}, {"ghost", "never run"}};
+  const std::vector<Row> rows = Rows(r);
+  const auto info = DescribeExclusions(rows, ex);
+  CHECK_EQ(info.size(), std::size_t(2));
+  CHECK_EQ(info[0].tiers.size(), std::size_t(2));  // C and D, not the silver tier A
+  CHECK(info[0].pooled_wer && *info[0].pooled_wer > 0.699 && *info[0].pooled_wer < 0.701);  // mean(0.80, 0.60)
+  CHECK_EQ(info[0].runs, 3);
+  CHECK(!info[1].pooled_wer && info[1].runs == 0);
+  CHECK(WithoutExcluded(rows, ex).size() + 3 == rows.size());
+
+  // The pick ignores the excluded model; an unlisted model without tier B is still "incomplete", never silently dropped.
+  std::vector<PooledModel> pooled;
+  std::string error;
+  CHECK(PoolForSelection(WithoutExcluded(rows, ex), "transcribe", {"B", "C"}, &pooled, &error));
+  bool saw_late = false;
+  for (const auto& p : pooled) {
+    CHECK(p.model_id != "big");
+    if (p.model_id == "late") { saw_late = true; CHECK_EQ(p.status, std::string("incomplete")); }
+  }
+  CHECK(saw_late);
+
+  const std::string md = RenderMarkdown(rows, Hardware(), {}, ex);
+  CHECK(md.find("### Excluded models") != std::string::npos);
+  CHECK(md.find("| big | dominated | C+D | 70.00% | 3 |") != std::string::npos);
+  CHECK(md.find("| ghost | never run | none | - | 0 |") != std::string::npos);
+  CHECK(md.find("| big (excluded) |") != std::string::npos);
+  CHECK(md.find("**(pick)**") != std::string::npos && md.find("big **(pick)**") == std::string::npos);
+  CHECK(RenderMarkdown(rows, Hardware(), {}).find("Excluded models") == std::string::npos);
+}
+
 void TestNoneFitAndDiarization() {
   std::vector<PooledModel> pooled;
   std::string error;
@@ -324,6 +370,47 @@ void TestAgreementAndTraceability() {
   CHECK(tables.find("run-a") != std::string::npos);
 }
 
+std::string WithSettings(const std::string& text, const std::map<std::string, std::string>& extra) {
+  json record = json::parse(text);
+  for (const auto& kv : extra) record["inputs"]["settings"][kv.first] = kv.second;
+  return record.dump();
+}
+
+void TestVariantAndRerun() {
+  // Records without a variant tag are the whole-audio variant.
+  const RunRecord whole = P(Rec("w1", "m/a", 100, "D", "clean", "public", "ok", 0.50, 0.2));
+  CHECK_EQ(whole.variant, std::string("whole"));
+  CHECK(whole.rerun.empty());
+  const RunRecord split = P(WithSettings(Rec("s1", "m/a", 100, "D", "clean", "public", "ok", 0.05, 0.3), {{"tag.variant", "split"}}));
+  CHECK_EQ(split.variant, std::string("split"));
+  const auto only_split = SelectVariant({whole, split}, "split");
+  CHECK_EQ(only_split.size(), static_cast<std::size_t>(1));
+  CHECK_EQ(only_split[0].run_id, std::string("s1"));
+  CHECK_EQ(SelectVariant({whole, split}, "whole").size(), static_cast<std::size_t>(1));
+
+  // A rerun supersedes the older runs of its own cell only; other models, conditions and variants are untouched.
+  const RunRecord old_run = P(Rec("o1", "m/a", 100, "D", "clean", "public", "ok", 0.10, 0.46));
+  const RunRecord rerun = P(WithSettings(Rec("n1", "m/a", 100, "D", "clean", "public", "ok", 0.10, 0.17), {{"tag.rerun", "idle-machine"}}));
+  const RunRecord other_model = P(Rec("o2", "m/b", 100, "D", "clean", "public", "ok", 0.10, 0.5));
+  const RunRecord other_cond = P(Rec("o3", "m/a", 100, "D", "snr0", "public", "ok", 0.10, 0.5));
+  const RunRecord other_variant = P(WithSettings(Rec("o4", "m/a", 100, "D", "clean", "public", "ok", 0.10, 0.5), {{"tag.variant", "split"}}));
+  std::vector<std::string> dropped;
+  const auto kept = ApplyRerunPrecedence({old_run, rerun, other_model, other_cond, other_variant}, &dropped);
+  CHECK_EQ(dropped.size(), static_cast<std::size_t>(1));
+  CHECK_EQ(dropped[0], std::string("o1"));
+  CHECK_EQ(kept.size(), static_cast<std::size_t>(4));
+  const auto rows = Rows(SelectVariant(kept, "whole"));
+  for (const Row& row : rows) {
+    if (row.model_id == "m/a" && row.condition == "clean") {
+      CHECK_EQ(row.runs, 1);
+      CHECK(row.rtf_median < 0.2);
+    }
+  }
+  // Without any rerun nothing is dropped.
+  CHECK_EQ(ApplyRerunPrecedence({old_run, other_model}, &dropped).size(), static_cast<std::size_t>(2));
+  CHECK(dropped.empty());
+}
+
 }  // namespace
 
 int main() {
@@ -335,6 +422,8 @@ int main() {
   TestIncomplete();
   TestNoneFitAndDiarization();
   TestMarkdown();
+  TestVariantAndRerun();
+  TestExclusions();
   TestAgreementAndTraceability();
   TEST_MAIN_END();
 }

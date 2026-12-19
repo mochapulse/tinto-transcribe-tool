@@ -19,7 +19,8 @@ add_library(tinto_bench STATIC
   src/catalog.cpp
   src/runner.cpp
   src/results.cpp
-  src/report.cpp)
+  src/report.cpp
+  src/split.cpp)
 target_include_directories(tinto_bench PUBLIC include)
 # nlohmann json is vendored with the core; only the header is reused.
 target_include_directories(tinto_bench PRIVATE "${CMAKE_SOURCE_DIR}/core/vendor")
@@ -54,7 +55,7 @@ endif()
 # --- end T14 ---
 
 if(BUILD_TESTING)
-  foreach(name text metrics sampler results catalog report)
+  foreach(name text metrics sampler results catalog report split)
     add_executable(bench-${name}-test tests/${name}_test.cpp)
     target_link_libraries(bench-${name}-test PRIVATE tinto_bench)
     target_include_directories(bench-${name}-test PRIVATE "${CMAKE_SOURCE_DIR}/core/vendor")
@@ -103,6 +104,8 @@ if(BUILD_TESTING AND NOT WIN32)
   find_program(TINTO_JQ jq)
   if(TINTO_BASH AND TINTO_JQ)
     set(TINTO_BENCH_SELECT_LANG "" CACHE FILEPATH "select_lang binary (tools/data) for the tier B hook test")
+    add_test(NAME bench-report-cli COMMAND "${TINTO_BASH}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_report_cli.sh"
+      $<TARGET_FILE:bench-report>)
     add_test(NAME bench-run-all COMMAND "${TINTO_BASH}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_run_all.sh"
       "${CMAKE_CURRENT_SOURCE_DIR}/scripts" "${TINTO_BENCH_SELECT_LANG}")
   endif()

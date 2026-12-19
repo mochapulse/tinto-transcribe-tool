@@ -26,6 +26,8 @@ struct RunRecord {
   std::string tier;            // "A", "B", "C" or "D"; empty when untagged
   std::string condition;       // e.g. "real", "clean-pr", "snr10-pr"
   std::string reference_kind;  // "silver" (approximate) or "public"
+  std::string variant;         // "whole" (default) or e.g. "split": how the audio was fed to the model (tag.variant)
+  std::string rerun;           // non-empty when this run supersedes older runs of the same cell (tag.rerun)
   std::string accel;           // "cpu" or "gpu"
   double rtf = 0;
   double load_sec = 0;
@@ -44,6 +46,12 @@ struct RunRecord {
 };
 
 bool ParseRunRecord(const std::string& record_json, RunRecord* record);
+// Records of one variant; a record without a variant tag belongs to "whole".
+std::vector<RunRecord> SelectVariant(const std::vector<RunRecord>& records, const std::string& variant);
+// Rerun rule: when a (task, tier, condition, model, variant) cell has at least one record tagged `rerun`, only the
+// tagged records stay and the older untagged ones are dropped from the tables, the selection and the table export.
+// The immutable records are never deleted; the dropped run ids are returned in `superseded`.
+std::vector<RunRecord> ApplyRerunPrecedence(const std::vector<RunRecord>& records, std::vector<std::string>* superseded);
 // Every parsable run under <results_root>/<machine_key>/runs, sorted by file name.
 std::vector<RunRecord> LoadRunRecords(const std::string& results_root, const std::string& machine_key);
 
@@ -67,6 +75,27 @@ struct Row {
 // Groups records by (task, tier, condition, model). Untagged records (no tier) are rejected by
 // setting `error`; the order is task, tier, condition, model id.
 bool AggregateRows(const std::vector<RunRecord>& records, std::vector<Row>* rows, std::string* error);
+
+// Early elimination (maintainer decision): a model can be left out of the pick and of the exported table, but only
+// explicitly and with a reason. The incomplete-model rule is untouched: any model that is not listed and lacks a
+// condition is still refused. `--exclude-model ID=reason` on the command lines.
+struct Exclusion {
+  std::string model_id;
+  std::string reason;
+};
+// Parses "ID=reason"; both parts must be non-empty.
+bool ParseExclusion(const std::string& arg, Exclusion* exclusion);
+// What the report and the table state about an excluded model: the non-silver tiers it was measured on and its pooled
+// WER there (mean over those tiers of the tier mean), or nullopt when it has no ok run with a WER.
+struct ExclusionInfo {
+  std::string model_id, reason;
+  std::vector<std::string> tiers;
+  std::optional<double> pooled_wer;
+  int runs = 0;  // recorded runs of the model in `rows`
+};
+std::vector<ExclusionInfo> DescribeExclusions(const std::vector<Row>& rows, const std::vector<Exclusion>& exclusions);
+// Rows without the excluded models (what the selection pools).
+std::vector<Row> WithoutExcluded(const std::vector<Row>& rows, const std::vector<Exclusion>& exclusions);
 
 // Which tiers decide the pick: B and C when tier B exists, otherwise D and C (provisional). Tier A
 // (silver) never decides. Only tiers in `available` are returned.
@@ -124,6 +153,7 @@ std::string RenderRunLog(const std::vector<RunRecord>& records, const std::vecto
 // Renders the full human report body (tables, picks, labels) as Markdown. `not_eligible` lists
 // candidates that were never run, with their reason ("id: reason").
 std::string RenderMarkdown(const std::vector<Row>& rows, const Hardware& hardware,
-                           const std::vector<std::string>& not_eligible);
+                           const std::vector<std::string>& not_eligible,
+                           const std::vector<Exclusion>& exclusions = {});
 
 }  // namespace tinto::bench
