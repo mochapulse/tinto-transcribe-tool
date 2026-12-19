@@ -16,7 +16,7 @@ for c in "$@"; do
     echo "extract $a"
     case "$a" in
       *.zip) unzip -q -o "$a" -d "$x/$(basename "$a" .zip)" ;;
-      *musan.tar.gz) tar -xzf "$a" -C "$x" --wildcards 'musan/noise/*' 'musan/music/*' 'musan/README' 'musan/LICENSE' ;;
+      *musan.tar.gz) tar -xzf "$a" -C "$x" --wildcards 'musan/noise/*' 'musan/music/*' 'musan/README' ;;
       *) tar -xzf "$a" -C "$x" ;;
     esac
     : > "$mark"
