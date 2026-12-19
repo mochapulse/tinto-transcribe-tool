@@ -12,6 +12,7 @@ add_library(tinto_core STATIC
   src/model_install.cpp
   src/pipeline.cpp
   src/whisper_info.cpp
+  src/job.cpp
 )
 
 # Generate version.hpp from the repo-root VERSION file (single source of truth).
