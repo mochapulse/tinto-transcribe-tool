@@ -1,8 +1,51 @@
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+    tinto installer for Windows 11 x64. Nothing is cloned or built.
+.DESCRIPTION
+    Installs the latest GitHub release by default. -Main or -Branch install the latest verified
+    package CI built for a branch (a rolling pre-release named branch-<name>), with no release
+    needed; -Release picks a tag.
+
+        irm https://raw.githubusercontent.com/mochapulse/tinto-transcribe-tool/main/install/install.ps1 | iex
+
+    A piped script cannot take parameters. Use environment variables instead:
+        $env:TINTO_BRANCH = 'feat/mybranch'; irm <raw install.ps1 url> | iex
+    or a script block:
+        & ([scriptblock]::Create((irm <raw install.ps1 url>))) -Main
+
+    Environment variables (used when the matching parameter is not given):
+        TINTO_BRANCH, TINTO_RELEASE, TINTO_PREFIX, TINTO_UPDATE=1, TINTO_UNINSTALL=1,
+        TINTO_MINIMAL=1, GITHUB_TOKEN (API rate limits)
+.PARAMETER Minimal
+    Skip the model downloads (-n).
+.PARAMETER Release
+    Install this release tag, for example v0.1.1 (-v, -Version).
+.PARAMETER Main
+    Install the latest CI package of main.
+.PARAMETER Branch
+    Install the latest CI package of this branch, for example feat/mybranch.
+.PARAMETER Package
+    Install a local ZIP with its .sha256 file alongside (-p).
+.PARAMETER Prefix
+    Install under <Prefix>\tinto. Default: %LOCALAPPDATA%\Programs\tinto.
+.PARAMETER Update
+    Install the latest release only when it is newer than what is installed.
+.PARAMETER Uninstall
+    Remove the installation and its PATH entry. Data in %USERPROFILE%\.tinto is kept.
+.EXAMPLE
+    .\install.ps1 -Branch feat/mybranch -Minimal
+#>
 [CmdletBinding()]
 param(
     [Alias('n')][switch]$Minimal,
-    [Alias('v')][string]$Version,
+    [Alias('v', 'Release')][string]$Version,
+    [switch]$Main,
+    [string]$Branch,
     [Alias('p')][string]$Package,
+    [string]$Prefix,
+    [switch]$Update,
+    [switch]$Uninstall,
     [Alias('h')][switch]$Help
 )
 
@@ -12,13 +55,38 @@ $repo = 'mochapulse/tinto-transcribe-tool'
 
 if ($Help) {
     Write-Output @'
-Usage: install.ps1 [-Minimal] [-Version VERSION] [-Package ARCHIVE]
+Usage: install.ps1 [-Minimal] [-Release TAG | -Main | -Branch NAME | -Package ARCHIVE]
+                   [-Prefix DIR] [-Update] [-Uninstall]
   -n, -Minimal          Skip the model downloads.
-  -v, -Version VERSION  Install a specific tag instead of the latest release.
+  -v, -Release TAG      Install a specific tag instead of the latest release (-Version works too).
+  -Main                 Install the latest CI package of main (no release needed).
+  -Branch NAME          Install the latest CI package of a branch, e.g. feat/mybranch.
   -p, -Package ARCHIVE  Install a local ZIP with its .sha256 file alongside.
+  -Prefix DIR           Install under DIR\tinto (default %LOCALAPPDATA%\Programs\tinto).
+  -Update               Install the latest release only when it is newer than the installed one.
+  -Uninstall            Remove tinto and its PATH entry; %USERPROFILE%\.tinto is kept.
+Environment (for `irm | iex`): TINTO_BRANCH, TINTO_RELEASE, TINTO_PREFIX, TINTO_UPDATE=1,
+TINTO_UNINSTALL=1, TINTO_MINIMAL=1, GITHUB_TOKEN.
 '@
     return
 }
+
+if (-not $Branch -and $env:TINTO_BRANCH) { $Branch = $env:TINTO_BRANCH }
+if (-not $Version -and $env:TINTO_RELEASE) { $Version = $env:TINTO_RELEASE }
+if (-not $Prefix -and $env:TINTO_PREFIX) { $Prefix = $env:TINTO_PREFIX }
+if ($env:TINTO_UPDATE -eq '1') { $Update = $true }
+if ($env:TINTO_UNINSTALL -eq '1') { $Uninstall = $true }
+if ($env:TINTO_MINIMAL -eq '1') { $Minimal = $true }
+
+if ($Main) {
+    if ($Branch -and $Branch -ne 'main') { throw '-Main and -Branch cannot be combined.' }
+    $Branch = 'main'
+}
+$selectors = @($Version, $Branch, $Package) | Where-Object { $_ }
+if ($selectors.Count -gt 1) { throw 'Use only one of -Release, -Main/-Branch, and -Package.' }
+if ($Update -and ($Branch -or $Package)) { throw '-Update works with releases only.' }
+if ($Uninstall -and ($selectors.Count -or $Update)) { throw '-Uninstall cannot be combined with an install option.' }
+if ($Branch -and $Branch -notmatch '^[A-Za-z0-9._/-]+$') { throw 'Invalid branch name.' }
 if ($Version -and -not $Version.StartsWith('v')) { $Version = "v$Version" }
 
 $os = Get-CimInstance Win32_OperatingSystem
@@ -31,6 +99,62 @@ if ([int]$os.BuildNumber -lt 22000 -or [int]$os.ProductType -ne 1 -or $architect
     throw 'tinto requires Windows 11 x64.'
 }
 Write-Output "install: detected Windows 11 x64 (build $($os.BuildNumber))"
+
+# The installation always lives in its own "tinto" folder, so -Prefix can never point a
+# removal at a shared directory.
+$root = if ($Prefix) { [IO.Path]::GetFullPath($Prefix) } else { Join-Path $env:LOCALAPPDATA 'Programs' }
+$destination = Join-Path $root 'tinto'
+$exe = Join-Path $destination 'tinto.exe'
+
+function Assert-NotRunning {
+    if (Test-Path -LiteralPath $exe) {
+        & $exe status | Out-Null
+        if ($LASTEXITCODE -eq 0) { throw 'Run tinto stop before changing an active installation.' }
+    }
+}
+
+function Remove-UserPath {
+    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+    $entries = @($userPath -split ';' | Where-Object { $_ })
+    if ($entries -contains $destination) {
+        [Environment]::SetEnvironmentVariable('Path', (($entries | Where-Object { $_ -ne $destination }) -join ';'), 'User')
+        Write-Output "install: removed $destination from the user PATH"
+    }
+}
+
+if ($Uninstall) {
+    Assert-NotRunning
+    if (Test-Path -LiteralPath $exe) {
+        Remove-Item -LiteralPath $destination -Recurse -Force
+        Write-Output "install: removed $destination"
+    } else {
+        Write-Output "install: no tinto installation at $destination"
+    }
+    Remove-UserPath
+    Write-Output 'install: done; %USERPROFILE%\.tinto was kept'
+    return
+}
+
+$githubHeaders = @{ 'User-Agent' = 'tinto-installer' }
+if ($env:GITHUB_TOKEN) { $githubHeaders['Authorization'] = "Bearer $env:GITHUB_TOKEN" }
+
+if ($Update) {
+    $latest = (Invoke-RestMethod "https://api.github.com/repos/$repo/releases/latest" -Headers $githubHeaders).tag_name
+    if ($latest -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Invalid or unavailable release version.' }
+    if (Test-Path -LiteralPath $exe) {
+        $current = (& $exe -v | Select-Object -First 1)
+        if ($LASTEXITCODE -eq 0 -and $current -match '^[0-9]+\.[0-9]+\.[0-9]+$') {
+            if ([version]$current -ge [version]$latest.TrimStart('v')) {
+                Write-Output "install: already up to date ($current)"
+                return
+            }
+            Write-Output "install: updating $current -> $($latest.TrimStart('v'))"
+        }
+    } else {
+        Write-Output "install: tinto is not installed; installing $latest"
+    }
+    $Version = $latest
+}
 
 $system = Join-Path $env:WINDIR 'System32'
 $runtime = @('vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll', 'vcomp140.dll')
@@ -50,23 +174,35 @@ if (-not (Test-Path (Join-Path $system 'curl.exe') -PathType Leaf)) {
     throw 'Windows curl.exe is required by tinto init.'
 }
 
-$destination = Join-Path $env:LOCALAPPDATA 'Programs\tinto'
-$exe = Join-Path $destination 'tinto.exe'
-if (Test-Path -LiteralPath $exe) {
-    & $exe status | Out-Null
-    if ($LASTEXITCODE -eq 0) { throw 'Run tinto stop before updating an active installation.' }
-}
+Assert-NotRunning
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("tinto-install-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $tmp | Out-Null
 try {
     if (-not $Package) {
-        if (-not $Version) {
-            $Version = (Invoke-RestMethod "https://api.github.com/repos/$repo/releases/latest").tag_name
+        if ($Branch) {
+            # CI publishes every branch build as a rolling pre-release named branch-<sanitized name>.
+            $tag = 'branch-' + ($Branch -replace '[^A-Za-z0-9._-]', '-')
+            try {
+                $release = Invoke-RestMethod "https://api.github.com/repos/$repo/releases/tags/$tag" -Headers $githubHeaders
+            } catch {
+                throw "No CI package for branch '$Branch' (release $tag). Push the branch and wait for CI to finish."
+            }
+            $asset = @($release.assets | Where-Object { $_.name -match '^tinto-v[0-9]+\.[0-9]+\.[0-9]+-windows-x86_64\.zip$' }) |
+                Select-Object -First 1
+            $sum = @($release.assets | Where-Object { $asset -and $_.name -eq "$($asset.name).sha256" }) | Select-Object -First 1
+            if (-not $asset -or -not $sum) { throw "Release $tag has no Windows package with its .sha256 file." }
+            if ($release.body) { Write-Output "install: $(($release.body -split "`n" | Select-Object -First 1).Trim())" }
+            $name = $asset.name
+            $url = $asset.browser_download_url
+            $Version = $null
+        } else {
+            if (-not $Version) {
+                $Version = (Invoke-RestMethod "https://api.github.com/repos/$repo/releases/latest" -Headers $githubHeaders).tag_name
+            }
+            if ($Version -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Invalid or unavailable release version.' }
+            $name = "tinto-$Version-windows-x86_64.zip"
+            $url = "https://github.com/$repo/releases/download/$Version/$name"
         }
-        if (-not $Version.StartsWith('v')) { $Version = "v$Version" }
-        if ($Version -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Invalid or unavailable release version.' }
-        $name = "tinto-$Version-windows-x86_64.zip"
-        $url = "https://github.com/$repo/releases/download/$Version/$name"
         $Package = Join-Path $tmp $name
         Invoke-WebRequest -Uri $url -OutFile $Package -UseBasicParsing
         Invoke-WebRequest -Uri "$url.sha256" -OutFile "$Package.sha256" -UseBasicParsing
