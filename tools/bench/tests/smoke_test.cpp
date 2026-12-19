@@ -77,6 +77,24 @@ int main(int, char** argv) {
   CHECK(!d.is_discarded());
   if (!d.is_discarded()) CHECK_EQ(d.at("metrics").at("der").get<double>(), 0.0);
 
+  // --tag KEY=VALUE is recorded as settings "tag.KEY"; a malformed tag is a usage error.
+  const std::string tpath = Run("\"" + exe + "\" fake \"" + (dir / "a.wav").string() + "\" \"" +
+                                    (dir / "ref.txt").string() + "\" --results-dir \"" + results +
+                                    "\" --tag tier=A --tag reference_kind=silver",
+                                dir / "out5.txt", &code);
+  CHECK_EQ(code, 0);
+  CHECK(tinto::bench::ReadFile(tpath, &text));
+  const json t = json::parse(text, nullptr, false);
+  CHECK(!t.is_discarded());
+  if (!t.is_discarded()) {
+    CHECK_EQ(t.at("inputs").at("settings").at("tag.tier").get<std::string>(), std::string("A"));
+    CHECK_EQ(t.at("inputs").at("settings").at("tag.reference_kind").get<std::string>(), std::string("silver"));
+  }
+  Run("\"" + exe + "\" fake \"" + (dir / "a.wav").string() + "\" \"" + (dir / "ref.txt").string() +
+          "\" --results-dir \"" + results + "\" --tag novalue",
+      dir / "out6.txt", &code);
+  CHECK(code != 0);
+
   // Usage errors exit 1 and write nothing.
   Run("\"" + exe + "\" nope \"" + (dir / "a.wav").string() + "\" \"" + (dir / "ref.txt").string() + "\"",
       dir / "out4.txt", &code);
