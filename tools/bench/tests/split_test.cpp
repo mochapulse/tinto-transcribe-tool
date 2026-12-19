@@ -52,6 +52,12 @@ int main() {
   CHECK_EQ(again.size(), chunks.size());
   for (std::size_t i = 0; i < chunks.size(); ++i) CHECK_EQ(again[i].end, chunks[i].end);
 
+  // The search starts at 60% of the limit: a pause earlier than that (8 s of a 20 s limit) is not used as a cut.
+  const auto early = SplitAtPauses(Tone(30, {8.0}), kRate, 20);
+  CHECK(early.size() >= 2);
+  CHECK(early[0].end >= static_cast<std::size_t>(12.0 * kRate));
+  CHECK(early[0].end <= static_cast<std::size_t>(20.0 * kRate));
+
   // No pause at all: still cuts within the limit and covers everything.
   const auto flat = SplitAtPauses(Tone(65, {}), kRate, 20);
   CHECK(flat.size() >= 4);

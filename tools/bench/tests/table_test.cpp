@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -460,6 +461,33 @@ void TestCommandLine(const std::string& exe) {
          "pyannote-community-1\tnot-eligible\tbin\tsee manifest\tPyTorch weights only\r\n";
   CHECK_EQ(ShellRun(cmd), 0);
   CHECK_EQ(Slurp(out), produced);
+  // CLI wiring of the rerun rule and the variant filter: a rerun of small on tier D (RTF 0.2 instead of 0.4) replaces
+  // the older run, and a split-variant record with an absurd WER and RTF must not reach the whole-variant table.
+  {
+    auto tagged = [&](const std::string& text, const std::map<std::string, std::string>& extra) {
+      json record = json::parse(text);
+      for (const auto& kv : extra) record["inputs"]["settings"][kv.first] = kv.second;
+      return record.dump();
+    };
+    std::ofstream(runs / "r11.json") << tagged(Rec("r11", "whisper.cpp/ggml-small-q5_1", 190085487, std::string(64, 'a'), "D",
+                                                  "clean-pr", "public", 0.10, 0.2, 500, "cpu", "2026-12-19T05:30:00Z"),
+                                               {{"tag.rerun", "idle"}});
+    std::ofstream(runs / "r12.json") << tagged(Rec("r12", "whisper.cpp/ggml-small-q5_1", 190085487, std::string(64, 'a'), "D",
+                                                  "clean-pr", "public", 0.90, 9.0, 500, "cpu", "2026-12-19T05:40:00Z"),
+                                               {{"tag.variant", "split"}});
+    const std::string out3 = (root / "table3.json").string();
+    std::string cmd3 = cmd;
+    cmd3.replace(cmd3.find(out), out.size(), out3);
+    CHECK_EQ(ShellRun(cmd3), 0);
+    const json t3 = json::parse(Slurp(out3));
+    double rtf = -1, wer = -1;
+    for (const auto& c : t3["candidates"]) {
+      if (c["id"] == "ggml-small-q5_1") { rtf = c["reference_rtf"].get<double>(); wer = c["wer"].get<double>(); }
+    }
+    CHECK(rtf > 0.39 && rtf < 0.41);  // (0.2 rerun + 0.6) / 2, not (0.4 + 0.6) / 2 and not the split run
+    CHECK(wer < 0.2);
+    CHECK_EQ(t3["selection_variant"].get<std::string>(), std::string("whole"));
+  }
   // A licence that is not verified is refused.
   std::ofstream(root / "licences.tsv") << "corpus\turl\tlicence\tstatus\nslr61\tu\tCC-BY-SA-4.0\tunverified\n";
   CHECK(ShellRun(cmd) != 0);
