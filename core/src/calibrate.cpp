@@ -33,7 +33,6 @@ class Reporter {
   std::ostream* out_;
 };
 
-// Built-in picks are size names; their files are the ones `tinto init` always shipped.
 std::string BuiltinFileName(const std::string& id) {
   if (id == "base") return "ggml-base-q5_1.bin";
   if (id == "small") return "ggml-small-q5_1.bin";
@@ -379,10 +378,10 @@ class WhisperProbeRunner : public IProbeRunner {
     if (!ReadClip(clip, samples, error)) return false;
     auto transcriber = MakeWhisperTranscriber(model.string(), "auto", 0);
     const auto start = std::chrono::steady_clock::now();
-    transcriber->Transcribe(samples.data(), samples.size(), 16000, [] { return false; });
+    const auto transcript =
+        transcriber->Transcribe(samples.data(), samples.size(), 16000, [] { return false; });
     const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - start;
-    rtf = elapsed.count() / (samples.size() / 16000.0);
-    return true;
+    return ProbeRtf(transcript, elapsed.count(), samples.size() / 16000.0, rtf, error);
   }
 
  private:
@@ -391,6 +390,26 @@ class WhisperProbeRunner : public IProbeRunner {
 #endif
 
 }  // namespace
+
+bool ProbeRtf(const Transcript& transcript, double elapsed_seconds, double clip_seconds,
+              double& rtf, std::string& error) {
+  if (transcript.interrupted) {
+    error = "the probe run was interrupted";
+  } else if (transcript.text.empty() && transcript.tokens.empty()) {
+    error = "the probe produced no transcription (the model may have failed to load)";
+  } else if (!(elapsed_seconds > 0) || !(clip_seconds > 0)) {
+    error = "the probe timing is not usable";
+  } else {
+    rtf = elapsed_seconds / clip_seconds;
+    return true;
+  }
+  return false;
+}
+
+std::string AsrModelFileName(const std::string& id) {
+  const std::string builtin = BuiltinFileName(id);
+  return builtin.empty() ? GgmlFileName(id) : builtin;
+}
 
 std::string GgmlFileName(const std::string& id) {
   return (id.rfind("ggml-", 0) == 0 ? id : "ggml-" + id) + ".bin";

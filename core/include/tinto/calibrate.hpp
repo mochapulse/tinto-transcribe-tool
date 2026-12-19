@@ -11,6 +11,7 @@
 #include "tinto/downloader.hpp"
 #include "tinto/model_install.hpp"
 #include "tinto/profile.hpp"
+#include "tinto/transcriber.hpp"
 
 // Calibration on a new PC (plan D9, D11, T21; `tinto init` and `tinto calibrate`).
 // Quality comes from the shipped bench table; calibration measures speed only:
@@ -87,9 +88,19 @@ struct CalibrationOutcome {
 CalibrationOutcome Calibrate(const Profile& hw, const BenchTable* table,
                              const CalibrateOptions& options, const CalibrateEnv& env);
 
+// Turns one timed probe run into an RTF. A failed model load (the transcriber then returns an
+// empty transcript), an interrupted run, an empty transcription or a non-positive duration is a
+// measurement error, never an RTF near zero.
+bool ProbeRtf(const Transcript& transcript, double elapsed_seconds, double clip_seconds,
+              double& rtf, std::string& error);
+
 // File name of a ggml model id ("large-v3-turbo-q5_0" and "ggml-base-q5_1" both map to
 // "ggml-<id>.bin").
 std::string GgmlFileName(const std::string& id);
+
+// File of a profile's transcription model: built-in size names ("base", "small",
+// "large-v3-turbo") map to the files `tinto init` always shipped, any other id to GgmlFileName.
+std::string AsrModelFileName(const std::string& id);
 
 // Download URL of a whisper.cpp ggml model file.
 std::string GgmlUrl(const std::string& file_name);

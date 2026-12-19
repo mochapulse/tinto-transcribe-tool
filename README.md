@@ -58,7 +58,9 @@ network, or when anything fails, `init` uses the built-in default pick and says 
 profile records the `decision_source` (`calibration`, `bench-table` or `builtin`).
 `tinto calibrate` re-runs the selection (`--lazy` picks without downloading, `--verify` checks
 the winner's real speed, `--clip <wav>` uses a local clip).
-Use `tinto health` for a quick setup check and `tinto doctor` for details.
+Use `tinto health` for a quick setup check and `tinto doctor` for details; with a profile they check
+the VAD, the diarization models and the profile's own transcription model (a model still pending after
+`--lazy` is reported as pending, not as a failure).
 Use the installer’s `-n` option or `tinto init -n` to skip calibration and model downloads.
 
 <details>

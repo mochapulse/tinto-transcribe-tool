@@ -154,7 +154,10 @@ int PrintHelp(std::ostream& out, std::string_view command) {
   } else if (command == "health" || command == "doctor" || command == "help") {
     out << "Usage: tinto " << command << (command == "help" ? " [command]" : " [-h|--help]")
         << "\n\n";
-    if (command == "health") out << "Check the profile and model sizes without opening an audio stream.\n";
+    if (command == "health") out << "Check the profile and model sizes without opening an audio stream.\n"
+        << "With a profile, the models checked are the VAD, the diarization models and the profile's\n"
+        << "transcription model; a model not downloaded yet ('tinto calibrate --lazy') is reported as\n"
+        << "pending, a file with the wrong size or checksum as a failure.\n";
     if (command == "doctor") out << "Show paths, audio endpoints, and SHA-256 verification for every model.\n";
     if (command == "help") out << "Example: tinto help record\n";
   } else {

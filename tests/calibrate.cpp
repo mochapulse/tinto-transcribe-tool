@@ -1,4 +1,5 @@
 // Calibration flow with a scripted downloader and scripted timings (plan T21).
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -322,6 +323,29 @@ void TestLocalClipAndUnsupportedDevice(const fs::path& dir) {
   Check(!Contains(s.downloader.calls, "clip.wav"), "clip: the local clip replaces the download");
 }
 
+void TestProbeFailureFallsBack(const fs::path& dir) {
+  Scenario s(dir);
+  s.AddCandidate("fast", "cpu", 0.100, 0.20, 'a', 100);
+  s.AddCandidate("slow", "cpu", 0.100, 0.60, 'b', 100);
+  s.runner.rtf.clear();  // every measurement reports an error
+  const auto out = s.Run();
+  Check(out.decision_source == kSourceBuiltin, "probe error: falls back to the built-in pick");
+  Check(s.log.str().find("built-in default pick") != std::string::npos, "probe error: says so");
+  Check(!s.Published("fast"), "probe error: no winner downloaded");
+
+  double rtf = -1;
+  std::string error;
+  Transcript spoken;
+  spoken.text = "hello";
+  Check(ProbeRtf(spoken, 2.0, 10.0, rtf, error) && std::abs(rtf - 0.2) < 1e-9, "ProbeRtf: valid run");
+  Check(!ProbeRtf(Transcript{}, 2.0, 10.0, rtf, error) && !error.empty(), "ProbeRtf: empty output is an error");
+  Transcript cut = spoken;
+  cut.interrupted = true;
+  Check(!ProbeRtf(cut, 2.0, 10.0, rtf, error), "ProbeRtf: interrupted is an error");
+  Check(!ProbeRtf(spoken, 0.0, 10.0, rtf, error) && !ProbeRtf(spoken, 1.0, 0.0, rtf, error),
+        "ProbeRtf: zero duration is an error");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -335,6 +359,7 @@ int main(int argc, char** argv) {
   TestHashMismatchNotPublished(base / "sha");
   TestOffline(base / "offline");
   TestLazyAndSingleFinalist(base / "lazy");
+  TestProbeFailureFallsBack(base / "probefail");
   TestLocalClipAndUnsupportedDevice(base / "device");
   return failures == 0 ? 0 : 1;
 }

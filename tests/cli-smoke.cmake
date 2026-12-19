@@ -54,6 +54,30 @@ if(NOT profile MATCHES "\"cores_physical\":[ \t]*[1-9][0-9]*" OR
   message(FATAL_ERROR "Invalid machine profile: ${profile}")
 endif()
 
+# health/doctor check the profile's own transcription model: absent is "pending" (calibrate
+# --lazy), a file with the wrong size is a failure.
+if(TINTO_WITH_WHISPER)
+  string(REGEX MATCH "\"transcription_model\":[ \t]*\"([^\"]+)\"" ignored "${profile}")
+  set(asr "${CMAKE_MATCH_1}")
+  set(asr_file "ggml-${asr}.bin")
+  if(asr STREQUAL "base")
+    set(asr_file "ggml-base-q5_1.bin")
+  elseif(asr STREQUAL "small")
+    set(asr_file "ggml-small-q5_1.bin")
+  elseif(asr STREQUAL "large-v3-turbo")
+    set(asr_file "ggml-large-v3-turbo-q5_0.bin")
+  endif()
+  expect_command(1 "${asr_file}: model pending \\(run tinto calibrate\\)" doctor)
+  expect_command(1 "ggml-silero[^\n]*: missing" health)
+  file(WRITE "${TEST_HOME}/models/${asr_file}" "bogus")
+  expect_command(1 "${asr_file}: wrong size" health)
+  file(REMOVE "${TEST_HOME}/models/${asr_file}")
+  # Without a profile every model is required, as before.
+  file(RENAME "${TEST_HOME}/profile.json" "${TEST_HOME}/profile.json.bak")
+  expect_command(1 "ggml-small-q5_1.bin: missing" health)
+  file(RENAME "${TEST_HOME}/profile.json.bak" "${TEST_HOME}/profile.json")
+endif()
+
 if(WIN32)
   if(NOT profile MATCHES "\"os\":[ \t]*\"Windows\"" OR
      NOT profile MATCHES "\"ram_gb\":[ \t]*[1-9][0-9]*" OR
