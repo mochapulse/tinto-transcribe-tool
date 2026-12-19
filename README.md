@@ -4,38 +4,33 @@
 > and transcriber. (*tinto*: black coffee, Colombian style.)
 
 Capture audio on your own machine, keep only what actually contains speech, and
-optionally turn it into real-time Markdown transcripts. Built as context fuel
-for AI, note-taking, and a searchable record of what was said.
+process it later into Markdown transcripts and speaker labels. Built as context
+fuel for AI, note-taking, and a searchable record of what was said.
 
 ## How it works
 
 ```
- default mic + sink monitor     VAD gate:                    mode
-        │                   is someone talking?            dispatch
+ default mic + sink monitor     VAD gate:                  job on disk
+        │                   is someone talking?        ~/.tinto/jobs/<id>/
         ▼                        ▼                            ▼
-  ┌───────────┐  audio   ┌──────────────┐  speech   ┌──────────────┐
-  │  Capture  │ ───────▶ │  Gate (VAD)  │ ────────▶ │   Pipeline   │
-  └───────────┘          └──────────────┘           └──────────────┘
-                               │ noise / silence → discard
+  ┌───────────┐  audio   ┌──────────────┐  speech   ┌──────────────────┐
+  │  Capture  │ ───────▶ │  Gate (VAD)  │ ────────▶ │ record stage     │
+  └───────────┘          └──────────────┘           └──────────────────┘
+                               │ noise / silence → discard      │ audio.wav
+                                              ┌─────────────────┴───────┐
+                                         transcribe stage         diarize stage
 ```
 
 1. **Capture** — passively, two streams by default: the system output (what you
    hear) and your microphone (what you say). It never takes over your audio
    devices or interrupts playback.
-2. **Gate** — a voice-activity detector keeps speech and discards silence/noise;
-   old audio is cleaned up automatically.
-3. **Pipeline** — process the kept audio per the selected mode.
+2. **Gate** — a voice-activity detector keeps speech and discards silence/noise.
+3. **Stages** — every recording is a job. The record stage writes the speech-only
+   audio; the transcribe and diarize stages run later, each as an independent,
+   resumable process (see [Usage](#usage)).
 
-## Modes
-
-| Mode | Keeps audio | Real-time transcript | Deletes audio after |
-| ---- | :---------: | :------------------: | :-----------------: |
-| **1 — Record only**         | ✅ | — | — |
-| **2 — Record + transcribe** | ✅ | ✅ (to a `.md`) | — |
-| **3 — Transcribe only**     | — | ✅ | ✅ |
-
-Transcription runs **locally**, tuned for **Latin American Spanish (Colombia)**.
-The model is chosen per machine (fast model for live, best model for offline).
+Transcription runs **locally**, tuned for **Latin American Spanish (Colombia)**,
+with the best model that fits the machine and no real-time requirement.
 
 ## Install
 
@@ -102,22 +97,50 @@ diarization option for a build without speaker labeling.
 ## Usage
 
 ```sh
-tinto init      # write the profile and download all models
-tinto health    # check the setup
-tinto doctor    # verify checksums and show diagnostics
-tinto help record
-tinto record    # start recording/transcribing in the background, frees the terminal
-tinto status    # what the background worker is doing
-tinto stop      # finalize outputs and stop
+tinto init                                 # write the profile and download all models
+tinto health                               # check the setup
+tinto doctor                               # verify checksums and show diagnostics
+tinto record                               # record speech into a new job; prints its ID
+tinto jobs                                 # every job with the state and percent of each stage
+tinto status <id>                          # one job in detail
+tinto start <id> --stage transcribe        # may run while the recording continues
+tinto stop <id> --stage record             # finish the recording
+tinto start <id> --stage diarize           # label speakers; independent of the transcript
+tinto align <id>                           # merge the speaker labels into the transcript
+tinto help <command>
 ```
 
-`record` works with no flags using the profile from `init`; any flag
-(`--mode`, `--quality`, `--diarize`, …) overrides it. `record -f` stays in the
-foreground and stops on Ctrl+C. All data lives under `~/.tinto/`.
-Whisper groups nearby speech into windows of up to 30 seconds to keep context.
-Ctrl+C stops accepting audio and allows up to 25 seconds for pending text.
-Press Ctrl+C again to cancel the remaining work. The transcript keeps completed
-text and notes if audio was left untranscribed.
+Quality comes before speed: nothing is transcribed or labelled in real time. Every
+recording is a **job** with three independent stages, `record`, `transcribe` and
+`diarize`, each in its own background process with its own state
+(`pending | running | paused | complete | failed`), percent and checkpoint:
+
+- `record` captures speech only (the speech gate drops silence) into
+  `~/.tinto/jobs/<id>/audio.wav`, with `timemap.json` mapping each chunk to its
+  wall-clock time. Only one recording can run at a time. `tinto stop <id> --stage
+  record` finishes it.
+- `transcribe` reads `audio.wav` at its own pace, never past the recorded audio, so it
+  can run while recording continues. `--model` selects a ggml file or `base`,
+  `small`, `medium` or `turbo`; `--lang` sets the language.
+- `diarize` labels speakers from `audio.wav` alone. `tinto align <id>` is a separate,
+  cheap step that merges the speaker turns into the transcript
+  (`diarize/<run>/aligned.md`) and can be repeated.
+- `tinto stop <id> --stage <stage>` signals only that stage's worker. Transcribe and
+  diarize pause and keep a checkpoint; `tinto resume <id> --stage <stage>` continues
+  without redoing finished work. Stopping or crashing one stage never touches
+  another. A worker that died while `running` is shown as `failed (interrupted)` and
+  can be resumed.
+- Every transcribe or diarize run is immutable and versioned under
+  `transcribe/<run>/` or `diarize/<run>/`. Starting a finished stage again (for
+  example with another `--model`) creates a new run and leaves the previous one
+  untouched.
+
+Exit codes: `0` success, `1` the operation failed (unknown job, stage in the wrong
+state, runtime error), `2` usage error. The old live options (`record --mode`,
+`--quality`, `--lang`, `--threads`, `--out`, `--diarize`) and the old `stop`,
+`status` and `diarize` commands were removed and are rejected with exit code 2.
+`record -f` stays in the foreground and stops on Ctrl+C. All data lives under
+`~/.tinto/`.
 
 By default, `record` mixes the default output and a non-Bluetooth microphone
 on a shared timeline. On Windows it reads the output via WASAPI loopback. On
@@ -134,28 +157,26 @@ can still record. To override the defaults:
 
 **CLI only for now; a UI will come later, reusing the same core.**
 
-## Speaker labels after recording
+## Speaker labels
 
 The release builds include the optional local speaker engine. For source builds,
 enable `-DTINTO_WITH_DIARIZATION=ON`. `tinto init` installs both speaker
 models whenever the engine is enabled.
 
 ```sh
-tinto record --mode 2 --diarize
-tinto stop
-tinto diarize
+tinto record
+tinto stop <id> --stage record
+tinto start <id> --stage transcribe
+tinto start <id> --stage diarize
+tinto align <id>
 ```
 
-The recording option keeps an aligned WAV: gaps are written as silence so WAV
-and Markdown timestamps match. No speaker analysis runs during capture. After
-`stop`, `diarize` labels the latest eligible transcript and creates a separate
-`.speakers.md` file. The original text and WAV remain unchanged. Mode 3 does
-not keep audio and cannot be labeled afterward.
-
-Labels such as `Speaker 1` apply only to that recording. A text segment can
-show two labels when it spans both voices, or `Unknown speaker` when the
-turns do not match. Use `tinto diarize --speakers 2` if you know the count, or
-`tinto diarize --help` to select a specific session or output path.
+Diarization reads the speech-only `audio.wav` of the job and does not wait for the
+transcript. `align` writes a labelled copy of the transcript next to the diarize run;
+the transcript and the audio stay unchanged. Labels such as `Speaker 1` apply only
+to that job. A text segment can show two labels when it spans both voices, or
+`Unknown speaker` when the turns do not match. `tinto start <id> --stage diarize
+--speakers 2` fixes the speaker count when it is known.
 
 ## Platforms
 
@@ -165,7 +186,7 @@ platform.
 ## Status
 
 The shared CLI pipeline runs in the foreground or as a background worker on
-Windows and Linux. Windows `stop` waits for the worker to finalize its outputs.
+Windows and Linux. `stop` waits for the worker to finish or pause its stage.
 See [`plans/`](plans/) for the full design and [`AGENTS.md`](AGENTS.md) for
 conventions. The `examples/` directory holds hardware-validation probes.
 
