@@ -148,7 +148,6 @@ int RecordJob(const RecordOptions& options, const std::string& existing_id) {
   }
 
   tinto::Config cfg = tinto::DefaultConfig();
-  cfg.mode = tinto::Mode::kRecordOnly;  // capture and gate only; no transcription
   cfg.source = options.source;
   cfg.device = options.device;
   cfg.foreground = options.foreground;

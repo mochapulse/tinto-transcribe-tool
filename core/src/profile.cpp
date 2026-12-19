@@ -7,12 +7,14 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <iostream>
 #include <sstream>
 #include <stdexcept>
 #include <thread>
 #include <vector>
 
 #include "json.hpp"
+#include "tinto/bench_table.hpp"
 #include "tinto/paths.hpp"
 
 #ifdef _WIN32
@@ -28,6 +30,22 @@ namespace fs = std::filesystem;
 
 // ordered_json keeps the key order of arch-09-profile.sh (plain json sorts keys).
 using json = nlohmann::ordered_json;
+
+// Largest "memory.total" (MiB) in nvidia-smi's csv output (one line per GPU);
+// 0 when the text holds no number.
+int ParseVramMb(const std::string& text) {
+  int best = 0;
+  std::istringstream in(text);
+  for (std::string line; std::getline(in, line);) {
+    char* end = nullptr;
+    const long value = std::strtol(line.c_str(), &end, 10);
+    if (end != line.c_str() && value > best) best = static_cast<int>(value);
+  }
+  return best;
+}
+
+constexpr const char* kVramCommand =
+    "nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits";
 
 #ifdef _WIN32
 std::string DetectCpuName() {
@@ -75,6 +93,17 @@ int DetectPhysicalCores() {
   return cores;
 }
 
+// Total VRAM through nvidia-smi when it is on PATH; 0 otherwise.
+int DetectVramMb() {
+  FILE* pipe = _popen((std::string(kVramCommand) + " 2>nul").c_str(), "r");
+  if (pipe == nullptr) return 0;
+  std::string output;
+  char buffer[256];
+  while (std::fgets(buffer, sizeof buffer, pipe) != nullptr) output += buffer;
+  _pclose(pipe);
+  return ParseVramMb(output);
+}
+
 void DetectHardware(Profile& p) {
   p.os = "Windows";
   p.distro = "n/a";
@@ -88,6 +117,7 @@ void DetectHardware(Profile& p) {
     p.ram_gb = static_cast<int>(memory.ullTotalPhys / (1024ull * 1024 * 1024));
   }
   p.avx2 = IsProcessorFeaturePresent(PF_AVX2_INSTRUCTIONS_AVAILABLE) != 0;
+  p.vram_mb = DetectVramMb();
   // This Windows build path uses CPU inference. A GPU alone does not imply
   // that the corresponding whisper backend is enabled.
   p.accel = "cpu";
@@ -226,35 +256,42 @@ void DetectHardware(Profile& p) {
   p.accel = "cpu";
   if (HasCommand("nvidia-smi")) p.accel = "cuda";
   if (HasCommand("rocminfo")) p.accel = "rocm";
+  if (HasCommand("nvidia-smi")) {
+    p.vram_mb = ParseVramMb(RunCommand(std::string(kVramCommand) + " 2>/dev/null"));
+  }
 }
 #endif
 
-// Same heuristic as examples/hardware-profiler/arch-09-profile.sh.
+// One transcription and one diarization model per machine (plan D9): the
+// measured pick from the bench table when a valid one has an answer for this
+// hardware, else the built-in default table.
 void Decide(Profile& p) {
   p.threads_batch = p.cores_physical > 0 ? p.cores_physical : 1;
-  p.threads_live = p.cores_physical > 2 ? p.cores_physical - 2 : 1;
 
-  if (p.accel != "cpu") {
-    // GPU acceleration: turbo is fast enough for live use too.
-    p.quality_live = "large-v3-turbo";
-    p.quality_batch = "large-v3-turbo";
-    p.threads_live = p.threads_batch;
-  } else if (p.cores_physical >= 8) {
-    p.quality_live = "small";
-    p.quality_batch = "large-v3-turbo";
-  } else if (p.cores_physical >= 4) {
-    p.quality_live = "base";
-    p.quality_batch = "small";
-  } else {
-    p.quality_live = "base";
-    p.quality_batch = "base";
-  }
+  const DefaultPick builtin = BuiltinDefaultPick(p);
+  p.transcription_model = builtin.transcription;
+  p.diarization_model = builtin.diarization;
+  p.decision_source = "built-in default table";
 
-  // Low RAM caps both models at base.
-  if (p.ram_gb < 3) {
-    p.quality_live = "base";
-    p.quality_batch = "base";
+  const auto path = FindBenchTablePath();
+  if (path.empty()) return;
+  BenchTable table;
+  std::string error;
+  if (!LoadBenchTable(path, table, error)) {
+    std::cerr << "init: ignoring bench table: " << error << "\n";
+    return;
   }
+  const Selection selection = Lookup(table, p);
+  bool measured = false;
+  if (selection.transcription.pick >= 0) {
+    p.transcription_model = table.candidates[selection.transcription.pick].id;
+    measured = true;
+  }
+  if (selection.diarization.pick >= 0) {
+    p.diarization_model = table.candidates[selection.diarization.pick].id;
+    measured = true;
+  }
+  if (measured) p.decision_source = "bench-table";
 }
 
 // ISO 8601 timestamp with a UTC marker or local offset.
@@ -296,8 +333,8 @@ Profile DetectAndDecide() {
 void WriteProfile(const Profile& p) {
   paths::ensure_layout();
 
-  // Same schema as arch-09-profile.sh; the tuning fields below are fixed
-  // defaults that the profiler does not decide yet.
+  // Schema 1; the tuning fields below the models are fixed defaults that the
+  // profiler does not decide yet.
   const json doc = {
       {"schema", 1},
       {"generated", IsoTimestampNow()},
@@ -309,20 +346,17 @@ void WriteProfile(const Profile& p) {
            {"cores_physical", p.cores_physical},
            {"threads_logical", p.threads_logical},
            {"ram_gb", p.ram_gb},
+           {"vram_mb", p.vram_mb},
            {"avx2", p.avx2},
            {"gpu", p.gpu},
            {"accel", p.accel},
        }},
       {"defaults",
        {
-           {"quality_live", p.quality_live},
-           {"quality_batch", p.quality_batch},
-           {"threads_live", p.threads_live},
+           {"transcription_model", p.transcription_model},
+           {"diarization_model", p.diarization_model},
+           {"decision_source", p.decision_source},
            {"threads_batch", p.threads_batch},
-           {"window_sec", p.window_sec},
-           {"overlap_sec", 5},
-           {"storage_mode3", "ram"},
-           {"storage_persist", "disk"},
            {"format", "wav"},
            {"backend", p.backend},
            {"diarize", false},
@@ -353,15 +387,18 @@ std::optional<Profile> ReadProfile() {
     p.cores_physical = hw.at("cores_physical").get<int>();
     p.threads_logical = hw.at("threads_logical").get<int>();
     p.ram_gb = hw.at("ram_gb").get<int>();
+    p.vram_mb = hw.value("vram_mb", 0);
     p.avx2 = hw.at("avx2").get<bool>();
     p.gpu = hw.at("gpu").get<std::string>();
     p.accel = hw.at("accel").get<std::string>();
 
-    p.quality_live = df.at("quality_live").get<std::string>();
-    p.quality_batch = df.at("quality_batch").get<std::string>();
-    p.threads_live = df.at("threads_live").get<int>();
-    p.threads_batch = df.at("threads_batch").get<int>();
-    p.window_sec = df.at("window_sec").get<int>();
+    // Unknown and removed keys (quality_live, threads_live, window_sec, ...) are
+    // ignored. A file from before D9 names its model in quality_batch.
+    p.transcription_model =
+        df.value("transcription_model", df.value("quality_batch", std::string()));
+    p.diarization_model = df.value("diarization_model", std::string());
+    p.decision_source = df.value("decision_source", std::string());
+    p.threads_batch = df.value("threads_batch", 1);
     p.lang = df.at("lang").get<std::string>();
     p.backend = df.at("backend").get<std::string>();
     return p;

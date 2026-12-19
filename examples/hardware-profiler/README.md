@@ -22,19 +22,21 @@ TINTO_HOME=/tmp/tinto ./arch-09-profile.sh   # custom root
 
 ## Heuristic (decision table)
 
-| Condition | live model | batch model | threads (live/batch) |
-| --------- | ---------- | ----------- | -------------------- |
-| GPU (cuda/rocm) | turbo | turbo | all / all |
-| CPU, ≥8 cores | small | turbo | cores−2 / cores |
-| CPU, 4–7 cores | base | small | cores−2 / cores |
-| CPU, <4 cores | base | base (suggest groq) | cores−2 / cores |
-| RAM < 3 GB | base | base | — |
+There is no live mode and no performance modes (plan D9), so each machine gets exactly
+one transcription model and one diarization model. The script mirrors the built-in
+default table of `tinto init` (step 2); the product also does step 1.
 
-The heuristic is a starting point. A real `init --calibrate` should run the
-`examples/RTF-VAD` benchmark and replace the model picks with measured RTF,
-since core count alone mis-predicts RTF (whisper's fixed 30 s-window encode cost).
+1. **Measured pick.** If a `bench-table.json` is available (`$TINTO_BENCH_TABLE`,
+   `~/.tinto/bench-table.json`, or next to the installed binary) `init` looks up the
+   detected hardware (RAM, VRAM, accelerator) in it, per stage: drop candidates that do
+   not fit (peak RAM/VRAM above 80% of the machine's), keep those within 5% relative error
+   of the best, and pick the fastest (ties go to the smaller model). No RTF gate.
+   Format: [docs/bench-table.md](../../docs/bench-table.md).
+2. **Built-in default table** (no table, or nothing fits): GPU or >= 8 cores ->
+   `large-v3-turbo`, 4-7 cores -> `small`, fewer -> `base`; under 3 GB RAM -> `base`.
+   Diarization is always the sherpa-onnx baseline. `init` prints which source decided.
 
-## Result on the dev box
-
-Ryzen 7 7730U (8c/16t, CPU-only, 15 GB) → live=`small`/6 threads,
-batch=`large-v3-turbo`/8 threads. Matches the benchmarked decision.
+`profile.json` records `vram_mb`, `transcription_model`, `diarization_model` and
+`decision_source`. Older profiles that still hold `quality_live`, `quality_batch`,
+`threads_live` or `window_sec` keep reading: the removed keys are ignored and
+`quality_batch` is read as the transcription model.

@@ -161,3 +161,50 @@ tree_hash(dfirst_after "${TEST_HOME}/jobs/${c}/diarize/${first_dr}")
 if(NOT druns EQUAL 2 OR NOT dfirst STREQUAL dfirst_after)
   message(FATAL_ERROR "diarize re-run: ${druns} runs, previous changed or missing")
 endif()
+
+# ---- T17: the model comes from the profile unless --model overrides it ---------
+# Precedence is flag > profile > default, and the job's config snapshot records
+# the models each stage used.
+file(WRITE "${TEST_HOME}/profile.json" [[{
+  "schema": 1,
+  "hardware": {"os": "Linux", "distro": "test", "cpu": "x", "cores_physical": 4,
+               "threads_logical": 8, "ram_gb": 16, "vram_mb": 0, "avx2": true,
+               "gpu": "", "accel": "cpu"},
+  "defaults": {"transcription_model": "profile-model", "diarization_model": "profile-diar",
+               "decision_source": "bench-table", "threads_batch": 4, "backend": "local",
+               "lang": "es", "quality_live": "removed-key", "window_sec": 30}
+}]])
+function(snapshot_model var id key)
+  job_field(config ${id} config)
+  string(JSON value GET "${config}" models ${key})
+  set(${var} "${value}" PARENT_SCOPE)
+endfunction()
+
+make_job(d 10)
+expect_command(0 "complete" start ${d} --stage transcribe -f)
+job_field(profile_model ${d} models transcription)
+snapshot_model(snap_profile ${d} transcription)
+if(NOT profile_model STREQUAL "profile-model" OR NOT snap_profile STREQUAL "profile-model")
+  message(FATAL_ERROR "profile model not used: models='${profile_model}' snapshot='${snap_profile}'")
+endif()
+expect_command(0 "complete" start ${d} --stage transcribe -f --model flag-model)
+job_field(flag_model ${d} models transcription)
+snapshot_model(snap_flag ${d} transcription)
+if(NOT flag_model STREQUAL "flag-model" OR NOT snap_flag STREQUAL "flag-model")
+  message(FATAL_ERROR "--model did not override the profile: models='${flag_model}' snapshot='${snap_flag}'")
+endif()
+# No --model and no profile model: the built-in default is used (an old profile
+# without the new keys falls back to quality_batch, then to the default).
+file(REMOVE "${TEST_HOME}/profile.json")
+expect_command(0 "complete" start ${d} --stage transcribe -f)
+job_field(default_model ${d} models transcription)
+if(NOT default_model STREQUAL "fake-model")
+  message(FATAL_ERROR "default model: '${default_model}'")
+endif()
+# The diarize stage records its model in the snapshot too, next to the transcription one.
+expect_command(0 "complete" start ${d} --stage diarize -f)
+snapshot_model(snap_diar ${d} diarization)
+snapshot_model(snap_keep ${d} transcription)
+if(NOT snap_diar STREQUAL "fake-diarizer" OR NOT snap_keep STREQUAL "fake-model")
+  message(FATAL_ERROR "snapshot models: diarization='${snap_diar}' transcription='${snap_keep}'")
+endif()

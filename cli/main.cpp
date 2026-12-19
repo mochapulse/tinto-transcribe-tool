@@ -36,17 +36,19 @@ int CmdInit(bool skip_models) {
             << "  CPU         : " << (p.cpu.empty() ? "unknown" : p.cpu) << " ("
             << p.cores_physical << "c / " << p.threads_logical
             << "t, AVX2=" << (p.avx2 ? "true" : "false") << ")\n"
-            << "  RAM         : " << p.ram_gb << " GB\n"
+            << "  RAM / VRAM  : " << p.ram_gb << " GB / " << p.vram_mb << " MB\n"
             << "  GPU / accel : " << (p.gpu.empty() ? "unknown" : p.gpu) << " -> "
             << p.accel << "\n"
             << "  OS          : " << p.os << " / " << p.distro << "\n"
-            << "--- chosen defaults ---\n"
-            << "  live  : model=" << p.quality_live << " threads=" << p.threads_live
-            << "\n"
-            << "  batch : model=" << p.quality_batch << " threads=" << p.threads_batch
-            << "\n"
-            << "  window=" << p.window_sec << "s  lang=" << p.lang
-            << "  backend=" << p.backend << "\n";
+            << "--- chosen defaults (" << p.decision_source << ") ---\n"
+            << "  transcription : " << p.transcription_model << " (threads="
+            << p.threads_batch << ")\n"
+            << "  diarization   : " << p.diarization_model << "\n"
+            << "  lang=" << p.lang << "  backend=" << p.backend << "\n";
+  if (p.decision_source != "bench-table") {
+    std::cout << "  note: no bench table found; using the built-in default table "
+                 "(one model per machine)\n";
+  }
   if (!skip_models) {
     try {
       tinto::InstallModels(std::cout);

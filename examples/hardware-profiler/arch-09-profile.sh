@@ -7,9 +7,8 @@
 # never have to pass flags. Precedence at runtime:
 #     CLI flag  >  machine profile (this file)  >  built-in default
 #
-# Heuristic only. A real `init --calibrate` can additionally run a short RTF
-# benchmark (see examples/RTF-VAD) and overwrite the model picks with measured
-# numbers — more robust than guessing from core count.
+# Heuristic only; it mirrors the built-in default table of `tinto init`. The real
+# CLI prefers the measured pick from bench-table.json (docs/bench-table.md).
 #
 # Output: JSON at $TINTO_HOME/profile.json (default ~/.tinto/profile.json).
 #
@@ -34,27 +33,33 @@ command -v nvidia-smi >/dev/null 2>&1 && accel="cuda"
 command -v rocminfo   >/dev/null 2>&1 && accel="rocm"
 
 # ---------- decide defaults ----------
-threads_live=$(( cores_phys > 2 ? cores_phys - 2 : 1 ))
+# Plan D9: one transcription model and one diarization model per machine, no
+# live/batch split. This is the built-in default table of `tinto init`; the real
+# CLI prefers the measured pick from bench-table.json when one is installed.
 threads_batch=$(( cores_phys > 0 ? cores_phys : 1 ))
 
-if [ "$accel" != "cpu" ]; then
-    model_live="large-v3-turbo"; model_batch="large-v3-turbo"
-    threads_live="$threads_batch"
-    note="GPU acceleration ($accel): turbo is fast enough for live."
-elif [ "$cores_phys" -ge 8 ]; then
-    model_live="small"; model_batch="large-v3-turbo"
-    note="8+ CPU cores: small keeps real-time for live, turbo for batch quality."
-elif [ "$cores_phys" -ge 4 ]; then
-    model_live="base"; model_batch="small"
-    note="4-7 CPU cores: base for live, small for batch. Consider init --calibrate."
-else
-    model_live="base"; model_batch="base"
-    note="Few CPU cores: base only; consider --backend groq for quality."
+vram_mb=0
+if command -v nvidia-smi >/dev/null 2>&1; then
+    vram_mb="$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null \
+        | sort -n | tail -1 | tr -dc '0-9')"
+    vram_mb="${vram_mb:-0}"
 fi
+
+if [ "$accel" != "cpu" ] || [ "$cores_phys" -ge 8 ]; then
+    transcription_model="large-v3-turbo"
+    note="GPU or 8+ CPU cores: turbo."
+elif [ "$cores_phys" -ge 4 ]; then
+    transcription_model="small"
+    note="4-7 CPU cores: small."
+else
+    transcription_model="base"
+    note="Few CPU cores: base only."
+fi
+diarization_model="sherpa-pyannote-3.0-titanet-small"
 
 # low RAM caps model size
 if [ "${ram_gb:-0}" -lt 3 ] 2>/dev/null; then
-    model_live="base"; model_batch="base"
+    transcription_model="base"
     note="$note Low RAM (<3 GB): capped at base."
 fi
 
@@ -71,19 +76,16 @@ cat > "$PROFILE" <<JSON
     "cores_physical": $cores_phys,
     "threads_logical": $threads_log,
     "ram_gb": $ram_gb,
+    "vram_mb": $vram_mb,
     "avx2": $has_avx2,
     "gpu": "$gpu_desc",
     "accel": "$accel"
   },
   "defaults": {
-    "quality_live": "$model_live",
-    "quality_batch": "$model_batch",
-    "threads_live": $threads_live,
+    "transcription_model": "$transcription_model",
+    "diarization_model": "$diarization_model",
+    "decision_source": "built-in default table",
     "threads_batch": $threads_batch,
-    "window_sec": 30,
-    "overlap_sec": 5,
-    "storage_mode3": "ram",
-    "storage_persist": "disk",
     "format": "wav",
     "backend": "local",
     "diarize": false,
@@ -95,13 +97,13 @@ JSON
 
 echo "=== Hardware profile written to $PROFILE ==="
 echo "  CPU         : ${cpu:-unknown} (${cores_phys}c / ${threads_log}t, AVX2=$has_avx2)"
-echo "  RAM         : ${ram_gb} GB"
+echo "  RAM / VRAM  : ${ram_gb} GB / ${vram_mb} MB"
 echo "  GPU / accel : ${gpu_desc:-none} -> $accel"
 echo "  OS          : $os / $distro"
 echo "--- chosen defaults ---"
-echo "  live  : model=$model_live  threads=$threads_live"
-echo "  batch : model=$model_batch threads=$threads_batch"
-echo "  window=30s overlap=5s  lang=es  backend=local"
+echo "  transcription : model=$transcription_model threads=$threads_batch"
+echo "  diarization   : model=$diarization_model"
+echo "  lang=es  backend=local"
 echo "  reason: $note"
 echo ""
 echo "Users can now run the CLI with no flags; any flag overrides this profile."

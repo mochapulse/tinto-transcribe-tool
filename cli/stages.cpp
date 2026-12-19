@@ -18,6 +18,7 @@
 #include "json.hpp"
 #include "record.hpp"
 #include "tinto/align.hpp"
+#include "tinto/bench_table.hpp"
 #include "tinto/config.hpp"
 #include "tinto/daemon.hpp"
 #include "tinto/diarize_stage.hpp"
@@ -328,29 +329,37 @@ class FakeDiarizer : public tinto::IDiarizer {
   }
 };
 
-#ifdef TINTO_WITH_WHISPER
-tinto::Quality ParseQuality(const std::string& name, bool& known) {
-  known = true;
-  if (name == "base") return tinto::Quality::kBase;
-  if (name == "small") return tinto::Quality::kSmall;
-  if (name == "medium") return tinto::Quality::kMedium;
-  if (name == "turbo") return tinto::Quality::kTurbo;
-  known = false;
-  return tinto::Quality::kSmall;
-}
-#endif
-
 struct ResolvedModel {
   std::string path;
   std::string id;
 };
 
-// --model accepts a ggml file or a size name (base, small, medium, turbo); the
-// default is the profile's batch size. Selection will move to the measured pick
-// of the model benchmark (plan T17); until then this reuses the model discovery.
+// The model of a stage: --model overrides the profile's pick; with neither, the
+// built-in default of the stage. Precedence: flag > profile > default.
+tinto::Config StageConfig(const StageArgs& args) {
+  tinto::Config cfg = tinto::DefaultConfig();
+  cfg.transcription_model = args.model;
+  if (const auto profile = tinto::ReadProfile()) tinto::MergeProfile(cfg, *profile);
+  return cfg;
+}
+
+[[maybe_unused]] std::string TranscriptionModelId(const StageArgs& args) {
+  const auto cfg = StageConfig(args);
+  return cfg.transcription_model.empty() ? "small" : cfg.transcription_model;
+}
+
+std::string DiarizationModelId() {
+  if (FakeBackends()) return "fake-diarizer";
+  const auto cfg = StageConfig(StageArgs{});
+  return cfg.diarization_model.empty() ? tinto::kBuiltinDiarizationModel : cfg.diarization_model;
+}
+
+// --model accepts a ggml file or a model identifier; the default is the
+// profile's transcription model (the measured pick, plan T17).
 bool ResolveTranscriptionModel(const StageArgs& args, ResolvedModel& out, std::string& error) {
   if (FakeBackends()) {
-    out.id = args.model.empty() ? "fake-model" : args.model;
+    const auto cfg = StageConfig(args);
+    out.id = cfg.transcription_model.empty() ? "fake-model" : cfg.transcription_model;
     out.path = out.id;
     return true;
   }
@@ -360,26 +369,17 @@ bool ResolveTranscriptionModel(const StageArgs& args, ResolvedModel& out, std::s
   error = "this build has no Whisper support";
   return false;
 #else
-  std::string wanted = args.model;
-  if (wanted.empty()) {
-    const auto profile = tinto::ReadProfile();
-    wanted = profile ? profile->quality_batch : "small";
-  }
+  const std::string wanted = TranscriptionModelId(args);
   std::error_code ec;
   if (fs::is_regular_file(wanted, ec)) {
     out.path = wanted;
   } else {
     bool known = false;
-    auto quality = ParseQuality(wanted, known);
-    if (!known && wanted.find("turbo") != std::string::npos) {
-      quality = tinto::Quality::kTurbo;
-      known = true;
-    }
+    out.path = tinto::FindAsrModelById(wanted, known);
     if (!known) {
       error = "unknown model '" + wanted + "' (use base, small, medium, turbo or a ggml file)";
       return false;
     }
-    out.path = tinto::FindAsrModel(quality);
     if (out.path.empty()) {
       error = "no " + wanted + " model found in " + tinto::paths::models_dir().string() +
               "; run 'tinto init'";
@@ -389,6 +389,18 @@ bool ResolveTranscriptionModel(const StageArgs& args, ResolvedModel& out, std::s
   out.id = fs::path(out.path).stem().string();
   return true;
 #endif
+}
+
+// Records the model a stage runs with in the job's config snapshot.
+void RecordModel(const std::string& job_id, const char* stage_key, const std::string& model_id) {
+  tinto::jobs::UpdateJob(job_id, [&](tinto::Job& j) {
+    nlohmann::json snapshot = nlohmann::json::object();
+    const auto parsed = nlohmann::json::parse(j.config_snapshot, nullptr, false);
+    if (parsed.is_object()) snapshot = parsed;
+    snapshot["models"][stage_key] = model_id;
+    j.config_snapshot = snapshot.dump();
+    return true;
+  });
 }
 
 fs::path DiarizationModels() { return tinto::paths::models_dir() / "diarization"; }
@@ -482,6 +494,8 @@ int RunStageWorker(const char* verb, const StageArgs& args, const ResolvedModel&
   const Stage stage = *args.stage;
   tinto::WorkerControl worker(tinto::jobs::StagePidPath(args.id, stage));
   if (!worker.Acquire() || !worker.Publish()) return 1;
+  RecordModel(args.id, stage == Stage::kTranscribe ? "transcription" : "diarization",
+              stage == Stage::kTranscribe ? model.id : DiarizationModelId());
 
   if (stage == Stage::kTranscribe && std::string(verb) == "start") {
     // Re-running a finished stage creates a new versioned run: the stage state
