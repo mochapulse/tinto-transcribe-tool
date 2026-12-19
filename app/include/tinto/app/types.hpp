@@ -1,0 +1,231 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+// Plain data shared by the application layer (app/): requests in, results out. Nothing
+// here knows about argv, terminals or JSON; json.hpp serializes every struct.
+namespace tinto::app {
+
+enum class Stage { kRecord, kTranscribe, kDiarize };
+inline constexpr std::array<Stage, 3> kAllStages = {Stage::kRecord, Stage::kTranscribe,
+                                                    Stage::kDiarize};
+const char* ToString(Stage stage);
+std::optional<Stage> ParseStage(const std::string& name);
+
+// Where a recording captures from.
+enum class Source { kDefault, kInput, kSystem, kBoth };
+const char* ToString(Source source);
+// Accepts "input", "system" or "both".
+std::optional<Source> ParseSource(const std::string& name);
+// The reason a source/device pair is invalid, or an empty string.
+std::string RecordOptionsError(Source source, const std::string& device);
+
+// How a use case ended. `message` is the complete human-readable text, command prefix
+// included (for example "start: transcribe of job X is already running (PID 7)").
+enum class ErrorKind {
+  kNone,
+  kUsage,   // the request itself is invalid (bad combination of options)
+  kFailed,  // the operation failed (unknown job, wrong state, runtime error)
+};
+
+struct Outcome {
+  ErrorKind kind = ErrorKind::kNone;
+  std::string message;
+  bool ok() const { return kind == ErrorKind::kNone; }
+};
+
+Outcome Usage(std::string message);
+Outcome Failure(std::string message);
+
+// Version of tinto (the VERSION file).
+const char* Version();
+
+// ---- jobs / status --------------------------------------------------------------
+
+struct StageView {
+  std::string state = "pending";  // pending, running, paused, complete or failed
+  double percent = 0.0;
+  std::string error;
+  bool interrupted = false;  // job.json says running but the worker process is gone
+  std::int32_t pid = 0;      // live worker, else 0
+  std::string model;         // model the stage ran with; empty when none
+};
+
+struct JobSummary {
+  std::string id;
+  std::string created;
+  bool valid = true;  // false when job.json cannot be read
+  std::array<StageView, 3> stages;
+  const StageView& stage(Stage s) const { return stages[static_cast<std::size_t>(s)]; }
+  StageView& stage(Stage s) { return stages[static_cast<std::size_t>(s)]; }
+};
+
+struct JobsResult {
+  Outcome outcome;
+  std::vector<JobSummary> jobs;
+};
+
+struct StatusRequest {
+  std::string job_id;
+};
+
+struct StatusResult {
+  Outcome outcome;
+  JobSummary job;
+  std::uint64_t committed_frames = 0;
+  double committed_seconds = 0.0;
+};
+
+// ---- record / stages --------------------------------------------------------------
+
+enum class LaunchState { kNone, kStarted, kStarting };
+
+struct RecordRequest {
+  Source source = Source::kDefault;
+  std::string device;
+  bool foreground = false;   // record in this process instead of a detached worker
+  std::string job_id;        // an existing pending job to record into; empty creates one
+};
+
+struct RecordResult {
+  Outcome outcome;
+  std::string job_id;
+  LaunchState launch = LaunchState::kNone;  // set when a detached worker was launched
+  std::int32_t worker_pid = 0;
+  std::string log_path;
+  bool recorded = false;  // the recording ran in this process and has ended
+};
+
+// start and resume share one request.
+struct StageRequest {
+  std::string job_id;
+  Stage stage = Stage::kTranscribe;
+  bool foreground = false;
+  std::optional<std::string> model;  // transcribe
+  std::optional<std::string> lang;   // transcribe
+  std::optional<int> threads;        // transcribe, diarize
+  std::optional<int> speakers;       // diarize
+  std::optional<std::string> source; // record: input, system or both
+  std::optional<std::string> device; // record
+};
+
+struct StageResult {
+  Outcome outcome;
+  LaunchState launch = LaunchState::kNone;
+  std::int32_t worker_pid = 0;
+  std::string log_path;
+  // Set when the stage ran in this process (a worker or --foreground).
+  bool ran = false;
+  std::string state;   // state after the run
+  std::string run_id;  // run produced or resumed
+  double percent = 0.0;
+  bool recorded = false;  // record stage: the recording ended
+  std::string job_id;
+};
+
+struct StopRequest {
+  std::string job_id;
+  Stage stage = Stage::kTranscribe;
+};
+
+struct StopResult {
+  Outcome outcome;
+  std::string state;  // stage state after the stop
+};
+
+struct AlignRequest {
+  std::string job_id;
+  std::string transcribe_run;
+  std::string diarize_run;
+};
+
+struct AlignResult {
+  Outcome outcome;
+  std::string job_id;
+  std::string run_id;
+  std::string aligned_path;
+  std::uint64_t speakers = 0;
+  std::uint64_t labeled_segments = 0;
+  bool changed = false;
+};
+
+// ---- init / calibrate / health ----------------------------------------------------------
+
+struct ProfileInfo {
+  std::string path;
+  std::string os;
+  std::string distro;
+  std::string cpu;
+  int cores_physical = 0;
+  int threads_logical = 0;
+  int ram_gb = 0;
+  int vram_mb = 0;
+  bool avx2 = false;
+  std::string gpu;
+  std::string accel;
+  std::string transcription_model;
+  std::string diarization_model;
+  std::string decision_source;
+  int threads_batch = 1;
+  std::string lang;
+  std::string backend;
+};
+
+struct SetupRequest {
+  bool calibrate_only = false;  // `tinto calibrate`; false is `tinto init`
+  bool skip_models = false;     // init only
+  bool lazy = false;
+  bool verify = false;
+  std::string clip;  // local calibration clip instead of the table's
+};
+
+struct SetupResult {
+  Outcome outcome;
+  ProfileInfo profile;
+  std::vector<std::string> warnings;
+};
+
+struct AssetStatus {
+  std::string name;
+  std::string label;
+  bool shown = true;  // listed in the short form of the report
+};
+
+struct AudioProbe {
+  bool enumerated = false;
+  std::string backend;
+  unsigned inputs = 0;
+  unsigned outputs = 0;
+};
+
+struct HealthRequest {
+  bool detailed = false;  // `tinto doctor`: verify file hashes and list everything
+};
+
+struct HealthResult {
+  Outcome outcome;  // failed with the error text when the report could not be built
+  bool ready = false;
+  std::string version;
+  std::string data_dir;
+  std::string profile_path;
+  bool has_profile = false;
+  std::string os;
+  std::string distro;
+  int cores_physical = 0;
+  int ram_gb = 0;
+  bool downloader_available = false;
+  bool transcription_built_in = false;
+  bool diarization_built_in = false;
+  std::vector<AssetStatus> assets;
+  std::size_t models_total = 0;
+  std::size_t models_ready = 0;
+  std::size_t models_pending = 0;
+  AudioProbe audio;
+  bool worker_running = false;
+};
+
+}  // namespace tinto::app

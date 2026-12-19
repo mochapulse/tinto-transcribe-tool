@@ -5,19 +5,37 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace tinto {
 
-enum class DaemonizeResult { kChild, kParent, kError };
+// A detached worker process: `executable args...` with stdout and stderr appended to
+// `log_path` and no terminal. The caller names the executable (the sibling `tinto`); a
+// worker never re-runs the current command line.
+struct WorkerLaunch {
+  std::filesystem::path executable;
+  std::vector<std::string> args;  // argv[1..]
+  std::filesystem::path log_path;
+  // Windows only: the launcher waits until `ready(pid)` is true (default: the global PID
+  // file names the worker).
+  std::function<bool(std::int32_t)> ready;
+};
 
-// Detach the worker from the terminal. On failure print an error and return kError.
-// `log_path` receives stdout+stderr of the daemon. `label` prefixes the messages
-// ("<label>: worker started (PID n)"). On Windows the worker is a re-exec of this
-// command line plus `--foreground`; the launcher waits until `ready(pid)` is true
-// (default: the global PID file names the worker).
-DaemonizeResult Daemonize(const std::filesystem::path& log_path,
-                          const std::string& label = "record",
-                          const std::function<bool(std::int32_t)>& ready = {});
+enum class LaunchStatus {
+  kFailed,    // not launched, or it died during startup; see `error`
+  kStarted,   // the worker process exists (Windows: it also published itself)
+  kStarting,  // Windows only: launched but not published within the wait
+};
+
+struct LaunchResult {
+  LaunchStatus status = LaunchStatus::kFailed;
+  std::int32_t pid = 0;
+  std::string error;
+};
+
+// Starts the worker detached from this process and returns without waiting for it to
+// finish. Prints nothing.
+LaunchResult LaunchWorker(const WorkerLaunch& launch);
 
 // Own the state for one worker process. Destruction unpublishes the worker
 // and releases the instance lock, including on startup failure.

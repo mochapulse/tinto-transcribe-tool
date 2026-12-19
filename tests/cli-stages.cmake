@@ -1,10 +1,10 @@
 # Stage isolation (T7, plan D13) and versioned runs (T9, plan D12) through the
 # CLI. Workers are real background processes of the tinto binary; the models and
-# the microphone are replaced by the test-only fake backends.
+# the microphone are replaced by the test-support services of `tinto-fake`.
 file(REMOVE_RECURSE "${TEST_HOME}")
 file(MAKE_DIRECTORY "${TEST_HOME}")
 set(ENV{TINTO_HOME} "${TEST_HOME}")
-set(ENV{TINTO_TEST_FAKE_BACKENDS} 1)
+set(TINTO_EXE "${TINTO_FAKE_EXE}")  # the CLI wired to the fake models and microphone
 include("${CMAKE_CURRENT_LIST_DIR}/cli-helpers.cmake")
 
 # The fields a stage owns in job.json, as one comparable string.

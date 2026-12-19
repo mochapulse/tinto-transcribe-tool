@@ -2,7 +2,7 @@
 
 #include <ostream>
 
-#include "tinto/version.hpp"
+#include "tinto/app/types.hpp"
 
 namespace {
 
@@ -14,7 +14,7 @@ constexpr const char* kExitCodes =
 
 int PrintHelp(std::ostream& out, std::string_view command) {
   if (command.empty()) {
-    out << "tinto " << tinto::kVersion << " — local meeting recording and transcription\n\n"
+    out << "tinto " << tinto::app::Version() << " — local meeting recording and transcription\n\n"
         << "Usage: tinto <command> [options]\n\n"
         << "Every recording is a job with three independent stages: record, transcribe and\n"
         << "diarize. Each stage runs as its own background process and can be started,\n"

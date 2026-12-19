@@ -35,7 +35,7 @@ bool Pipeline::StartImpl() {
     return false;
   }
 
-  capture_ = MakeCapture();
+  if (!capture_) capture_ = MakeCapture();
   if (!capture_) {
     std::cerr << "pipeline: failed to create capture device\n";
     return false;

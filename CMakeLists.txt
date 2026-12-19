@@ -47,10 +47,12 @@ if(TINTO_WITH_DIARIZATION)
 endif()
 
 add_subdirectory(core)
+add_subdirectory(app)
 add_subdirectory(cli)
 
 include(CTest)
 if(BUILD_TESTING)
+  add_subdirectory(tests/support)
   set(TINTO_TEST_ASR_MODEL "" CACHE FILEPATH "Local Whisper model for the cancellation test")
   if(TINTO_WITH_WHISPER AND TINTO_TEST_ASR_MODEL)
     add_executable(whisper-cancel-test tests/whisper-cancel.cpp)
@@ -121,6 +123,7 @@ if(BUILD_TESTING)
   target_link_libraries(job-fixture PRIVATE tinto_core)
   add_test(NAME cli-smoke COMMAND ${CMAKE_COMMAND}
     -DTINTO_EXE=$<TARGET_FILE:tinto>
+    -DTINTO_FAKE_EXE=$<TARGET_FILE:tinto-fake>
     -DTINTO_VERSION=${TINTO_VERSION}
     -DTINTO_WITH_WHISPER=${TINTO_WITH_WHISPER}
     -DTINTO_WITH_DIARIZATION=${TINTO_WITH_DIARIZATION}
@@ -128,7 +131,7 @@ if(BUILD_TESTING)
     -DTEST_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-home
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli-smoke.cmake)
   add_test(NAME cli-stages COMMAND ${CMAKE_COMMAND}
-    -DTINTO_EXE=$<TARGET_FILE:tinto>
+    -DTINTO_FAKE_EXE=$<TARGET_FILE:tinto-fake>
     -DJOB_FIXTURE=$<TARGET_FILE:job-fixture>
     -DTEST_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-stages-home
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli-stages.cmake)
