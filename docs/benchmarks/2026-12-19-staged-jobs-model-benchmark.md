@@ -58,15 +58,16 @@ text. The immutable run records stay out of git (`tools/bench/results/`).
 ### Machine (as detected)
 
 - CPU: 12th Gen Intel(R) Core(TM) i5-12450H (12 threads), RAM 7 GB
-- GPU: none, VRAM 4096 MB; accelerator detected by tinto init: cuda
+- GPU: present, name not detected, VRAM 4096 MB; accelerator detected by tinto init: cuda
 - Accelerator actually used by the benchmark runs: cpu
+- The GPU was detected but not used: the engine in these runs is a CPU-only build, so the VRAM column is not a GPU measurement.
 
 ## Transcription results
 
 ### Tier A (silver reference, WER is approximate)
 
 | Model | Condition | Runs | Status | WER | English-term error | RTF (median) | Peak RAM MB | Peak VRAM MB | Load s | Size MB | Run IDs |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
+|---|---|---|---|---|---|---|---|---|---|---|---|
 | whisper.cpp/ggml-base-q5_1 | real | 3 | ok | 49.57% | 0.00% | 0.126 | 342 | 0 | 0.12 | 57 | 20261219T040549Z-aadeb04e, 20261219T040700Z-975a58e9, 20261219T040743Z-b770f141 |
 | whisper.cpp/ggml-large-v3 | real | 3 | ok | 34.42% | 0.00% | 1.642 | 4065 | 0 | 2.36 | 2952 | 20261219T084700Z-ee527d4a, 20261219T090222Z-2827a3ef, 20261219T091741Z-65147b86 |
 | whisper.cpp/ggml-large-v3-q5_0 | real | 3 | ok | 39.97% | 0.00% | 1.209 | 2146 | 0 | 0.72 | 1031 | 20261219T064244Z-7e160b9e, 20261219T065356Z-f33c9721, 20261219T070512Z-bd2b3dc5 |
@@ -79,7 +80,7 @@ text. The immutable run records stay out of git (`tools/bench/results/`).
 ### Tier C (public reference)
 
 | Model | Condition | Runs | Status | WER | English-term error | RTF (median) | Peak RAM MB | Peak VRAM MB | Load s | Size MB | Run IDs |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
+|---|---|---|---|---|---|---|---|---|---|---|---|
 | whisper.cpp/ggml-base-q5_1 | snr0-pr | 1 | ok | 24.75% | - | 0.048 | 281 | 0 | 0.12 | 57 | 20261219T040758Z-8a2b52d4 |
 | whisper.cpp/ggml-large-v3 | snr0-pr | 1 | ok | 202.75% | - | 1.136 | 3555 | 0 | 2.51 | 2952 | 20261219T092338Z-bf48fb9d |
 | whisper.cpp/ggml-large-v3-q5_0 | snr0-pr | 1 | ok | 31.24% | - | 1.364 | 2118 | 0 | 0.72 | 1031 | 20261219T071209Z-537816d4 |
@@ -116,7 +117,7 @@ text. The immutable run records stay out of git (`tools/bench/results/`).
 ### Tier D (public reference)
 
 | Model | Condition | Runs | Status | WER | English-term error | RTF (median) | Peak RAM MB | Peak VRAM MB | Load s | Size MB | Run IDs |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
+|---|---|---|---|---|---|---|---|---|---|---|---|
 | whisper.cpp/ggml-base-q5_1 | clean-cl | 1 | ok | 17.34% | - | 0.047 | 281 | 0 | 0.12 | 57 | 20261219T040859Z-6a6e7c04 |
 | whisper.cpp/ggml-large-v3 | clean-cl | 1 | ok | 26.09% | - | 1.222 | 4039 | 0 | 2.35 | 2952 | 20261219T094937Z-7c60b6ec |
 | whisper.cpp/ggml-large-v3-q5_0 | clean-cl | 1 | ok | 70.44% | - | 1.062 | 2118 | 0 | 0.72 | 1031 | 20261219T073447Z-c49c450c |
@@ -139,7 +140,7 @@ text. The immutable run records stay out of git (`tools/bench/results/`).
 ### Tier A (recording with no turn reference; no DER)
 
 | Model | Condition | Runs | Status | Speakers found | RTF (median) | Peak RAM MB | Peak VRAM MB | Load s | Size MB | Run IDs |
-|---|---|---|---|---|---|---|---|---|---|---|---|
+|---|---|---|---|---|---|---|---|---|---|---|
 | sherpa-onnx/sherpa-onnx-pyannote-segmentation-3-0+nemo_en_titanet_small | real | 3 | ok | 37 | 0.068 | 410 | 0 | 0.00 | 40 | 20261219T095833Z-ddc570ae, 20261219T095911Z-529ba156, 20261219T095950Z-505ea3a8 |
 - sherpa-onnx/sherpa-onnx-pyannote-segmentation-3-0+nemo_en_titanet_small: over the full 552.7 s of audio (3 run(s)) it output 37 speakers; median RTF 0.068, peak RAM 410 MB. No speaker-turn reference exists, so this is speed, memory and speaker count only, not accuracy.
 

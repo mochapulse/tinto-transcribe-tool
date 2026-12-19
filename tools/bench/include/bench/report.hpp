@@ -39,6 +39,7 @@ struct RunRecord {
   // Traceability (D12). Hashes are full SHA-256 hex; the report prints a 12-character prefix.
   std::string audio_name, audio_sha256, model_sha256, reference_sha256, settings_hash;
   std::string git_commit, started_utc, error;
+  std::string tinto_version;  // version of the tinto build that produced the run (tool.tinto_version)
   std::string output_text;  // transcript; used offline for agreement, never printed
 };
 

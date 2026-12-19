@@ -194,3 +194,58 @@ build/tools/bench/bench-report --results-dir "$SCRATCH/results" --catalog tools/
   time (12-character prefixes, no transcript text). Each table row also lists the run IDs behind it.
 
 `run-all.sh` appends every attempt to `RESULTS_DIR/run-log.txt`; the results directory and its log stay git-ignored.
+
+## Distributable table: `bench-table` (T20)
+
+`bench-table generate` turns the immutable run records of the reference machine into
+`bench-table.json`, the file `tinto init` reads (format: [`docs/bench-table.md`](../../docs/bench-table.md);
+the committed result is [`data/bench-table.json`](../../data/bench-table.json): numbers, ids and hashes only).
+`bench-table validate FILE [--werror]` checks any table against the schema the product parses
+(`ParseBenchTable`) plus gaps a successful parse does not show.
+
+```sh
+tools/bench/scripts/make-calibration-clip.sh ~/tinto-bench-data/openslr-latam-slr61/es_ar_female.zip clip.wav 30
+build/tools/bench/bench-table generate --results-dir RESULTS --reference-machine m-xxxxxxxxxxxx \
+  --catalog tools/bench/candidates.tsv --diarize-catalog tools/bench/candidates/diarization.tsv \
+  --weights-manifest ~/tinto-weights/MANIFEST.json --clip-file clip.wav \
+  --clip-id openslr-slr61-es-ar-female-30s --clip-corpus openslr-latam-slr61 \
+  --licences-tsv tools/data/licences.tsv --out data/bench-table.json
+build/tools/bench/bench-table validate data/bench-table.json
+```
+
+How each field is derived (`src/table.cpp`):
+
+* **WER and reference RTF** are the pooled values of `PoolForSelection` (the same numbers as the
+  report's selection table) over the deciding tiers of the reference machine: B and C, or D and C
+  when tier B does not exist. The silver tier A never enters the WER. A model that lacks a
+  deciding condition, did not fit or failed is omitted with a warning.
+* **Peak RAM / VRAM** are the maximum over every ok run of the model on the reference machine (tier A
+  included), rounded up to whole MB, because they are a fit gate and not a quality number.
+* **File size, sha256, licence** come from the weights manifest; the generator refuses to run when a
+  run record names a different file hash or size than the manifest (D12).
+* **Model version, quantization, variant** come from the ggml file name (`ggml-large-v3-turbo-q5_0` ->
+  `large-v3-turbo`, `q5_0`; no suffix means `f16`). **Engine version** is the whisper.cpp revision pinned
+  in the top-level `CMakeLists.txt` (`--engine-version` overrides it).
+* **Device** is the accelerator the runs used (`cpu` or `gpu`). A model measured on both needs
+  `--device`, which keeps only the runs of that device.
+* **Probe** (`ggml-base-q5_1`): its pooled RTF on every machine under `--results-dir`, one entry per
+  machine, plus the calibration clip's id, sha256, size and licence. The licence is read from
+  `tools/data/licences.tsv` (`--clip-corpus`, status must be `verified`) or given with `--clip-license`.
+* **Not eligible** catalog entries are listed with their reason, never given numbers.
+* **Diarization**: the only eligible candidate has no DER reference on the deciding tiers (tier A is
+  silver), so it is omitted with a warning rather than given an invented error rate; the built-in
+  diarization default applies until a DER measurement exists.
+* **Provisional**: the table records `provisional`, `deciding_tiers` and `deciding_label` (extra keys the
+  parser ignores). Tiers D+C make it provisional; it is final only when tier B exists.
+* **Determinism**: the table holds no clock of its own. `generated` is the newest run start time,
+  `tinto_version` is the one recorded by that run, candidates are sorted by id and keys are in a fixed
+  order, so the same records and inputs give a byte-identical file (pinned by `bench-table-gen`).
+
+The calibration clip is audio and is never committed. `make-calibration-clip.sh` rebuilds it
+byte-identically (no dither) from the first utterances of an OpenSLR archive. TODO: the table has no
+`probe.clip_url` yet because OpenSLR hosts archives, not single clips; until the clip is hosted
+somewhere with a stable URL, `tinto calibrate` needs `--clip` and `validate` warns about it.
+
+Tests: `ctest -R bench-table-gen` runs the generator on hand-built records (fields, silver exclusion,
+determinism, refusals, validator), checks the committed real table against the schema and runs
+`Lookup` on four synthetic machines.
