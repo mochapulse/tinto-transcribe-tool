@@ -73,6 +73,9 @@ bool ParseRunRecord(const std::string& text, RunRecord* r) {
     r->tier = setting("tag.tier");
     r->condition = setting("tag.condition");
     r->reference_kind = setting("tag.reference_kind");
+    r->variant = setting("tag.variant");
+    if (r->variant.empty()) r->variant = "whole";
+    r->rerun = setting("tag.rerun");
     r->accel = setting("accel_used");
     const json& m = record.at("metrics");
     r->audio_name = record.at("inputs").value("audio_name", "");
@@ -116,6 +119,29 @@ std::vector<RunRecord> LoadRunRecords(const std::string& results_root, const std
     std::string text;
     RunRecord record;
     if (ReadFile(file.string(), &text) && ParseRunRecord(text, &record)) out.push_back(record);
+  }
+  return out;
+}
+
+std::vector<RunRecord> SelectVariant(const std::vector<RunRecord>& records, const std::string& variant) {
+  std::vector<RunRecord> out;
+  for (const auto& r : records) if (r.variant == variant) out.push_back(r);
+  return out;
+}
+
+std::vector<RunRecord> ApplyRerunPrecedence(const std::vector<RunRecord>& records, std::vector<std::string>* superseded) {
+  using Key = std::tuple<std::string, std::string, std::string, std::string, std::string>;
+  std::set<Key> rerun_cells;
+  auto key = [](const RunRecord& r) { return Key{r.task, r.tier, r.condition, r.model_id, r.variant}; };
+  for (const auto& r : records) if (!r.rerun.empty()) rerun_cells.insert(key(r));
+  std::vector<RunRecord> out;
+  if (superseded) superseded->clear();
+  for (const auto& r : records) {
+    if (r.rerun.empty() && rerun_cells.count(key(r))) {
+      if (superseded) superseded->push_back(r.run_id);
+      continue;
+    }
+    out.push_back(r);
   }
   return out;
 }

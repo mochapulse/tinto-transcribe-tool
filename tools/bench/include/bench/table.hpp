@@ -41,6 +41,7 @@ struct TableConfig {
   std::string weights_manifest_json;                       // ~/tinto-weights/MANIFEST.json
   ClipInfo clip;
   std::string device;  // "cpu" or "gpu": keep only runs of that device; empty keeps all
+  std::string variant = "whole";  // how the audio was fed to the models in the records used ("whole" or "split"); informational
 };
 
 // Builds the table JSON. False with `error` on inconsistent input (a model file whose hash or size

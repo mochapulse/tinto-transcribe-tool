@@ -27,7 +27,7 @@ void Usage() {
       "usage: bench-table generate --results-dir DIR --reference-machine KEY --catalog candidates.tsv\n"
       "                            [--diarize-catalog candidates/diarization.tsv] --weights-manifest MANIFEST.json\n"
       "                            --clip-file WAV [--clip-id ID] (--clip-corpus NAME --licences-tsv FILE | --clip-license ID)\n"
-      "                            [--clip-url https://...] [--engine-version REV] [--device cpu|gpu] [--machine KEY]...\n"
+      "                            [--clip-url https://...] [--engine-version REV] [--device cpu|gpu] [--variant whole|split] [--machine KEY]...\n"
       "                            --out bench-table.json\n"
       "       bench-table validate FILE [--werror]\n";
 }
@@ -88,6 +88,7 @@ int Generate(int argc, char** argv) {
   config.reference_machine = opt["--reference-machine"];
   config.engine_version = opt.count("--engine-version") ? opt["--engine-version"] : TINTO_BENCH_WHISPER_PIN;
   config.device = opt.count("--device") ? opt["--device"] : "";
+  config.variant = opt.count("--variant") ? opt["--variant"] : "whole";
   auto read = [&](const std::string& path, std::string* text) {
     if (ReadFile(path, text)) return true;
     std::cerr << "cannot read " << path << "\n";
@@ -139,7 +140,9 @@ int Generate(int argc, char** argv) {
     m.hardware.gpu = h.value("gpu", "");
     m.hardware.accel = h.value("accel", "");
     m.hardware.vram_mb = h.value("vram_mb", 0);
-    m.records = LoadRunRecords(root.string(), key);
+    // Reruns replace the older runs of their cell; the table is built from one variant (default: whole recording).
+    m.records = SelectVariant(ApplyRerunPrecedence(LoadRunRecords(root.string(), key), nullptr),
+                              opt.count("--variant") ? opt["--variant"] : "whole");
     config.machines.push_back(std::move(m));
   }
   std::string json_text;

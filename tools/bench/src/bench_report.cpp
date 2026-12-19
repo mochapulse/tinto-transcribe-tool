@@ -22,7 +22,7 @@ namespace {
 void Usage() {
   std::cerr << "usage: bench-report --results-dir DIR [--machine KEY] [--catalog candidates.tsv]\n"
                "                    [--diarize-catalog candidates/diarization.tsv] [--silver-reference FILE]\n"
-               "                    [--run-log FILE] [--out FILE]\n";
+               "                    [--run-log FILE] [--variant whole|split] [--out FILE]\n";
 }
 
 std::vector<std::string> NotEligible(const std::string& catalog, const std::string& diarize_catalog) {
@@ -53,7 +53,7 @@ std::vector<std::string> NotEligible(const std::string& catalog, const std::stri
 }  // namespace
 
 int main(int argc, char** argv) {
-  std::string results_dir, machine, catalog, diarize_catalog, out_path, silver_path, run_log_path;
+  std::string results_dir, machine, catalog, diarize_catalog, out_path, silver_path, run_log_path, variant = "whole";
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
     if (i + 1 >= argc) { Usage(); return 1; }
@@ -64,6 +64,7 @@ int main(int argc, char** argv) {
     else if (arg == "--diarize-catalog") diarize_catalog = value;
     else if (arg == "--silver-reference") silver_path = value;
     else if (arg == "--run-log") run_log_path = value;
+    else if (arg == "--variant") variant = value;
     else if (arg == "--out") out_path = value;
     else { Usage(); return 1; }
   }
@@ -100,13 +101,27 @@ int main(int argc, char** argv) {
     hardware.vram_mb = h.value("vram_mb", 0);
   }
   const std::vector<RunRecord> records = LoadRunRecords(results_dir, machine);
+  // Tables, picks and agreement use one variant, and a rerun replaces the older runs of its cell (the old records
+  // stay on disk and in the run log and index).
+  std::vector<std::string> superseded;
+  const std::vector<RunRecord> view = SelectVariant(ApplyRerunPrecedence(records, &superseded), variant);
   std::vector<Row> rows;
   std::string error;
-  if (!AggregateRows(records, &rows, &error)) {
+  if (!AggregateRows(view, &rows, &error)) {
     std::cerr << "error: " << error << "\n";
     return 1;
   }
   std::string markdown = RenderMarkdown(rows, hardware, NotEligible(catalog, diarize_catalog));
+  markdown += "## Variant and reruns\n\nThe tables and picks above use the **" + variant + "** variant (" +
+              (variant == "split" ? "pause-aligned chunks decoded one by one" : "the whole recording decoded in one pass") +
+              ").\n\n";
+  if (superseded.empty()) {
+    markdown += "No run was superseded by a rerun.\n\n";
+  } else {
+    markdown += "Runs superseded by a later run tagged `rerun` (kept on disk, excluded from the tables and picks): ";
+    for (std::size_t i = 0; i < superseded.size(); ++i) markdown += (i ? ", " : "") + superseded[i];
+    markdown += ".\n\n";
+  }
   {
     std::string silver;
     if (!silver_path.empty() && !ReadFile(silver_path, &silver)) {
@@ -115,7 +130,7 @@ int main(int argc, char** argv) {
     }
     Agreement agreement;
     std::string agreement_error;
-    if (ComputeAgreement(records, "A", silver, &agreement, &agreement_error)) {
+    if (ComputeAgreement(view, "A", silver, &agreement, &agreement_error)) {
       markdown += RenderAgreement(agreement, "A");
       if (!agreement_error.empty()) markdown += "Note: " + agreement_error + ".\n\n";
     }

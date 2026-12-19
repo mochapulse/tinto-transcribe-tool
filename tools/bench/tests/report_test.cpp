@@ -1,4 +1,5 @@
 // bench-report: aggregation, deciding tiers and the selection rule on hand-built records.
+#include <map>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -324,6 +325,47 @@ void TestAgreementAndTraceability() {
   CHECK(tables.find("run-a") != std::string::npos);
 }
 
+std::string WithSettings(const std::string& text, const std::map<std::string, std::string>& extra) {
+  json record = json::parse(text);
+  for (const auto& kv : extra) record["inputs"]["settings"][kv.first] = kv.second;
+  return record.dump();
+}
+
+void TestVariantAndRerun() {
+  // Records without a variant tag are the whole-audio variant.
+  const RunRecord whole = P(Rec("w1", "m/a", 100, "D", "clean", "public", "ok", 0.50, 0.2));
+  CHECK_EQ(whole.variant, std::string("whole"));
+  CHECK(whole.rerun.empty());
+  const RunRecord split = P(WithSettings(Rec("s1", "m/a", 100, "D", "clean", "public", "ok", 0.05, 0.3), {{"tag.variant", "split"}}));
+  CHECK_EQ(split.variant, std::string("split"));
+  const auto only_split = SelectVariant({whole, split}, "split");
+  CHECK_EQ(only_split.size(), static_cast<std::size_t>(1));
+  CHECK_EQ(only_split[0].run_id, std::string("s1"));
+  CHECK_EQ(SelectVariant({whole, split}, "whole").size(), static_cast<std::size_t>(1));
+
+  // A rerun supersedes the older runs of its own cell only; other models, conditions and variants are untouched.
+  const RunRecord old_run = P(Rec("o1", "m/a", 100, "D", "clean", "public", "ok", 0.10, 0.46));
+  const RunRecord rerun = P(WithSettings(Rec("n1", "m/a", 100, "D", "clean", "public", "ok", 0.10, 0.17), {{"tag.rerun", "idle-machine"}}));
+  const RunRecord other_model = P(Rec("o2", "m/b", 100, "D", "clean", "public", "ok", 0.10, 0.5));
+  const RunRecord other_cond = P(Rec("o3", "m/a", 100, "D", "snr0", "public", "ok", 0.10, 0.5));
+  const RunRecord other_variant = P(WithSettings(Rec("o4", "m/a", 100, "D", "clean", "public", "ok", 0.10, 0.5), {{"tag.variant", "split"}}));
+  std::vector<std::string> dropped;
+  const auto kept = ApplyRerunPrecedence({old_run, rerun, other_model, other_cond, other_variant}, &dropped);
+  CHECK_EQ(dropped.size(), static_cast<std::size_t>(1));
+  CHECK_EQ(dropped[0], std::string("o1"));
+  CHECK_EQ(kept.size(), static_cast<std::size_t>(4));
+  const auto rows = Rows(SelectVariant(kept, "whole"));
+  for (const Row& row : rows) {
+    if (row.model_id == "m/a" && row.condition == "clean") {
+      CHECK_EQ(row.runs, 1);
+      CHECK(row.rtf_median < 0.2);
+    }
+  }
+  // Without any rerun nothing is dropped.
+  CHECK_EQ(ApplyRerunPrecedence({old_run, other_model}, &dropped).size(), static_cast<std::size_t>(2));
+  CHECK(dropped.empty());
+}
+
 }  // namespace
 
 int main() {
@@ -335,6 +377,7 @@ int main() {
   TestIncomplete();
   TestNoneFitAndDiarization();
   TestMarkdown();
+  TestVariantAndRerun();
   TestAgreementAndTraceability();
   TEST_MAIN_END();
 }

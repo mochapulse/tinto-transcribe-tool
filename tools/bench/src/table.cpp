@@ -340,6 +340,7 @@ bool BuildBenchTableJson(const TableConfig& config, std::string* json_text, std:
   ordered doc = {{"schema_version", kBenchTableSchemaVersion}, {"generated", newest_started},
                  {"tinto_version", tinto_version}, {"provisional", ref.deciding.provisional},
                  {"deciding_tiers", ref.deciding.tiers}, {"deciding_label", ref.deciding.label},
+                 {"selection_variant", config.variant},
                  {"reference_machine", config.reference_machine}, {"machines", machines},
                  {"records", {{"count", run_ids.size()}, {"sha256", Sha256Hex(joined)}}},
                  {"probe", probe}, {"candidates", candidates}};

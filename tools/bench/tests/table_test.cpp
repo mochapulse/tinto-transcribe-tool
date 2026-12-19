@@ -156,6 +156,7 @@ void TestGenerate() {
   CHECK_EQ(doc["tinto_version"].get<std::string>(), std::string("0.2.0"));
   CHECK(doc["provisional"].get<bool>());  // no tier B
   CHECK_EQ(doc["deciding_tiers"].dump(), std::string("[\"D\",\"C\"]"));
+  CHECK_EQ(doc["selection_variant"].get<std::string>(), std::string("whole"));
   CHECK_EQ(doc["records"]["count"].get<int>(), 10);
 
   const auto* small = Find(table, "ggml-small-q5_1");
