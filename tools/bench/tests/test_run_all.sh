@@ -115,6 +115,17 @@ if [ -n "$select_lang" ] && [ -x "$select_lang" ] && command -v ffmpeg >/dev/nul
   [ -f "$tmp/tb/tierB-talk1.wav" ] || fail "tierB-talk1.wav missing"
   [ "$(wc -l < "$tmp/tb/tierB-talk1.ref.txt" | tr -d ' ')" = 2 ] || fail "excerpt should hold the 2 segments ending within 25 s"
   grep -qx 'tier=B' "$tmp/tb/tierB-talk1.tags" || fail "tier B tag missing"
+  # A failure of the second select_lang call (the excerpt English share) must fail the hook, not be masked.
+  cat > "$tmp/flaky-select" <<FLAKY
+#!/usr/bin/env bash
+n=\$(cat "$tmp/select.count" 2>/dev/null || echo 0); echo \$((n + 1)) > "$tmp/select.count"
+[ "\$n" -ge 1 ] && exit 9
+exec "$select_lang" "\$@"
+FLAKY
+  chmod +x "$tmp/flaky-select"; rm -rf "$tmp/tb2"
+  if TALKS=2 EXCERPT_SECONDS=25 SELECT_LANG="$tmp/flaky-select" "$scripts/prepare-tier-b.sh" "$tmp/mtedx" "$tmp/tb2" >/dev/null 2>&1; then
+    fail "a failing excerpt-share select_lang must make prepare-tier-b.sh exit nonzero"
+  fi
   d="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$tmp/tb/tierB-talk1.wav")"
   awk -v d="$d" 'BEGIN{exit !(d > 19.5 && d < 20.5)}' || fail "excerpt duration should be 20 s, got $d"
 else

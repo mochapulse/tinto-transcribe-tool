@@ -44,7 +44,7 @@ while IFS= read -r talk && [ "$made" -lt "$talks" ]; do
 done < "$work/selected.txt"
 if [ "$made" -gt 0 ]; then
   "$select_lang" --in "$work/excerpts.tsv" --report "$work/excerpt-report.tsv" --summary "$work/excerpt-summary.json" \
-    --min-tokens 1 >/dev/null || true
+    --min-tokens 1 >/dev/null
   "$here/../../data/verify.sh" durations "$work/excerpt-durations.tsv" >/dev/null || echo "tier B: WARNING excerpt duration check failed" >&2
   echo "tier B: English-term share of the excerpts $(jq -r .english_term_share "$work/excerpt-summary.json")"
 fi

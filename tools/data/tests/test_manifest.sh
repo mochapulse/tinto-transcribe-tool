@@ -51,6 +51,7 @@ if command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null; then
   out="$("$tools/verify.sh" durations "$tmp/d_tail.tsv" 1 --covered)" || fail "--covered should accept an untranscribed tail"
   case "$out" in *"1 of 1 audio files run longer"*) ;; *) fail "--covered should count the tail";; esac
   "$tools/verify.sh" durations "$tmp/d_tail.tsv" --covered >/dev/null || fail "--covered as second argument"
+  "$tools/verify.sh" durations "$tmp/d_ok.tsv" 1 --covered >/dev/null || fail "--covered still tolerates audio up to 1 s shorter than its reference"
   if "$tools/verify.sh" durations "$tmp/d_bad.tsv" 1 --covered >/dev/null; then fail "reference outrunning the audio should fail with --covered"; fi
 fi
 echo "test_manifest: all checks passed"

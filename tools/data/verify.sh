@@ -7,7 +7,7 @@
 #   verify.sh durations FILE.tsv [TOL=1] [--covered]
 #                                            lines "audio_path<TAB>reference_end_seconds"; |audio - reference| <= TOL s.
 #                                            --covered: the audio may run longer than its reference (untranscribed
-#                                            intro/outro, as in mTEDx talks) but must never be shorter than it.|audio - reference| <= TOL s
+#                                            intro/outro, as in mTEDx talks) but may be shorter by at most TOL s.
 #   verify.sh licences                       no file exists for a corpus whose licence is not "verified"
 set -eu
 . "$(dirname "${BASH_SOURCE[0]}")/common.sh"
