@@ -364,6 +364,9 @@ bool ReadClip(const fs::path& path, std::vector<float>& samples, std::string& er
   return true;
 }
 
+// The calibration clip is Spanish (see the table's probe.clip_id) and the benchmark measured with "es".
+constexpr const char* kProbeLanguage = "es";
+
 class WhisperProbeRunner : public IProbeRunner {
  public:
   explicit WhisperProbeRunner(const Profile& hw) : device_(hw.accel == "cpu" ? "cpu" : "gpu") {}
@@ -376,7 +379,9 @@ class WhisperProbeRunner : public IProbeRunner {
     }
     std::vector<float> samples;
     if (!ReadClip(clip, samples, error)) return false;
-    auto transcriber = MakeWhisperTranscriber(model.string(), "auto", 0);
+    // The table's reference RTFs were measured with a fixed language (the benchmark runner uses "es");
+    // "auto" adds a language-detection pass per window and inflated the probe RTF by about 1.8x.
+    auto transcriber = MakeWhisperTranscriber(model.string(), kProbeLanguage, 0);
     const auto start = std::chrono::steady_clock::now();
     const auto transcript =
         transcriber->Transcribe(samples.data(), samples.size(), 16000, [] { return false; });
