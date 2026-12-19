@@ -40,3 +40,7 @@ endif()
 if(BASH_PROGRAM)
   add_test(NAME mtedx_prepare COMMAND ${BASH_PROGRAM} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_mtedx_prepare.sh $<TARGET_FILE:select_lang>)
 endif()
+
+if(BASH_PROGRAM)
+  add_test(NAME extract COMMAND ${BASH_PROGRAM} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_extract.sh)
+endif()
