@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdio>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -23,8 +24,46 @@ namespace tinto {
 
 namespace fs = std::filesystem;
 
+#ifdef _WIN32
+// miniaudio opens files with _wfopen_s, which uses the "secure" sharing mode: a file open for writing
+// cannot be read by anyone else, and a file open for reading cannot be written. Jobs need the opposite
+// (a transcribe or diarize process reads audio.wav while the record stage appends to it), so on Windows
+// the files are opened with explicit sharing and handed to miniaudio through its callback interface.
+#include <share.h>
+
+namespace {
+ma_result FileWrite(ma_encoder* encoder, const void* data, std::size_t size, std::size_t* written) {
+  *written = std::fwrite(data, 1, size, static_cast<FILE*>(encoder->pUserData));
+  return *written == size ? MA_SUCCESS : MA_ERROR;
+}
+
+int SeekWhence(ma_seek_origin origin) {
+  return origin == ma_seek_origin_start ? SEEK_SET
+         : origin == ma_seek_origin_current ? SEEK_CUR : SEEK_END;
+}
+
+ma_result FileSeek(ma_encoder* encoder, ma_int64 offset, ma_seek_origin origin) {
+  return _fseeki64(static_cast<FILE*>(encoder->pUserData), offset, SeekWhence(origin)) == 0
+             ? MA_SUCCESS : MA_ERROR;
+}
+
+ma_result DecoderRead(ma_decoder* decoder, void* out, std::size_t size, std::size_t* read) {
+  *read = std::fread(out, 1, size, static_cast<FILE*>(decoder->pUserData));
+  return MA_SUCCESS;
+}
+
+ma_result DecoderSeek(ma_decoder* decoder, ma_int64 offset, ma_seek_origin origin) {
+  return _fseeki64(static_cast<FILE*>(decoder->pUserData), offset, SeekWhence(origin)) == 0
+             ? MA_SUCCESS : MA_ERROR;
+}
+}  // namespace
+#endif
+
 struct WavWriter::Impl {
   ma_encoder encoder{};
+#ifdef _WIN32
+  FILE* file = nullptr;
+#endif
   bool open = false;
   std::uint32_t channels = 1;
   std::uint64_t frames = 0;
@@ -44,8 +83,13 @@ bool WavWriter::Open(const std::string& path, std::uint32_t sample_rate,
 
   ma_result result;
 #ifdef _WIN32
-  const std::wstring wpath = fs::path(path).wstring();
-  result = ma_encoder_init_file_w(wpath.c_str(), &config, &impl_->encoder);
+  impl_->file = _wfsopen(fs::path(path).c_str(), L"wb", _SH_DENYWR);
+  if (!impl_->file) return false;
+  result = ma_encoder_init(FileWrite, FileSeek, impl_->file, &config, &impl_->encoder);
+  if (result != MA_SUCCESS) {
+    std::fclose(impl_->file);
+    impl_->file = nullptr;
+  }
 #else
   result = ma_encoder_init_file(path.c_str(), &config, &impl_->encoder);
 #endif
@@ -114,6 +158,10 @@ bool WavWriter::Commit() {
 void WavWriter::Close() {
   if (!impl_ || !impl_->open) return;
   ma_encoder_uninit(&impl_->encoder);
+#ifdef _WIN32
+  if (impl_->file) std::fclose(impl_->file);
+  impl_->file = nullptr;
+#endif
   impl_->open = false;
 }
 
@@ -121,14 +169,25 @@ std::vector<float> ReadMonoWav(const fs::path& path) {
   ma_decoder decoder{};
   const auto cfg = ma_decoder_config_init(ma_format_f32, 1, kCaptureSampleRate);
 #ifdef _WIN32
-  const auto result = ma_decoder_init_file_w(path.c_str(), &cfg, &decoder);
+  FILE* file = _wfsopen(path.c_str(), L"rb", _SH_DENYNO);
+  if (!file) throw std::runtime_error("cannot read audio file");
+  const auto result = ma_decoder_init(DecoderRead, DecoderSeek, file, &cfg, &decoder);
+  if (result != MA_SUCCESS) std::fclose(file);
 #else
   const auto result = ma_decoder_init_file(path.c_str(), &cfg, &decoder);
 #endif
   if (result != MA_SUCCESS) throw std::runtime_error("cannot read audio file");
   struct DecoderGuard {
     ma_decoder* decoder;
-    ~DecoderGuard() { ma_decoder_uninit(decoder); }
+    ~DecoderGuard() {
+#ifdef _WIN32
+      FILE* file = static_cast<FILE*>(decoder->pUserData);
+      ma_decoder_uninit(decoder);
+      if (file) std::fclose(file);
+#else
+      ma_decoder_uninit(decoder);
+#endif
+    }
   } guard{&decoder};
 
   ma_uint64 frames = 0;
