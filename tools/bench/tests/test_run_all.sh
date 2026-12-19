@@ -28,14 +28,20 @@ item tierB-talk B
 cat > "$tmp/fake-bench" <<'FAKE'
 #!/usr/bin/env bash
 runner="$1"; wav="$2"; shift 3
-model="sherpa-fake"; results=""
+model="sherpa-fake"; results=""; settings=""
 while [ $# -gt 0 ]; do
-  case "$1" in --model-id) model="$2"; shift 2;; --results-dir) results="$2"; shift 2;; *) shift;; esac
+  case "$1" in
+    --model-id) model="$2"; shift 2;;
+    --results-dir) results="$2"; shift 2;;
+    --split-sec) settings="$settings\"tag.variant\":\"split\",\"chunking\":\"$2\","; shift 2;;
+    --tag) case "$2" in rerun=*) settings="$settings\"tag.rerun\":\"${2#rerun=}\","; esac; shift 2;;
+    *) shift;;
+  esac
 done
 status=ok; [ "${FAKE_DNF:-}" = "$model" ] && status=does-not-fit
 mkdir -p "$results/m-fake/runs"
-printf '{"runner":"%s","status":"%s","inputs":{"model":{"id":"%s"},"audio_name":"%s"}}\n' \
-  "$runner" "$status" "$model" "$(basename "$wav")" > "$results/m-fake/runs/$(date +%s%N)-$RANDOM.json"
+printf '{"runner":"%s","status":"%s","inputs":{"model":{"id":"%s"},"audio_name":"%s","settings":{%s"x":"y"}}}\n' \
+  "$runner" "$status" "$model" "$(basename "$wav")" "$settings" > "$results/m-fake/runs/$(date +%s%N)-$RANDOM.json"
 [ "$status" = ok ] || exit 2
 FAKE
 chmod +x "$tmp/fake-bench"
@@ -61,6 +67,22 @@ a="$(grep -l '"tierA-real.wav"' "$tmp"/res/m-fake/runs/*.json | xargs grep -l '"
 # Resume: nothing left to do, nothing added.
 "$scripts/run-all.sh" "$tmp/tiers" "$tmp/res" | grep -q 'executed=0 failures=0' || fail "resume must execute 0"
 [ "$(count)" = 13 ] || fail "resume changed the record count"
+
+# VARIANT=split: whisper only (no diarization), counted apart from the whole-recording runs, resumable.
+[ "$(VARIANT=split "$scripts/run-all.sh" "$tmp/tiers" "$tmp/res" --dry-run | grep -c '^PLAN')" = 10 ] \
+  || fail "split dry run should plan 2 models x (3+1+1) whisper runs only"
+VARIANT=split "$scripts/run-all.sh" "$tmp/tiers" "$tmp/res" --only-tier B | grep -q 'executed=2 failures=0' || fail "split B should execute 2"
+VARIANT=split "$scripts/run-all.sh" "$tmp/tiers" "$tmp/res" --only-tier B | grep -q 'executed=0' || fail "split resume must execute 0"
+[ "$(grep -l '"tag.variant":"split"' "$tmp"/res/m-fake/runs/*.json | wc -l | tr -d ' ')" = 2 ] || fail "2 split records expected"
+grep -h '"tag.variant":"split"' "$tmp"/res/m-fake/runs/*.json | grep -q '"chunking":"20"' || fail "default SPLIT_SEC is 20"
+"$scripts/run-all.sh" "$tmp/tiers" "$tmp/res" | grep -q 'executed=0 failures=0' || fail "split runs must not satisfy the whole variant"
+if VARIANT=other "$scripts/run-all.sh" "$tmp/tiers" "$tmp/res" --dry-run >/dev/null 2>&1; then fail "unknown VARIANT must fail"; fi
+
+# RERUN=label: new whisper runs next to the old ones, tagged, counted separately, resumable; no diarization.
+RERUN=idle "$scripts/run-all.sh" "$tmp/tiers" "$tmp/res" --only-tier B | grep -q 'executed=2 failures=0' || fail "rerun B should execute 2"
+RERUN=idle "$scripts/run-all.sh" "$tmp/tiers" "$tmp/res" --only-tier B | grep -q 'executed=0' || fail "rerun resume must execute 0"
+[ "$(grep -l '"tag.rerun":"idle"' "$tmp"/res/m-fake/runs/*.json | wc -l | tr -d ' ')" = 2 ] || fail "2 rerun records expected"
+[ "$(RERUN=idle "$scripts/run-all.sh" "$tmp/tiers" "$tmp/res" --dry-run | grep -c '^PLAN.*sherpa')" = 0 ] || fail "rerun must not plan diarization"
 
 # A model recorded as does-not-fit is tried once per item, not repeated.
 rm -rf "$tmp/res"; mkdir "$tmp/res"

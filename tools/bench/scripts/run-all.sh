@@ -10,7 +10,10 @@
 #
 # Usage: run-all.sh TIERS_DIR RESULTS_DIR [--dry-run] [--only-tier T]... [--only-model ID]...
 # Environment: BENCH_RUN (bench-run binary, required unless --dry-run), TINTO_WEIGHTS (default
-#   ~/tinto-weights), REPEATS (default 3), SEG / EMB (sherpa model files), DIAR_THREADS (default 4).
+#   ~/tinto-weights), REPEATS (default 3), SEG / EMB (sherpa model files), DIAR_THREADS (default 4),
+#   VARIANT (whole, the default, or split: whisper decodes pause-aligned chunks of SPLIT_SEC seconds, default 20),
+#   RERUN (a label: whisper runs are tagged rerun=LABEL and counted separately, so a repeat on an idle machine is
+#   recorded next to the older runs, which stay on disk; bench-report and bench-table prefer the rerun).
 # A chronological log of every attempt (including failures) is appended to RESULTS_DIR/run-log.txt.
 # Exit code: 0 all runs recorded or skipped, 1 at least one bench-run failed (not recorded).
 set -u
@@ -29,6 +32,11 @@ while [ $# -gt 0 ]; do
 done
 weights="${TINTO_WEIGHTS:-$HOME/tinto-weights}"
 repeats="${REPEATS:-3}"; diar_threads="${DIAR_THREADS:-4}"
+variant="${VARIANT:-whole}"; split_sec="${SPLIT_SEC:-20}"; rerun="${RERUN:-}"
+case "$variant" in whole|split) ;; *) echo "error: VARIANT must be whole or split" >&2; exit 1;; esac
+extra=()
+[ "$variant" = split ] && extra+=(--split-sec "$split_sec")
+[ -n "$rerun" ] && extra+=(--tag "rerun=$rerun")
 bench="${BENCH_RUN:-}"
 [ "$dry" = 1 ] || [ -x "$bench" ] || { echo "error: set BENCH_RUN to the bench-run binary" >&2; exit 1; }
 command -v jq >/dev/null || { echo "error: jq is required" >&2; exit 1; }
@@ -38,14 +46,16 @@ log() { local line; line="$(date -u +%FT%TZ) $*"; echo "$line"; [ "$dry" = 1 ] |
 in_list() { local needle="$1"; shift; [ $# -eq 0 ] && return 0; local x; for x in "$@"; do [ "$x" = "$needle" ] && return 0; done; return 1; }
 tag_value() { sed -n "s/^$2=//p" "$1" | head -1; }
 
-# index: one line per recorded run: runner<TAB>model id<TAB>audio name<TAB>status
+# index: one line per recorded run: runner<TAB>model id<TAB>audio name<TAB>status<TAB>variant<TAB>rerun label
 refresh_index() {
   index="$(find "$results" -path '*/runs/*.json' -print0 2>/dev/null |
-    xargs -0 -r jq -r '[.runner, .inputs.model.id, .inputs.audio_name, .status] | @tsv' 2>/dev/null || true)"
+    xargs -0 -r jq -r '[.runner, .inputs.model.id, .inputs.audio_name, .status, (.inputs.settings["tag.variant"] // "whole"), (.inputs.settings["tag.rerun"] // "")] | @tsv' 2>/dev/null || true)"
 }
-recorded() {  # recorded RUNNER MODEL AUDIO -> prints "<count> <does-not-fit 0|1>"
-  printf '%s\n' "$index" | awk -F'\t' -v r="$1" -v m="$2" -v a="$3" \
-    '$1==r && (m=="*" || $2==m) && $3==a { n++; if ($4=="does-not-fit") d=1 } END { print n+0, d+0 }'
+recorded() {  # recorded RUNNER MODEL AUDIO -> prints "<count> <does-not-fit 0|1>" for the current variant and rerun label
+  local v=whole rr=""
+  if [ "$1" = whisper ]; then v="$variant"; rr="$rerun"; fi  # only whisper runs have variants and reruns
+  printf '%s\n' "$index" | awk -F'\t' -v r="$1" -v m="$2" -v a="$3" -v v="$v" -v rr="$rr" \
+    '$1==r && (m=="*" || $2==m) && $3==a && $5==v && $6==rr { n++; if ($4=="does-not-fit") d=1 } END { print n+0, d+0 }'
 }
 
 # Eligible transcription models with weights present, ascending by file size.
@@ -103,7 +113,7 @@ for entry in "${models[@]+"${models[@]}"}"; do
     needed=1; [ "$tier" = A ] && needed="$repeats"
     mapfile -t targs < <(tag_args "$tags")
     run_one whisper "$id" "$item" "$needed" -- "$bench" whisper "$tiers/$item.wav" "$tiers/$item.ref.txt" \
-      --model-file "$file" --model-id "$id" --results-dir "$results" "${targs[@]}"
+      --model-file "$file" --model-id "$id" --results-dir "$results" "${targs[@]}" "${extra[@]+"${extra[@]}"}"
   done
 done
 
@@ -111,6 +121,7 @@ done
 for item in "${items[@]+"${items[@]}"}"; do
   tags="$tiers/$item.tags"
   [ "$(tag_value "$tags" diarize)" = yes ] || continue
+  if [ "$variant" != whole ] || [ -n "$rerun" ]; then continue; fi  # variants and reruns concern whisper runs only
   seg="${SEG:-$weights/sherpa-onnx-pyannote-segmentation-3-0/model.int8.onnx}"
   emb="${EMB:-$weights/sherpa-onnx-baseline/nemo_en_titanet_small.onnx}"
   [ -f "$seg" ] && [ -f "$emb" ] || { log "skip diarization on $item: sherpa models missing"; continue; }
