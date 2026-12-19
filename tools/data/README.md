@@ -45,4 +45,5 @@ done
   applications), while the Hugging Face mirror says CC-BY-SA-3.0. The conflict keeps it `unverified`.
 - AMI and Bangor are distributed as Parquet on Hugging Face; decoding them needs a Parquet reader, which is
   outside this tooling (no Python). The AMI shards are stored untouched.
+- `hours` in the manifest is the sum of per-file audio durations (DEMAND counts all 16 channels).
 - DEMAND: the record text says CC BY-SA 3.0 and its metadata field says CC BY 4.0; both allow local scoring.
