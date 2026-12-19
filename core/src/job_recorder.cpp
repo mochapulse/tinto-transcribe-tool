@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "tinto/capture.hpp"
+#include "tinto/job_update.hpp"
 
 namespace tinto {
 
@@ -15,11 +16,7 @@ JobRecorder::JobRecorder(std::string job_id, std::int64_t session_start_utc_ms)
 JobRecorder::~JobRecorder() { Close(JobState::kPaused); }
 
 bool JobRecorder::UpdateJob(const std::function<bool(Job&)>& edit) {
-  std::lock_guard<std::mutex> guard(job_mutex_);
-  auto job = jobs::LoadJob(id_);
-  if (!job) return false;
-  if (!edit(*job)) return false;
-  return jobs::SaveJob(*job);
+  return jobs::UpdateJob(id_, edit);
 }
 
 bool JobRecorder::Open() {
