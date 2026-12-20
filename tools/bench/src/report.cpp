@@ -205,7 +205,7 @@ Deciding DecidingTiers(const std::set<std::string>& available) {
   std::string names;
   for (const auto& t : d.tiers) names += (names.empty() ? "" : "+") + t;
   if (d.tiers.empty()) d.label = "no deciding tier available";
-  else d.label = has_b ? "tiers " + names : "provisional: tiers " + names + " (tier B not available)";
+  else d.label = has_b ? (d.tiers.size() > 1 ? "tiers " : "tier ") + names : "provisional: tiers " + names + " (tier B not available)";
   return d;
 }
 

@@ -338,7 +338,13 @@ void TestRealTable(const std::string& path) {
   std::string error;
   CHECK(tinto::ParseBenchTable(text, table, error));
   const json doc = json::parse(text);
-  CHECK(doc["provisional"].get<bool>());  // tiers D+C until tier B exists
+  // Final table: tier B exists, so it is not provisional; the whole variant decides and two models are excluded on purpose.
+  CHECK(!doc["provisional"].get<bool>());
+  CHECK_EQ(doc["deciding_label"].get<std::string>(), std::string("tiers B+C"));
+  CHECK_EQ(doc["selection_variant"].get<std::string>(), std::string("whole"));
+  CHECK_EQ(doc["excluded_models"].size(), std::size_t(2));
+  CHECK(Find(table, "ggml-large-v3") == nullptr);
+  CHECK(Find(table, "ggml-large-v3-q5_0") == nullptr);
   CHECK_EQ(table.probe.id, std::string("ggml-base-q5_1"));
   CHECK_EQ(table.probe.clip_sha256.size(), std::size_t(64));
   CHECK_EQ(table.probe.clip_license, std::string("CC-BY-SA-4.0"));
