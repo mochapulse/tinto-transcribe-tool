@@ -69,6 +69,7 @@ tinto::Profile Hardware(int ram_gb, int vram_mb, const char* accel, int cores) {
   p.ram_gb = ram_gb;
   p.vram_mb = vram_mb;
   p.accel = accel;
+  p.gpu_backend_available = p.accel != "cpu";
   p.cores_physical = cores;
   return p;
 }
@@ -81,6 +82,22 @@ std::string PickId(const tinto::BenchTable& t, const tinto::StageSelection& s) {
 
 int main() {
   using tinto::BenchTable;
+
+  {
+    auto gpu = Candidate("gpu", "transcription", "gpu", 0.1, 1, 100, 0.1, 1);
+    json only = BaseTable();
+    only["candidates"].push_back(gpu);
+    BenchTable parsed;
+    std::string error;
+    Check(Parse(only, parsed, error), "GPU fixture parses");
+    tinto::Profile unavailable;
+    unavailable.ram_gb = 8;
+    unavailable.vram_mb = 4096;
+    unavailable.accel = "cuda";
+    Check(!tinto::FitsHardware(parsed.candidates[0], unavailable), "GPU requires verified backend");
+    unavailable.gpu_backend_available = true;
+    Check(tinto::FitsHardware(parsed.candidates[0], unavailable), "verified GPU backend can fit");
+  }
 
   // A table with three transcription candidates and two diarization candidates.
   json doc = BaseTable();
@@ -203,9 +220,31 @@ int main() {
     Check(!Parse(with_url, t, error) && error.find("clip_url") != std::string::npos,
           "a non-https clip_url is rejected: " + error);
     json bad = BaseTable();
-    bad["schema_version"] = 2;
+    bad["schema_version"] = 3;
     Check(!Parse(bad, t, error) && error.find("schema_version") != std::string::npos,
           "rejects an unknown schema version: " + error);
+    json v2 = BaseTable();
+    v2["schema_version"] = 2;
+    v2["candidates"].push_back(Candidate("x", "transcription", "cpu", 0.1, 1, 0, 1, 1));
+    v2["candidates"].push_back(Candidate("x", "transcription", "gpu", 0.1, 1, 1, 1, 1));
+    Check(Parse(v2, t, error) && t.schema_version == 2 && t.candidates.size() == 2,
+          "v2 accepts distinct devices for one model: " + error);
+    auto inconsistent = v2;
+    inconsistent["candidates"][1]["sha256"] = std::string(64, 'b');
+    Check(!Parse(inconsistent, t, error) && error.find("identity") != std::string::npos,
+          "v2 rejects inconsistent model weights: " + error);
+    inconsistent = v2;
+    inconsistent["candidates"][1]["kind"] = "diarization";
+    inconsistent["candidates"][1]["der"] = 0.1;
+    Check(!Parse(inconsistent, t, error) && error.find("identity") != std::string::npos,
+          "v2 rejects inconsistent model kinds: " + error);
+    v2["candidates"].push_back(v2["candidates"][0]);
+    Check(!Parse(v2, t, error) && error.find("duplicate") != std::string::npos,
+          "v2 rejects duplicate model/device pair: " + error);
+    v2["candidates"].erase(2);
+    v2["schema_version"] = 1;
+    Check(!Parse(v2, t, error) && error.find("duplicate") != std::string::npos,
+          "v1 retains unique model IDs: " + error);
     bad = BaseTable();
     bad.erase("probe");
     Check(!Parse(bad, t, error) && error.find("probe") != std::string::npos,

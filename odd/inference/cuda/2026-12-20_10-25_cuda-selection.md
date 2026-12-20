@@ -92,7 +92,8 @@ Workstations: `/tmp/drbe-agents/tinto-cuda/`; builds and large caches may use a 
 
 - Wave 1: T1 (environment investigation), T2 (table representation) and T4a (utilization
   sampling) are independent. T1 touches isolated tooling and hardware only. T2 touches table
-  parser/generator, calibration consumers, their headers and tests. T4a is delivered in two
+  parser/generator, calibration consumers, their headers and tests, and the existing no-engine
+  `cli-json` fixture needed for its full-suite verification. T4a is delivered in two
   independently verifiable slices: benchmark utilization sampler and persisted evidence first;
   CPU limits and model-selection enforcement after those interfaces integrate. GPU execution is
   serialized under T1.
@@ -133,6 +134,8 @@ Workstations: `/tmp/drbe-agents/tinto-cuda/`; builds and large caches may use a 
   and timing precision before measurement; do not exclude on shorter peaks. Report measured
   utilization and its limits, and use CPU when no GPU candidate qualifies. Test the boundary,
   reset, missing samples, selection and reporting with fixtures and verify on actual hardware. Do not represent the 80% memory fit gate as a compute limit.
+- [ ] T5a — Propagate inference backend errors and fail the stage without writing or checkpointing
+  a failed window. Verify a backend failure and resume retries exactly that window.
 - [ ] T5 — Implement safe CPU retry for CUDA initialization failure and out-of-memory; classify
   failures so unrelated errors and cancellation are not retried. Verify retries, checkpoint and
   immutable run metadata with injected failures, stop/resume and concurrent stage tests; run a
@@ -179,3 +182,18 @@ Questions for the maintainer before implementation:
 
 Execution authorized for revision 4 on 2026-12-20. Prerequisite investigation is in progress; no CUDA
 benchmark or release has yet been completed.
+
+#### Review log
+
+| ID | Task | Round | Commit range | Verdict | Severity | Finding | Resolution |
+|---|---|---|---|---|---|---|---|
+| R1 | T4a.1 | 1 | `6f56b0d..559d7c9` | FAIL | blocker | Persistence of timestamped GPU samples in generated records was not verified by an executed check; reviewer build did not finish. | repeated in round 2; build configuration did not finish |
+| R2 | T4a.1 | 2 | `6f56b0d..4992e85` | FAIL | blocker | Persistence test remained unverified because reviewer build configuration did not finish. | open; investigate build prerequisites |
+| R3 | T2 | 1 | `6f56b0d..73f581d` | FAIL | blocker | GPU fit trusts detected profile without verified backend capability; `cli-json` fails in no-whisper build; historical profile and v2 serialization not verified. | fixed in `35d2c9d` and `c223f1c`, awaiting round 2 |
+| R4 | T5a | 1 | `329f708..4b37346` | FAIL | blocker | Real Whisper error propagation not executed; no-whisper `cli-json` fails. | open; `cli-json` fix in T2 branch |
+| R5 | T2 | 2 | `6f56b0d..c223f1c` | FAIL | blocker | Review CMake configuration did not complete; functional criteria unverified. | open; prepare reproducible offline build |
+| R6 | T2 | 3 | `6f56b0d..c223f1c` | FAIL | blocker | Generator conflates Metal, Vulkan and ROCm records with CUDA as generic GPU. | fixed in `7ef47c2`, awaiting independent review |
+| R7 | T2 | 4 | `6f56b0d..7ef47c2` | FAIL | major | No-engine `cli-json` fixture was outside listed T2 boundary; test configuration did not finish. | boundary clarified; offline build prepared |
+| R8 | T4a.1 | 3 | `6f56b0d..4992e85` | FAIL | blocker | Sampling tests passed but pre-existing no-whisper `cli-json` test failed. | pending T2 fix integration |
+| R9 | T2 | 5 | `6f56b0d..1baa6bf` | FAIL | blocker | 39/39 tests passed, but changed tests were not checked against base. | open |
+| R10 | T2 | 6 | `6f56b0d..1baa6bf` | PASS | - | 39/39 tests passed in no-whisper build; changed test fails to compile against base. | verified; Whisper build pending integration |
