@@ -61,6 +61,13 @@ jobs:
         run: |
           find build -type f \( -path "*/logs/*" -o -name "*.log" \) -not -path "*/_deps/*" -not -path "*/CMakeFiles/*" -print0 \
             | while IFS= read -r -d "" file; do echo "::group::$file"; tail -n 200 "$file" || true; echo "::endgroup::"; done
+      - name: Test CUDA staging script (Linux)
+        if: matrix.platform == 'linux'
+        run: bash tests/package-cuda.sh
+      - name: Test CUDA staging script (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: ./tests/package-cuda.ps1
       - run: cmake --install build --config Release --prefix stage --component TintoRuntime
       - name: Package and smoke test Linux
         if: matrix.platform == 'linux'
