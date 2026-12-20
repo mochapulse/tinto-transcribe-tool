@@ -29,6 +29,13 @@ if(TINTO_WITH_WHISPER AND GGML_BACKEND_DL)
   install(TARGETS whisper ggml ggml-base ggml-cpu
     RUNTIME DESTINATION . COMPONENT TintoRuntime
     LIBRARY DESTINATION lib COMPONENT TintoRuntime)
+  if(TARGET ggml-cuda)
+    install(TARGETS ggml-cuda RUNTIME DESTINATION . COMPONENT TintoRuntime
+      LIBRARY DESTINATION lib COMPONENT TintoRuntime)
+    if(UNIX)
+      set_target_properties(ggml-cuda PROPERTIES INSTALL_RPATH "$ORIGIN")
+    endif()
+  endif()
   if(UNIX)
     set_target_properties(tinto PROPERTIES INSTALL_RPATH "$ORIGIN/lib")
     set_target_properties(whisper ggml ggml-base ggml-cpu PROPERTIES INSTALL_RPATH "$ORIGIN")
