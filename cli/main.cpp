@@ -2,7 +2,7 @@
 //
 // Staged-job command surface (see odd/pipeline/staged-jobs):
 //   tinto init | record | jobs | status | start | stop | resume | align |
-//   health | doctor | help
+//   health | doctor | serve | help
 
 #include <string>
 #include <vector>

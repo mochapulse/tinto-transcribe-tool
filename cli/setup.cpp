@@ -2,10 +2,12 @@
 #include <iostream>
 
 #include "cli.hpp"
+#include "tinto/app/serialization.hpp"
 
 namespace tinto::cli {
 
-int Init(tinto::app::App& app, const std::string& command, const std::vector<std::string>& rest) {
+int Init(tinto::app::App& app, const std::string& command, const std::vector<std::string>& rest,
+         bool json) {
   tinto::app::SetupRequest request;
   request.calibrate_only = command == "calibrate";
   const bool allow_skip = command == "init";
@@ -22,9 +24,16 @@ int Init(tinto::app::App& app, const std::string& command, const std::vector<std
   }
 
   tinto::app::Progress progress;
-  progress.log = &std::cout;
+  progress.log = json ? &std::cerr : &std::cout;
   progress.warning = [](const std::string& warning) { std::cerr << warning << "\n"; };
-  const auto result = app.Setup(request, progress);
+  auto result = app.Setup(request, progress);
+  if (json) {
+    if (result.outcome.ok() && !request.skip_models && !request.calibrate_only) {
+      result.outcome = app.InstallModels(progress);
+    }
+    std::cout << tinto::app::ToJson(result) << "\n";
+    return Finish(result.outcome);
+  }
   if (!result.outcome.ok()) return Finish(result.outcome);
 
   const auto& p = result.profile;

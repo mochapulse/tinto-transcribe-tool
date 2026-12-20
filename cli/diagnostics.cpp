@@ -3,12 +3,18 @@
 #include <iostream>
 
 #include "cli.hpp"
+#include "tinto/app/serialization.hpp"
 
 namespace tinto::cli {
 
-int Diagnostics(tinto::app::App& app, bool detailed) {
+int Diagnostics(tinto::app::App& app, bool detailed, bool json) {
   const char* command = detailed ? "doctor" : "health";
   const auto r = app.Health({detailed});
+  if (json) {
+    std::cout << tinto::app::ToJson(r) << "\n";
+    if (!r.outcome.ok() && !r.outcome.message.empty()) return Finish(r.outcome);
+    return r.ready ? 0 : 1;
+  }
   // A failure with a message means the report could not be built; without one the report
   // is complete and says the setup is incomplete.
   if (!r.outcome.ok() && !r.outcome.message.empty()) return Finish(r.outcome);

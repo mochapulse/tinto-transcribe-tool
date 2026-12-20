@@ -3,6 +3,7 @@
 #include <iostream>
 
 #include "cli.hpp"
+#include "tinto/app/serialization.hpp"
 
 namespace tinto::cli {
 
@@ -50,7 +51,7 @@ bool ParseRecordOptions(const std::vector<std::string>& args, tinto::app::Record
 
 }  // namespace
 
-int Record(tinto::app::App& app, const std::vector<std::string>& args) {
+int Record(tinto::app::App& app, const std::vector<std::string>& args, bool json) {
   tinto::app::RecordRequest request;
   std::string error;
   if (!ParseRecordOptions(args, request, error)) {
@@ -58,10 +59,16 @@ int Record(tinto::app::App& app, const std::vector<std::string>& args) {
     return 2;
   }
   tinto::app::Progress progress;
-  progress.job_created = [](const std::string& id) {
-    std::cout << "record: job " << id << "\n" << std::flush;
-  };
+  if (!json) {
+    progress.job_created = [](const std::string& id) {
+      std::cout << "record: job " << id << "\n" << std::flush;
+    };
+  }
   const auto result = app.Record(request, progress);
+  if (json) {
+    std::cout << tinto::app::ToJson(result) << "\n";
+    return Finish(result.outcome);
+  }
   PrintLaunch("record", result.launch, result.worker_pid, result.log_path);
   if (result.recorded) std::cout << "record: shutting down\n";
   return Finish(result.outcome);

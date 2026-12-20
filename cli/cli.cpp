@@ -41,24 +41,38 @@ int Run(const std::vector<std::string>& args, tinto::app::App& app) {
   if (command == "help" && rest.size() <= 1) {
     return rest.empty() ? PrintHelp(std::cout) : PrintHelp(std::cout, rest[0]);
   }
+  if (command == "serve") return Serve(app, rest);
+
+  // `--json` is common to every command that produces a result.
+  bool json = false;
+  const bool has_result = command == "init" || command == "calibrate" || command == "record" ||
+                          command == "jobs" || command == "status" || command == "start" ||
+                          command == "resume" || command == "stop" || command == "align" ||
+                          command == "health" || command == "doctor";
+  if (has_result) {
+    const auto end = std::remove(rest.begin(), rest.end(), "--json");
+    json = end != rest.end();
+    rest.erase(end, rest.end());
+  }
+
   if (command == "init" || command == "calibrate") {
-    return Init(app, command, rest);
+    return Init(app, command, rest, json);
   } else if (command == "record") {
-    return Record(app, rest);
+    return Record(app, rest, json);
   } else if (command == "jobs") {
-    return Jobs(app, rest);
+    return Jobs(app, rest, json);
   } else if (command == "status") {
-    return Status(app, rest);
+    return Status(app, rest, json);
   } else if (command == "start") {
-    return Start(app, rest);
+    return Start(app, rest, json);
   } else if (command == "resume") {
-    return Resume(app, rest);
+    return Resume(app, rest, json);
   } else if (command == "stop") {
-    return Stop(app, rest);
+    return Stop(app, rest, json);
   } else if (command == "align") {
-    return Align(app, rest);
+    return Align(app, rest, json);
   } else if (command == "health" || command == "doctor") {
-    if (rest.empty()) return Diagnostics(app, command == "doctor");
+    if (rest.empty()) return Diagnostics(app, command == "doctor", json);
   } else {
     return PrintHelp(std::cerr, command);
   }

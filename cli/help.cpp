@@ -1,6 +1,7 @@
 #include "help.hpp"
 
 #include <ostream>
+#include <string_view>
 
 #include "tinto/app/types.hpp"
 
@@ -9,6 +10,18 @@ namespace {
 constexpr const char* kExitCodes =
     "Exit codes: 0 success, 1 the operation failed (unknown job, stage in the wrong\n"
     "state, runtime error), 2 usage error (bad option or missing argument).\n";
+
+constexpr const char* kJsonNote =
+    "\n--json prints the result as one line of JSON (the same document 'tinto serve' returns;\n"
+    "see docs/serve-protocol.md) instead of text. The exit code does not change.\n";
+
+bool HasJsonOption(std::string_view command) {
+  for (const char* name : {"init", "calibrate", "record", "jobs", "status", "start", "resume",
+                           "stop", "align", "health", "doctor"}) {
+    if (command == name) return true;
+  }
+  return false;
+}
 
 }  // namespace
 
@@ -32,7 +45,9 @@ int PrintHelp(std::ostream& out, std::string_view command) {
         << "  align     Merge speaker turns into a job's transcript\n"
         << "  health    Check the profile, model cache, and audio availability\n"
         << "  doctor    Show diagnostics and verify every model checksum\n"
+        << "  serve     Serve the commands as JSON-RPC over stdin/stdout (for the UI)\n"
         << "  help      Show help for a command\n\n"
+        << "Commands that produce a result accept --json to print it as JSON.\n\n"
         << "  -h, --help     Show help\n"
         << "  -v, --version  Show version (-V also works)\n\n"
         << "Examples:\n"
@@ -151,6 +166,16 @@ int PrintHelp(std::ostream& out, std::string_view command) {
         << "uses the latest transcribe and diarize runs. It does nothing when the result\n"
         << "is already up to date.\n\n"
         << kExitCodes;
+  } else if (command == "serve") {
+    out << "Usage: tinto serve\n\n"
+        << "Run the commands for a UI or another program: line-delimited JSON-RPC 2.0 on\n"
+        << "stdin and stdout, one request per line and one response per line. There is no\n"
+        << "network port and no resident daemon: the server exits when stdin closes and never\n"
+        << "stops running stage workers (they are separate tinto processes). Methods: jobs,\n"
+        << "status, start, resume, stop, align, record, calibrate, health, protocol_version.\n"
+        << "Results are the documents the commands print with --json. A client built for\n"
+        << "another tinto version gets a version_mismatch error from protocol_version.\n"
+        << "Protocol: docs/serve-protocol.md.\n";
   } else if (command == "health" || command == "doctor" || command == "help") {
     out << "Usage: tinto " << command << (command == "help" ? " [command]" : " [-h|--help]")
         << "\n\n";
@@ -164,5 +189,6 @@ int PrintHelp(std::ostream& out, std::string_view command) {
     out << "tinto: unknown command '" << command << "'\n";
     return 2;
   }
+  if (HasJsonOption(command)) out << kJsonNote;
   return 0;
 }
