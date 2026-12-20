@@ -92,8 +92,10 @@ Workstations: `/tmp/drbe-agents/tinto-cuda/`; builds and large caches may use a 
 
 - Wave 1: T1 (environment investigation), T2 (table representation) and T4a (utilization
   sampling) are independent. T1 touches isolated tooling and hardware only. T2 touches table
-  parser/generator, their headers and tests. T4a touches benchmark sampler, sampling records and
-  their tests. GPU execution is serialized under T1.
+  parser/generator, calibration consumers, their headers and tests. T4a is delivered in two
+  independently verifiable slices: benchmark utilization sampler and persisted evidence first;
+  CPU limits and model-selection enforcement after those interfaces integrate. GPU execution is
+  serialized under T1.
 - Wave 2: T3 and T5 (backend and safe fallback), after T1; T4 (selection) after T2 and T3.
 - Wave 3: T6 and T7 after T2–T5; GPU runs are serialized. T8 and T9 follow implementation and
   measurements; T10 closes documentation and evidence.
@@ -120,7 +122,10 @@ Workstations: `/tmp/drbe-agents/tinto-cuda/`; builds and large caches may use a 
   actual-capability and memory checks. Verify CPU-only, supported CUDA, unavailable driver, low
   VRAM and missing/old table cases with deterministic tests. Show actual device and fallback
   reason through core/app, CLI and JSON-RPC without breaking existing consumers.
-- [ ] T4a — Apply the processing headroom policy independently of the RAM/VRAM fit gate. Specify
+- [ ] T4a.1 — Implement GPU utilization sampling and persist enough timestamped evidence to
+  evaluate the saturation rule. Test 98% boundaries, ten-second duration, reset and missing
+  samples. Touches: benchmark sampler, its records and focused tests; no table generator.
+- [ ] T4a.2 — Apply the processing headroom policy independently of the RAM/VRAM fit gate. Specify
   CPU thread rounding and behavior on small CPUs; measure GPU utilization under representative
   sustained inference, recording sampling, workload and duration. Define a reproducible saturation
   threshold: reject the model/device combination after 10 consecutive seconds at 98% or above;
