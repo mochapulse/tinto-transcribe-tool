@@ -1,9 +1,9 @@
 # Installer tests for install/install.ps1 (T27). Usage:
 #   powershell.exe -NoProfile -ExecutionPolicy Bypass -File test-install.ps1 -Installer <install.ps1> -Tinto <tinto.exe> -Scratch <dir>
-# Temporary prefix and TINTO_HOME under -Scratch, local packages only, no network. The installer
-# runs the installer in a 64-bit PowerShell (a 32-bit CMake starts a 32-bit one, which sees SysWOW64
-# and fails the installer's Visual C++ runtime check); the installer
-# adds the install folder to the user PATH; the test removes it again with -Uninstall.
+# Everything runs under -Scratch with a temporary prefix and TINTO_HOME, using local packages
+# only (no network). The installer runs in the same PowerShell host (32-bit or 64-bit) as this
+# test. Because the installer adds its install folder to the user PATH, the test removes that
+# entry again with -Uninstall when it finishes.
 param(
     [Parameter(Mandatory)][string]$Installer,
     [Parameter(Mandatory)][string]$Tinto,
@@ -24,8 +24,7 @@ foreach ($name in 'TINTO_PREFIX', 'TINTO_UPDATE', 'TINTO_UNINSTALL', 'TINTO_BRAN
     Remove-Item "Env:$name" -ErrorAction SilentlyContinue
 }
 $installDir = Join-Path $prefix 'tinto'
-$ps = if ([Environment]::Is64BitProcess) { 'powershell.exe' } else {
-    Join-Path $env:WINDIR 'Sysnative\WindowsPowerShell\v1.0\powershell.exe' }
+$ps = (Get-Process -Id $PID).Path
 
 function New-TestPackage($name, $extras) {
     $dir = Join-Path $Scratch "bundle-$name"
@@ -97,6 +96,32 @@ try {
     if ((Get-DataHash) -ne $before) { Fail 'the data folder changed during the uninstall' }
     $r = Invoke-Installer @('-Uninstall', '-Prefix', $prefix)
     if ($r.Code -ne 0 -or $r.Output -notmatch 'no tinto installation') { Fail 'a second uninstall is not a clean no-op' }
+
+    # Uninstall removes the whole folder even when tinto.exe is missing, and keeps the data.
+    New-Item -ItemType Directory -Path (Join-Path $installDir 'lib') -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $installDir 'lib\leftover.dll') -Value 'x'
+    $r = Invoke-Installer @('-Uninstall', '-Prefix', $prefix)
+    if ($r.Code -ne 0) { Fail "uninstall without tinto.exe failed: $($r.Output)" }
+    if (Test-Path -LiteralPath $installDir) { Fail 'uninstall without tinto.exe left the folder behind' }
+    if ((Get-DataHash) -ne $before) { Fail 'the data folder changed during the uninstall without tinto.exe' }
+
+    # A TINTO_HOME inside the install folder is refused for install, update and uninstall.
+    $inner = Join-Path $installDir 'data'
+    New-Item -ItemType Directory -Path $inner -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $inner 'keep.txt') -Value 'keep'
+    $savedHome = $env:TINTO_HOME
+    try {
+        $env:TINTO_HOME = $inner
+        foreach ($arguments in @(@('-Minimal', '-Package', $newZip), @('-Uninstall'))) {
+            $r = Invoke-Installer (@('-Prefix', $prefix) + $arguments)
+            if ($r.Code -eq 0) { Fail "installer accepted a TINTO_HOME inside the install folder ($arguments)" }
+            if ($r.Output -notmatch 'TINTO_HOME' -or $r.Output -notmatch [regex]::Escape($installDir)) {
+                Fail "the refusal does not name TINTO_HOME and the install folder: $($r.Output)"
+            }
+            if (-not (Test-Path -LiteralPath (Join-Path $inner 'keep.txt'))) { Fail "data was removed ($arguments)" }
+        }
+    } finally { $env:TINTO_HOME = $savedHome }
+    Remove-Item -LiteralPath $installDir -Recurse -Force
     Write-Output 'install tests: ok'
 } finally {
     # Always drop the PATH entry the installer added for the temporary prefix.

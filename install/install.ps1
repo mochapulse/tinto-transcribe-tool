@@ -108,6 +108,14 @@ $root = if ($Prefix) { [IO.Path]::GetFullPath($Prefix) } else { Join-Path $env:L
 $destination = Join-Path $root 'tinto'
 $exe = Join-Path $destination 'tinto.exe'
 
+# Removing the install folder must never remove the data folder: refuse when it is inside.
+$dataDir = [IO.Path]::GetFullPath($(if ($env:TINTO_HOME) { $env:TINTO_HOME } else { Join-Path $env:USERPROFILE '.tinto' }))
+$destinationFull = [IO.Path]::GetFullPath($destination).TrimEnd('\')
+if ($dataDir.TrimEnd('\') -eq $destinationFull -or
+    $dataDir.StartsWith($destinationFull + '\', [StringComparison]::OrdinalIgnoreCase)) {
+    throw "ERROR: TINTO_HOME ($dataDir) is inside the install folder ($destination); nothing was changed. Choose another TINTO_HOME or -Prefix."
+}
+
 function Assert-NotRunning {
     if (Test-Path -LiteralPath $exe) {
         & $exe status | Out-Null
@@ -126,7 +134,7 @@ function Remove-UserPath {
 
 if ($Uninstall) {
     Assert-NotRunning
-    if (Test-Path -LiteralPath $exe) {
+    if (Test-Path -LiteralPath $destination) {
         Remove-Item -LiteralPath $destination -Recurse -Force
         Write-Output "install: removed $destination"
     } else {
@@ -158,7 +166,12 @@ if ($Update) {
     $Version = $latest
 }
 
-$system = Join-Path $env:WINDIR 'System32'
+# A 32-bit PowerShell on 64-bit Windows redirects System32 to SysWOW64; Sysnative bypasses it.
+$system = if ($env:PROCESSOR_ARCHITEW6432 -and -not [Environment]::Is64BitProcess) {
+    Join-Path $env:WINDIR 'Sysnative'
+} else {
+    Join-Path $env:WINDIR 'System32'
+}
 $runtime = @('vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll', 'vcomp140.dll')
 $missing = @($runtime | Where-Object { -not (Test-Path (Join-Path $system $_) -PathType Leaf) })
 if ($missing.Count) {
@@ -235,7 +248,6 @@ try {
     }
     # An existing profile belongs to the user (it holds the calibrated picks): an update never
     # rewrites it, and an old-format one is reported by health, never converted.
-    $dataDir = if ($env:TINTO_HOME) { $env:TINTO_HOME } else { Join-Path $env:USERPROFILE '.tinto' }
     if (Test-Path -LiteralPath (Join-Path $dataDir 'profile.json') -PathType Leaf) {
         Write-Output 'install: kept the existing profile; run tinto init to write a new one'
         if (-not $Minimal) {
