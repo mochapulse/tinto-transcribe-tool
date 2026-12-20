@@ -1,0 +1,99 @@
+# Installer tests for install/install.ps1 (T27). Usage:
+#   powershell.exe -NoProfile -ExecutionPolicy Bypass -File test-install.ps1 -Installer <install.ps1> -Tinto <tinto.exe> -Scratch <dir>
+# Temporary prefix and TINTO_HOME under -Scratch, local packages only, no network. The installer
+# adds the install folder to the user PATH; the test removes it again with -Uninstall.
+param(
+    [Parameter(Mandatory)][string]$Installer,
+    [Parameter(Mandatory)][string]$Tinto,
+    [Parameter(Mandatory)][string]$Scratch
+)
+$ErrorActionPreference = 'Stop'
+$Installer = (Resolve-Path -LiteralPath $Installer).Path
+$Tinto = (Resolve-Path -LiteralPath $Tinto).Path
+if (Test-Path -LiteralPath $Scratch) { Remove-Item -LiteralPath $Scratch -Recurse -Force }
+New-Item -ItemType Directory -Path $Scratch | Out-Null
+$Scratch = (Resolve-Path -LiteralPath $Scratch).Path
+
+function Fail($message) { throw "FAIL: $message" }
+
+$prefix = Join-Path $Scratch 'prefix'
+$env:TINTO_HOME = Join-Path $Scratch 'home'
+foreach ($name in 'TINTO_PREFIX', 'TINTO_UPDATE', 'TINTO_UNINSTALL', 'TINTO_BRANCH', 'TINTO_RELEASE', 'TINTO_MINIMAL') {
+    Remove-Item "Env:$name" -ErrorAction SilentlyContinue
+}
+$installDir = Join-Path $prefix 'tinto'
+
+function New-TestPackage($name, $extras) {
+    $dir = Join-Path $Scratch "bundle-$name"
+    New-Item -ItemType Directory -Path $dir | Out-Null
+    Copy-Item -LiteralPath $Tinto -Destination (Join-Path $dir 'tinto.exe')
+    foreach ($extra in $extras) {
+        $target = Join-Path $dir $extra
+        New-Item -ItemType Directory -Path (Split-Path $target) -Force | Out-Null
+        Set-Content -LiteralPath $target -Value $name
+    }
+    $zip = Join-Path $Scratch "$name.zip"
+    Compress-Archive -Path (Join-Path $dir '*') -DestinationPath $zip
+    $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+    [IO.File]::WriteAllText("$zip.sha256", "$hash  $name.zip`n")
+    return $zip
+}
+
+function Invoke-Installer([string[]]$arguments) {
+    $output = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Installer @arguments 2>&1 | Out-String
+    return @{ Code = $LASTEXITCODE; Output = $output }
+}
+
+try {
+    $oldZip = New-TestPackage 'old' @('licenses\OLD-LICENSE', 'lib\libold.dll', 'old-only.txt')
+    $newZip = New-TestPackage 'new' @('licenses\NEW-LICENSE')
+
+    # Absence of any UI-less option.
+    $source = Get-Content -LiteralPath $Installer -Raw
+    $sh = Get-Content -LiteralPath (Join-Path (Split-Path $Installer) 'install.sh') -Raw
+    if (($source + $sh) -match '(?i)no-?ui|ui-?less|headless') { Fail 'an installer mentions a UI-less install' }
+    $r = Invoke-Installer @('-NoUi')
+    if ($r.Code -eq 0 -or $r.Output -notmatch 'NoUi') { Fail "-NoUi was accepted: $($r.Output)" }
+
+    # Fresh install of the old version.
+    $r = Invoke-Installer @('-Minimal', '-Prefix', $prefix, '-Package', $oldZip)
+    if ($r.Code -ne 0) { Fail "old install failed: $($r.Output)" }
+    foreach ($f in 'tinto.exe', 'licenses\OLD-LICENSE', 'lib\libold.dll', 'old-only.txt') {
+        if (-not (Test-Path -LiteralPath (Join-Path $installDir $f))) { Fail "old install is missing $f" }
+    }
+    $profile = Join-Path $env:TINTO_HOME 'profile.json'
+    if (-not (Test-Path -LiteralPath $profile)) { Fail 'init did not write the profile' }
+
+    $jobDir = Join-Path $env:TINTO_HOME 'jobs\job-1'
+    New-Item -ItemType Directory -Path $jobDir -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $jobDir 'audio.wav') -Value 'audio'
+    Set-Content -LiteralPath (Join-Path $jobDir 'transcript.md') -Value 'text'
+    function Get-DataHash {
+        (Get-ChildItem -LiteralPath $env:TINTO_HOME -Recurse -File | Sort-Object FullName |
+            ForEach-Object { (Get-FileHash $_.FullName -Algorithm SHA256).Hash + ' ' + $_.FullName.Substring($env:TINTO_HOME.Length) }) -join "`n"
+    }
+    $before = Get-DataHash
+
+    # Update: every file of the old version is gone, the new ones are there, data is untouched.
+    $r = Invoke-Installer @('-Minimal', '-Prefix', $prefix, '-Package', $newZip)
+    if ($r.Code -ne 0) { Fail "update failed: $($r.Output)" }
+    if ($r.Output -notmatch 'replaced the previous installation') { Fail 'update did not report the replacement' }
+    foreach ($f in 'licenses\OLD-LICENSE', 'lib', 'old-only.txt') {
+        if (Test-Path -LiteralPath (Join-Path $installDir $f)) { Fail "update left $f of the old version behind" }
+    }
+    $files = (Get-ChildItem -LiteralPath $installDir -Recurse -File | ForEach-Object { $_.FullName.Substring($installDir.Length + 1) } | Sort-Object) -join ' '
+    if ($files -ne 'licenses\NEW-LICENSE tinto.exe') { Fail "the install does not hold exactly the new package: $files" }
+    if ((Get-DataHash) -ne $before) { Fail 'the data folder changed during the update' }
+
+    # Uninstall removes the installation and keeps the data.
+    $r = Invoke-Installer @('-Uninstall', '-Prefix', $prefix)
+    if ($r.Code -ne 0) { Fail "uninstall failed: $($r.Output)" }
+    if (Test-Path -LiteralPath $installDir) { Fail 'uninstall left files behind' }
+    if ((Get-DataHash) -ne $before) { Fail 'the data folder changed during the uninstall' }
+    $r = Invoke-Installer @('-Uninstall', '-Prefix', $prefix)
+    if ($r.Code -ne 0 -or $r.Output -notmatch 'no tinto installation') { Fail 'a second uninstall is not a clean no-op' }
+    Write-Output 'install tests: ok'
+} finally {
+    # Always drop the PATH entry the installer added for the temporary prefix.
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Installer -Uninstall -Prefix $prefix *> $null
+}

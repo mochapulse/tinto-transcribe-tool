@@ -159,6 +159,19 @@ if(BUILD_TESTING)
     -DTEST_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-stages-home
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli-stages.cmake)
   set_tests_properties(cli-stages PROPERTIES TIMEOUT 180)
+  # T27: the installers, run against local packages with a temporary prefix and TINTO_HOME.
+  if(UNIX)
+    add_test(NAME install-sh COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/install/test-install.sh
+      ${CMAKE_CURRENT_SOURCE_DIR}/install/install.sh $<TARGET_FILE:tinto>
+      ${CMAKE_CURRENT_BINARY_DIR}/test-install)
+    set_tests_properties(install-sh PROPERTIES TIMEOUT 120)
+  elseif(WIN32)
+    add_test(NAME install-ps1 COMMAND powershell.exe -NoProfile -ExecutionPolicy Bypass
+      -File ${CMAKE_CURRENT_SOURCE_DIR}/tests/install/test-install.ps1
+      -Installer ${CMAKE_CURRENT_SOURCE_DIR}/install/install.ps1 -Tinto $<TARGET_FILE:tinto>
+      -Scratch ${CMAKE_CURRENT_BINARY_DIR}/test-install)
+    set_tests_properties(install-ps1 PROPERTIES TIMEOUT 300)
+  endif()
   if(TINTO_BUILD_SANDBOX)
     add_subdirectory(tests/sandbox)
   endif()
