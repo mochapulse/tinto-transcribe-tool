@@ -110,6 +110,9 @@ The staged directory contains the executable and any required runtime libraries.
 Run its `tinto init` to prepare the local profile and models. Omit the
 diarization option for a build without speaker labeling.
 
+Building needs CMake 3.16 or newer. The test suite needs CMake 3.19 or newer (its scripts use
+`string(JSON)`); with an older CMake configure with `-DBUILD_TESTING=OFF`.
+
 </details>
 
 ## Usage
