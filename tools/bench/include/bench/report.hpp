@@ -29,6 +29,7 @@ struct RunRecord {
   std::string variant;         // "whole" (default) or e.g. "split": how the audio was fed to the model (tag.variant)
   std::string rerun;           // non-empty when this run supersedes older runs of the same cell (tag.rerun)
   std::string accel;           // "cpu" or "gpu"
+  std::vector<std::pair<std::int64_t, int>> gpu_utilization;  // -1 means missing
   double rtf = 0;
   double load_sec = 0;
   double audio_sec = 0;
@@ -48,7 +49,7 @@ struct RunRecord {
 bool ParseRunRecord(const std::string& record_json, RunRecord* record);
 // Records of one variant; a record without a variant tag belongs to "whole".
 std::vector<RunRecord> SelectVariant(const std::vector<RunRecord>& records, const std::string& variant);
-// Rerun rule: when a (task, tier, condition, model, variant) cell has at least one record tagged `rerun`, only the
+// Rerun rule: when a (task, tier, condition, model, variant, accelerator) cell has at least one record tagged `rerun`, only the
 // tagged records stay and the older untagged ones are dropped from the tables, the selection and the table export.
 // The immutable records are never deleted; the dropped run ids are returned in `superseded`.
 std::vector<RunRecord> ApplyRerunPrecedence(const std::vector<RunRecord>& records, std::vector<std::string>* superseded);

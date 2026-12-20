@@ -91,6 +91,18 @@ bool ParseRunRecord(const std::string& text, RunRecord* r) {
         record["output"]["text"].is_string()) {
       r->output_text = record["output"]["text"].get<std::string>();
     }
+    r->gpu_utilization.clear();
+    if (m.contains("gpu_utilization") && m["gpu_utilization"].is_array()) {
+      for (const auto& sample : m["gpu_utilization"]) {
+        if (!sample.is_object() || !sample.contains("elapsed_ms") || !sample["elapsed_ms"].is_number_integer() ||
+            !sample.contains("percent") || (!sample["percent"].is_null() && !sample["percent"].is_number_integer())) {
+          r->gpu_utilization.emplace_back(-1, -1);
+          continue;
+        }
+        r->gpu_utilization.emplace_back(sample["elapsed_ms"].get<std::int64_t>(),
+            sample["percent"].is_null() ? -1 : sample["percent"].get<int>());
+      }
+    }
     r->rtf = OptNumber(m, "rtf").value_or(0);
     r->load_sec = OptNumber(m, "load_sec").value_or(0);
     r->audio_sec = OptNumber(m, "audio_sec").value_or(0);
@@ -130,9 +142,9 @@ std::vector<RunRecord> SelectVariant(const std::vector<RunRecord>& records, cons
 }
 
 std::vector<RunRecord> ApplyRerunPrecedence(const std::vector<RunRecord>& records, std::vector<std::string>* superseded) {
-  using Key = std::tuple<std::string, std::string, std::string, std::string, std::string>;
+  using Key = std::tuple<std::string, std::string, std::string, std::string, std::string, std::string>;
   std::set<Key> rerun_cells;
-  auto key = [](const RunRecord& r) { return Key{r.task, r.tier, r.condition, r.model_id, r.variant}; };
+  auto key = [](const RunRecord& r) { return Key{r.task, r.tier, r.condition, r.model_id, r.variant, r.accel}; };
   for (const auto& r : records) if (!r.rerun.empty()) rerun_cells.insert(key(r));
   std::vector<RunRecord> out;
   if (superseded) superseded->clear();
