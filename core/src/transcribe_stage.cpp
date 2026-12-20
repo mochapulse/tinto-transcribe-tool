@@ -534,6 +534,7 @@ TranscribeResult RunTranscribeStage(ITranscriber& transcriber, const TranscribeO
         return failed(std::string("transcription failed: ") + e.what());
       }
       if (tx.interrupted) return pause();  // window not committed
+      if (!tx.error.empty()) return failed("transcription failed: " + tx.error);
 
       const std::string text = Trim(tx.text);
       if (!text.empty()) {

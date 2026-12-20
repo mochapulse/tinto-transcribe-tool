@@ -61,9 +61,11 @@ class FakeTranscriber : public ITranscriber {
     if (peak > 1.0f) saw_sentinel = true;
     if (on_call) on_call(first, last);
     Transcript t;
+    if (fail_at == first) { t.error = "inference error"; return t; }
     t.text = "w" + std::to_string(first) + "-" + std::to_string(last);
     return t;
   }
+  long fail_at = -1;
   std::mutex m;
   std::vector<long> starts;
   bool saw_sentinel = false;
@@ -202,6 +204,24 @@ void TestUninterruptedAndResume() {
   FakeTranscriber again;
   const auto done = RunTranscribeStage(again, Opts(id));
   Check(done.state == JobState::kComplete && again.starts.empty(), "complete stage is not rerun");
+}
+
+void TestBackendFailureAndResume() {
+  const auto id = NewJob(kTotal, JobState::kComplete);
+  MakeAudio(id, kTotal);
+  FakeTranscriber tx;
+  tx.fail_at = kWindow;
+  const auto first = RunTranscribeStage(tx, Opts(id));
+  Check(first.state == JobState::kFailed, "backend error fails stage");
+  Check(first.error.find("inference error") != std::string::npos, "backend error reported");
+  Check(first.frames_done == kWindow, "failed window not checkpointed");
+  Check(SegmentsOf(id, first.run_id).size() == 1, "failed window not written");
+  tx.fail_at = -1;
+  const auto second = RunTranscribeStage(tx, Opts(id));
+  Check(second.state == JobState::kComplete, "resume after backend error completes: " + second.error);
+  Check(second.run_id == first.run_id, "resume retains run");
+  Check(tx.starts.size() >= 3 && tx.starts[1] == tx.starts[2], "resume retries failed window");
+  Check(SegmentsOf(id, second.run_id).size() == 6, "resume writes all windows once");
 }
 
 void TestCrashBetweenWriteAndCheckpoint() {
@@ -353,6 +373,7 @@ int main(int argc, char** argv) {
   TestSha();
   TestPercent();
   TestUninterruptedAndResume();
+  TestBackendFailureAndResume();
   TestCrashBetweenWriteAndCheckpoint();
   TestNeverPastWatermark();
   TestCorruptWav();
