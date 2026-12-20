@@ -311,8 +311,16 @@ void TestRefusals() {
   both.machines[0].records.push_back(P(Rec("r11", "whisper.cpp/ggml-small-q5_1", 190085487, kShaSmall, "D", "clean-pr", "public",
                                            0.10, 0.1, 500, "cuda")));
   std::vector<std::string> gpu_warnings;
-  const auto fallback = json::parse(Build(both, &gpu_warnings));
+  const auto fallback_text = Build(both, &gpu_warnings);
+  const auto fallback = json::parse(fallback_text);
   CHECK_EQ(fallback.at("schema_version").get<int>(), 1);
+  tinto::BenchTable fallback_table;
+  std::string fallback_error;
+  CHECK(tinto::ParseBenchTable(fallback_text, fallback_table, fallback_error));
+  const auto selection = tinto::Lookup(fallback_table, Hw(16, 4096, "cuda"));
+  CHECK(selection.transcription.pick >= 0);
+  if (selection.transcription.pick >= 0)
+    CHECK_EQ(fallback_table.candidates[selection.transcription.pick].device, std::string("cpu"));
   CHECK(std::any_of(gpu_warnings.begin(), gpu_warnings.end(), [](const auto& w) { return w.find("GPU table unavailable") != std::string::npos; }));
   both.device = "cpu";
   Build(both);
