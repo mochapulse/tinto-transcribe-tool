@@ -18,6 +18,11 @@ $Scratch = (Resolve-Path -LiteralPath $Scratch).Path
 
 function Fail($message) { throw "FAIL: $message" }
 
+# Windows PowerShell 5.1 started from PowerShell 7 (a CI step, ctest) inherits PSModulePath entries of
+# PowerShell 7 and cannot load its own utility module (Get-FileHash); use the machine and user paths.
+$env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'User'),
+    [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')) | Where-Object { $_ }) -join ';'
+
 $prefix = Join-Path $Scratch 'prefix'
 $env:TINTO_HOME = Join-Path $Scratch 'home'
 $savedSkip = $env:TINTO_SKIP_OS_CHECK
