@@ -11,6 +11,7 @@ std::string WhisperBuildInfo();
 
 // Load optional ggml backend modules once before creating Whisper contexts.
 void LoadWhisperBackends();
+void LoadWhisperBackendsForProbe();
 
 }  // namespace tinto
 

@@ -17,7 +17,7 @@ extern char** environ;
 namespace tinto {
 bool ProbeWhisperCudaInProcess() {
 #ifdef TINTO_WITH_WHISPER
-  LoadWhisperBackends();
+  LoadWhisperBackendsForProbe();
   for (size_t i = 0; i < ggml_backend_dev_count(); ++i) {
     auto dev = ggml_backend_dev_get(i);
     const char* name = ggml_backend_reg_name(ggml_backend_dev_backend_reg(dev));

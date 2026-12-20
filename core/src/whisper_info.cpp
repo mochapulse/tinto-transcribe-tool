@@ -16,10 +16,9 @@
 
 namespace tinto {
 
-void LoadWhisperBackends() {
 #ifdef TINTO_GGML_BACKEND_DL
-  static std::once_flag loaded;
-  std::call_once(loaded, [] {
+namespace {
+void LoadModules(bool use_cuda) {
     std::filesystem::path directory;
 #ifdef _WIN32
     HMODULE module = nullptr;
@@ -40,10 +39,22 @@ void LoadWhisperBackends() {
 #endif
     if (directory.empty()) return;
     for (const char* name : {cpu, cuda}) {
+      if (name == cuda && !use_cuda) continue;
       const auto path = directory / name;
       if (std::filesystem::is_regular_file(path)) ggml_backend_load(path.string().c_str());
     }
-  });
+}
+}
+#endif
+void LoadWhisperBackendsForProbe() {
+#ifdef TINTO_GGML_BACKEND_DL
+  LoadModules(true);
+#endif
+}
+void LoadWhisperBackends() {
+#ifdef TINTO_GGML_BACKEND_DL
+  static std::once_flag loaded;
+  std::call_once(loaded, [] { LoadModules(ProbeWhisperCudaIsolated().available); });
 #endif
 }
 
