@@ -39,8 +39,8 @@ and update them when a decision changes. The staged-jobs redesign is recorded in
 [`plans/2026-12-19_staged-jobs-plan-revision.md`](plans/2026-12-19_staged-jobs-plan-revision.md).
 
 For the recorded Windows state, CPU-only Arch setup, and experiment results,
-start with the [platform handoff](docs/platform-handoff.md) (its live-transcription
-guidance is historic). Model selection data and tooling:
+start with the [platform handoff](docs/platform-handoff.md) (a historic v0.1.x and v0.2.0 page; its
+live-transcription commands no longer exist). Model selection data and tooling:
 [`docs/bench-table.md`](docs/bench-table.md) (shipped quality table and
 calibration), [`tools/bench/README.md`](tools/bench/README.md) (benchmark
 harness) and [`tools/data/README.md`](tools/data/README.md) (benchmark corpora).

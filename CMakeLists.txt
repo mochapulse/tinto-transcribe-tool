@@ -173,6 +173,12 @@ if(BUILD_TESTING)
     -DTEST_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-json-home
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli-json.cmake)
   set_tests_properties(cli-json PROPERTIES TIMEOUT 180)
+  # T29a: the packaged layout (install of TintoRuntime) carries the bench table and tinto init uses it.
+  add_test(NAME install-layout COMMAND ${CMAKE_COMMAND}
+    -DBUILD_DIR=${CMAKE_CURRENT_BINARY_DIR} -DCONFIG=$<CONFIG> -DSHARED_LIBS=${BUILD_SHARED_LIBS}
+    -DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-install-layout
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/install-layout.cmake)
+  set_tests_properties(install-layout PROPERTIES TIMEOUT 120)
   # T27: the installers, run against local packages with a temporary prefix and TINTO_HOME.
   if(UNIX)
     add_test(NAME install-sh COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/install/test-install.sh

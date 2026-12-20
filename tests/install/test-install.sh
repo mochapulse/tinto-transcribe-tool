@@ -33,8 +33,8 @@ make_package() {
   (cd "$scratch" && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
 }
 
-make_package old licenses/OLD-LICENSE lib/libold.so old-only.txt
-make_package new licenses/NEW-LICENSE
+make_package old licenses/OLD-LICENSE lib/libold.so old-only.txt bench-table.json
+make_package new licenses/NEW-LICENSE bench-table.json
 
 install_pkg() { bash "$installer" -n --prefix "$prefix" -p "$scratch/$1.tar.gz"; }
 
@@ -48,7 +48,7 @@ if bash "$installer" --help | grep -qiE 'no-?ui|ui-?less'; then fail 'help menti
 
 # Fresh install of the old version.
 install_pkg old >"$scratch/install-old.out"
-for f in tinto licenses/OLD-LICENSE lib/libold.so old-only.txt; do
+for f in tinto licenses/OLD-LICENSE lib/libold.so old-only.txt bench-table.json; do
   [[ -e "$prefix/lib/tinto/$f" ]] || fail "old install is missing $f"
 done
 [[ -L "$prefix/bin/tinto" ]] || fail 'old install has no command link'
@@ -68,8 +68,9 @@ for f in licenses/OLD-LICENSE lib/libold.so old-only.txt lib; do
 done
 [[ -e "$prefix/lib/tinto/licenses/NEW-LICENSE" && -x "$prefix/lib/tinto/tinto" ]] || fail 'new files missing'
 [[ "$(readlink "$prefix/bin/tinto")" == "$prefix/lib/tinto/tinto" ]] || fail 'command link is wrong'
+expect "$(cat "$prefix/lib/tinto/bench-table.json")" new 'the update did not replace the bench table'
 expect "$(cd "$prefix/lib/tinto" && find . -type f | sort | tr '\n' ' ')" \
-  './licenses/NEW-LICENSE ./tinto ' 'the install holds exactly the new package'
+  './bench-table.json ./licenses/NEW-LICENSE ./tinto ' 'the install holds exactly the new package'
 after=$(cd "$TINTO_HOME" && find . -type f -exec sha256sum {} + | sort)
 expect "$after" "$before" 'the data folder changed during the update'
 
