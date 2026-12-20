@@ -119,6 +119,7 @@ void TestFakeRunnerResultsFile(const fs::path& dir) {
   { std::ofstream(model, std::ios::binary) << "weights"; }
 
   FakeSpec spec;
+  spec.run_delay_ms = 250;
   spec.name = "fake";
   spec.model = {"fake/tiny", model, 7};
   spec.transcript.text = "hola mundo usamos el cloud";
@@ -183,6 +184,15 @@ void TestFakeRunnerResultsFile(const fs::path& dir) {
   CHECK(r.at("metrics").contains("wall_sec"));
   CHECK(r.at("metrics").at("peak_ram_mb").get<double>() > 0);
   CHECK(r.at("metrics").contains("peak_vram_mb"));
+  // The generated record persists the real sampler output, including unavailable readings.
+  const auto& utilization = r.at("metrics").at("gpu_utilization");
+  CHECK_EQ(utilization.size(), m.gpu_utilization.size());
+  CHECK(!utilization.empty());
+  for (std::size_t i = 0; i < utilization.size(); ++i) {
+    CHECK_EQ(utilization.at(i).at("elapsed_ms").get<std::int64_t>(), m.gpu_utilization[i].first);
+    if (m.gpu_utilization[i].second < 0) CHECK(utilization.at(i).at("percent").is_null());
+    else CHECK_EQ(utilization.at(i).at("percent").get<int>(), m.gpu_utilization[i].second);
+  }
   CHECK(r.at("fit").at("ok").get<bool>());
   CHECK_EQ(r.at("output").at("segments").size(), std::size_t(2));
   CHECK_EQ(r.at("output").at("text").get<std::string>(), spec.transcript.text);
