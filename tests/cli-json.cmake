@@ -1,3 +1,5 @@
+# `cmake -P` scripts do not inherit the project policies (CMP0054, CMP0057, ...); pin them. string(JSON) needs 3.19.
+cmake_minimum_required(VERSION 3.19)
 # `--json` test (T28): the CLI prints the app result struct as JSON, the same document
 # `tinto serve` returns for the same call, and the exit code does not change. Uses `tinto-fake`
 # (the CLI wired to fake models and microphone). Inputs: TINTO_FAKE_EXE JOB_FIXTURE TEST_HOME.

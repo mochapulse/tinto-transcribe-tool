@@ -20,6 +20,8 @@ function Fail($message) { throw "FAIL: $message" }
 
 $prefix = Join-Path $Scratch 'prefix'
 $env:TINTO_HOME = Join-Path $Scratch 'home'
+$savedSkip = $env:TINTO_SKIP_OS_CHECK
+Remove-Item Env:TINTO_SKIP_OS_CHECK -ErrorAction SilentlyContinue
 foreach ($name in 'TINTO_PREFIX', 'TINTO_UPDATE', 'TINTO_UNINSTALL', 'TINTO_BRANCH', 'TINTO_RELEASE', 'TINTO_MINIMAL') {
     Remove-Item "Env:$name" -ErrorAction SilentlyContinue
 }
@@ -49,6 +51,31 @@ function Invoke-Installer([string[]]$arguments) {
 }
 
 try {
+    # The OS check (Windows 11 x64) still rejects an unsupported system, and TINTO_SKIP_OS_CHECK=1 is the
+    # only way around it. An architecture the installer does not support stands in for the unsupported system.
+    $savedArchitecture = $env:PROCESSOR_ARCHITEW6432
+    try {
+        $env:PROCESSOR_ARCHITEW6432 = 'ARM64'
+        $r = Invoke-Installer @('-Uninstall', '-Prefix', $prefix)
+        if ($r.Code -eq 0 -or $r.Output -notmatch 'requires Windows 11 x64' -or $r.Output -notmatch 'TINTO_SKIP_OS_CHECK') {
+            Fail "the OS check did not reject an unsupported system: $($r.Output)"
+        }
+        $env:TINTO_SKIP_OS_CHECK = '0'
+        $r = Invoke-Installer @('-Uninstall', '-Prefix', $prefix)
+        if ($r.Code -eq 0) { Fail "TINTO_SKIP_OS_CHECK=0 skipped the OS check: $($r.Output)" }
+        $env:TINTO_SKIP_OS_CHECK = '1'
+        $r = Invoke-Installer @('-Uninstall', '-Prefix', $prefix)
+        if ($r.Code -ne 0 -or $r.Output -notmatch 'skipping the Windows 11 x64 check') {
+            Fail "TINTO_SKIP_OS_CHECK=1 did not skip the OS check: $($r.Output)"
+        }
+    } finally {
+        Remove-Item Env:TINTO_SKIP_OS_CHECK -ErrorAction SilentlyContinue
+        if ($null -eq $savedArchitecture) { Remove-Item Env:PROCESSOR_ARCHITEW6432 -ErrorAction SilentlyContinue }
+        else { $env:PROCESSOR_ARCHITEW6432 = $savedArchitecture }
+    }
+    # The rest runs where the CI runner is Windows Server: skip the check there, as the workflow does.
+    if ($savedSkip -eq '1') { $env:TINTO_SKIP_OS_CHECK = '1' }
+
     $oldZip = New-TestPackage 'old' @('licenses\OLD-LICENSE', 'lib\libold.dll', 'old-only.txt', 'bench-table.json')
     $newZip = New-TestPackage 'new' @('licenses\NEW-LICENSE', 'bench-table.json')
 

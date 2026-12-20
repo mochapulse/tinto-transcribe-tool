@@ -50,7 +50,17 @@ jobs:
           -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF
           -DTINTO_WITH_WHISPER=ON -DTINTO_WITH_DIARIZATION=ON
       - run: cmake --build build --config Release --parallel 2
-      - run: ctest --test-dir build -C Release --output-on-failure
+      # A test that hangs fails after 5 minutes instead of consuming the job (tests with their own TIMEOUT keep it).
+      - run: ctest --test-dir build -C Release --output-on-failure --timeout 300
+        env:
+          # The Windows runner is Windows Server, not Windows 11: install-ps1 skips the installer OS check there.
+          TINTO_SKIP_OS_CHECK: "1"
+      - name: Show the worker and test logs of a failure
+        if: failure()
+        shell: bash
+        run: |
+          find build -type f \( -path "*/logs/*" -o -name "*.log" \) -not -path "*/_deps/*" -not -path "*/CMakeFiles/*" -print0 \
+            | while IFS= read -r -d "" file; do echo "::group::$file"; tail -n 200 "$file" || true; echo "::endgroup::"; done
       - run: cmake --install build --config Release --prefix stage --component TintoRuntime
       - name: Package and smoke test Linux
         if: matrix.platform == 'linux'
@@ -92,6 +102,9 @@ jobs:
           [IO.File]::WriteAllText((Join-Path $PWD "dist\$name.sha256"), "$hash  $name`n")
       - name: Run the Windows installer against the built package
         if: matrix.platform == 'windows'
+        env:
+          # The runner is Windows Server, not Windows 11; the installer check is for users.
+          TINTO_SKIP_OS_CHECK: "1"
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -140,7 +153,13 @@ jobs:
           -DTINTO_WITH_WHISPER=ON -DTINTO_WITH_DIARIZATION=ON
           -DTINTO_BUILD_SANDBOX=ON -DTINTO_BUILD_BENCH=ON
       - run: cmake --build build --parallel 2
-      - run: ctest --test-dir build --output-on-failure
+      - run: ctest --test-dir build --output-on-failure --timeout 300
+      - name: Show the worker and test logs of a failure
+        if: failure()
+        shell: bash
+        run: |
+          find build -type f \( -path "*/logs/*" -o -name "*.log" \) -not -path "*/_deps/*" -not -path "*/CMakeFiles/*" -print0 \
+            | while IFS= read -r -d "" file; do echo "::group::$file"; tail -n 200 "$file" || true; echo "::endgroup::"; done
 
   linux-install:
     name: Install package (${{ matrix.image }})

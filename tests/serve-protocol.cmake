@@ -1,3 +1,5 @@
+# `cmake -P` scripts do not inherit the project policies (CMP0054, CMP0057, ...); pin them. string(JSON) needs 3.19.
+cmake_minimum_required(VERSION 3.19)
 # `tinto serve` protocol test (T28). Drives the server through pipes: the requests are `cmake -E
 # cat`'d into `tinto-fake serve`, so stdin is a real pipe that closes when the requests end. The
 # fake models and microphone (tests/support) stand in for the real ones; no device, no sound.

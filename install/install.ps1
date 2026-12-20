@@ -17,6 +17,8 @@
     Environment variables (used when the matching parameter is not given):
         TINTO_BRANCH, TINTO_RELEASE, TINTO_PREFIX, TINTO_UPDATE=1, TINTO_UNINSTALL=1,
         TINTO_MINIMAL=1, GITHUB_TOKEN (API rate limits)
+        TINTO_SKIP_OS_CHECK=1 skips the Windows 11 x64 check. It is meant for CI runners and
+        unsupported systems; tinto is only tested on Windows 11 x64.
 .PARAMETER Minimal
     Skip the model downloads (-n).
 .PARAMETER Release
@@ -69,6 +71,7 @@ Usage: install.ps1 [-Minimal] [-Release TAG | -Main | -Branch NAME | -Package AR
   -Uninstall            Remove tinto and its PATH entry; %USERPROFILE%\.tinto is kept.
 Environment (for `irm | iex`): TINTO_BRANCH, TINTO_RELEASE, TINTO_PREFIX, TINTO_UPDATE=1,
 TINTO_UNINSTALL=1, TINTO_MINIMAL=1, GITHUB_TOKEN.
+TINTO_SKIP_OS_CHECK=1 skips the Windows 11 x64 check (for CI and unsupported systems only).
 '@
     return
 }
@@ -97,10 +100,13 @@ $architecture = if ($env:PROCESSOR_ARCHITEW6432) {
 } else {
     $env:PROCESSOR_ARCHITECTURE
 }
-if ([int]$os.BuildNumber -lt 22000 -or [int]$os.ProductType -ne 1 -or $architecture -ne 'AMD64') {
-    throw 'tinto requires Windows 11 x64.'
+if ($env:TINTO_SKIP_OS_CHECK -eq '1') {
+    Write-Output "install: TINTO_SKIP_OS_CHECK=1, skipping the Windows 11 x64 check (build $($os.BuildNumber), $architecture)"
+} elseif ([int]$os.BuildNumber -lt 22000 -or [int]$os.ProductType -ne 1 -or $architecture -ne 'AMD64') {
+    throw 'tinto requires Windows 11 x64. (Set TINTO_SKIP_OS_CHECK=1 to skip this check on CI or an unsupported system.)'
+} else {
+    Write-Output "install: detected Windows 11 x64 (build $($os.BuildNumber))"
 }
-Write-Output "install: detected Windows 11 x64 (build $($os.BuildNumber))"
 
 # The installation always lives in its own "tinto" folder, so -Prefix can never point a
 # removal at a shared directory.

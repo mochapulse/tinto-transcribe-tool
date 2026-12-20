@@ -1,3 +1,5 @@
+# `cmake -P` scripts do not inherit the project policies; pin them.
+cmake_minimum_required(VERSION 3.16)
 # FetchContent can rerun the patch step without resetting the source tree.
 # Normalize the patch as well as pinning Git's checkout behavior. Some Windows
 # runners otherwise feed a CRLF patch into the dependency's LF source tree.
