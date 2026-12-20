@@ -231,6 +231,12 @@ void TestDeterminism() {
   std::string parse_error;
   CHECK(tinto::ParseBenchTable(combined_text, parsed, parse_error));
   CHECK_EQ(parsed.schema_version, 2);
+  const auto serialized = nlohmann::ordered_json::parse(combined_text).dump(2) + "\n";
+  CHECK_EQ(serialized, combined_text);
+  tinto::BenchTable reparsed;
+  CHECK(tinto::ParseBenchTable(serialized, reparsed, parse_error));
+  CHECK_EQ(reparsed.schema_version, 2);
+  CHECK_EQ(reparsed.candidates.size(), parsed.candidates.size());
   int cpu_count = 0, gpu_count = 0;
   for (const auto& c : parsed.candidates) {
     if (c.id != "ggml-small-q5_1") continue;

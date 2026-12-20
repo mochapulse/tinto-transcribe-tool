@@ -75,6 +75,33 @@ int main(int argc, char** argv) {
     Check(tinto::ProfileProblem().empty() && !tinto::ReadProfile(), "no profile is not an error");
   }
 
+  // A profile produced by the v0.3.0 writer has no runtime capability field.
+  {
+    std::ofstream out(tinto::paths::profile(), std::ios::trunc);
+    out << R"({"schema":1,"generated":"2026-12-20T00:00:00Z",
+      "hardware":{"os":"Windows","distro":"n/a","cpu":"i5","cores_physical":8,
+        "threads_logical":12,"ram_gb":15,"vram_mb":4096,"avx2":true,"gpu":"RTX 3050","accel":"cuda"},
+      "defaults":{"transcription_model":"ggml-medium-q5_0",
+        "diarization_model":"sherpa-pyannote-3.0-titanet-small","decision_source":"bench-table",
+        "threads_batch":8,"format":"wav","backend":"local","diarize":false,
+        "word_timestamps":false,"lang":"es"}})";
+    out.close();
+    auto historical = tinto::ReadProfile();
+    Check(historical.has_value(), "v0.3.0 profile remains readable");
+    if (historical) {
+      Check(!historical->gpu_backend_available, "historical profile cannot assert runtime GPU availability");
+      Check(historical->transcription_model == "ggml-medium-q5_0" && historical->lang == "es",
+            "historical profile preserves model and language");
+      tinto::WriteProfile(*historical);
+      auto rewritten = tinto::ReadProfile();
+      Check(rewritten && !rewritten->gpu_backend_available && rewritten->accel == "cuda" &&
+            rewritten->transcription_model == historical->transcription_model &&
+            rewritten->diarization_model == historical->diarization_model &&
+            rewritten->decision_source == historical->decision_source && rewritten->lang == historical->lang,
+            "rewriting v0.3.0 profile preserves settings without enabling GPU");
+    }
+  }
+
   // Write then read back: the new fields round-trip and no live key is written.
   {
     tinto::Profile p;
