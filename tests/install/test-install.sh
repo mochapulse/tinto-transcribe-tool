@@ -82,4 +82,27 @@ expect "$(cd "$TINTO_HOME" && find . -type f -exec sha256sum {} + | sort)" "$bef
 bash "$installer" --uninstall --prefix "$prefix" | grep -q 'no tinto installation' ||
   fail 'a second uninstall is not a clean no-op'
 
+# Uninstall removes the whole folder even when tinto itself is missing, and keeps the data.
+mkdir -p "$prefix/lib/tinto/lib"
+printf 'x\n' > "$prefix/lib/tinto/lib/leftover.so"
+bash "$installer" --uninstall --prefix "$prefix" >"$scratch/uninstall-broken.out"
+[[ ! -e "$prefix/lib/tinto" ]] || fail 'uninstall without tinto left the folder behind'
+expect "$(cd "$TINTO_HOME" && find . -type f -exec sha256sum {} + | sort)" "$before" \
+  'the data folder changed during the uninstall without tinto'
+
+# A TINTO_HOME inside the install folder is refused for install, update and uninstall.
+inner="$prefix/lib/tinto/data"
+mkdir -p "$inner"
+printf 'keep\n' > "$inner/keep.txt"
+for args in "-n -p $scratch/new.tar.gz" "--uninstall"; do
+  # shellcheck disable=SC2086
+  if TINTO_HOME="$inner" bash "$installer" --prefix "$prefix" $args >"$scratch/inside.out" 2>&1; then
+    fail "installer accepted a TINTO_HOME inside the install folder ($args)"
+  fi
+  grep -q 'TINTO_HOME' "$scratch/inside.out" && grep -q "$prefix/lib/tinto" "$scratch/inside.out" ||
+    fail "the refusal does not name TINTO_HOME and the install folder ($args)"
+  [[ "$(cat "$inner/keep.txt")" == keep ]] || fail "data was removed ($args)"
+done
+rm -rf "$prefix/lib/tinto"
+
 printf 'install tests: ok\n'

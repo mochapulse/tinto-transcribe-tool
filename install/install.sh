@@ -94,6 +94,13 @@ fi
 
 if [[ -n "$version" && "$version" != v* ]]; then version="v$version"; fi
 
+# Removing the install folder must never remove the data folder: refuse when it is inside.
+data_dir=$(realpath -m -- "${TINTO_HOME:-$HOME/.tinto}")
+app_real=$(realpath -m -- "$app_dir")
+if [[ "$data_dir" == "$app_real" || "$data_dir" == "$app_real"/* ]]; then
+  fail "ERROR: TINTO_HOME ($data_dir) is inside the install folder ($app_dir); nothing was changed. Choose another TINTO_HOME or --prefix."
+fi
+
 # Run a file operation as root only for the system install.
 file_op() {
   if [[ "$system" == true ]]; then as_root "$@"; else "$@"; fi
