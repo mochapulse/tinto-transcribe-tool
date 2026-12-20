@@ -233,6 +233,17 @@ jobs:
           sha256sum -c ./*.sha256
           test -f "tinto-$GITHUB_REF_NAME-linux-x86_64.tar.gz"
           test -f "tinto-$GITHUB_REF_NAME-windows-x86_64.zip"
+          # v0.3.1 promises optional CUDA. Refuse publication of the CPU-only build.
+          if [[ "$GITHUB_REF_NAME" == v0.3.1 ]]; then
+            linux="tinto-$GITHUB_REF_NAME-linux-x86_64.tar.gz"
+            windows="tinto-$GITHUB_REF_NAME-windows-x86_64.zip"
+            for name in tinto-cuda-probe libggml-cuda.so libcudart.so.13 libcublas.so.13 libcublasLt.so.13 NVIDIA-CUDA-LICENSE.txt; do
+              tar -tzf "$linux" | grep -Fq "$name" || { echo "Missing Linux CUDA file: $name" >&2; exit 1; }
+            done
+            for name in tinto-cuda-probe.exe ggml-cuda.dll cudart64_13.dll cublas64_13.dll cublasLt64_13.dll NVIDIA-CUDA-LICENSE.txt; do
+              unzip -Z1 "$windows" | grep -Fq "$name" || { echo "Missing Windows CUDA file: $name" >&2; exit 1; }
+            done
+          fi
           if draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null); then
             if [[ "$draft" == false ]]; then exit 0; fi
             gh release upload "$GITHUB_REF_NAME" ./* --clobber
