@@ -26,7 +26,7 @@ jobs:
           - platform: windows
             runner: windows-2025
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - name: Verify version and tag
@@ -37,17 +37,38 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             test "$GITHUB_REF_NAME" = "v$version"
           fi
+      - name: Configure MSVC environment
+        if: matrix.platform == 'windows'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756
+      - name: Fetch verified CUDA toolkit (Linux)
+        if: matrix.platform == 'linux'
+        shell: bash
+        env:
+          TINTO_CUDA_BUILD_TOOLKIT: '1'
+        run: bash install/fetch-cuda-runtime.sh "$RUNNER_TEMP/cuda"
+      - name: Fetch verified CUDA toolkit (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        env:
+          TINTO_CUDA_BUILD_TOOLKIT: '1'
+        run: ./install/fetch-cuda-runtime.ps1 -Destination "$env:RUNNER_TEMP/cuda"
       - name: Configure Linux
         if: matrix.platform == 'linux'
         run: >
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF
+          -DBUILD_SHARED_LIBS=ON -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON -DGGML_CUDA=ON
+          -DCUDAToolkit_ROOT=${{ runner.temp }}/cuda
+          -DCMAKE_CUDA_COMPILER=${{ runner.temp }}/cuda/bin/nvcc
+          -DCMAKE_CUDA_ARCHITECTURES="75;80;86;89;90;100;120"
           -DTINTO_WITH_WHISPER=ON -DTINTO_WITH_DIARIZATION=ON
       - name: Configure Windows
         if: matrix.platform == 'windows'
         run: >
-          cmake -S . -B build -A x64
-          -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          -DBUILD_SHARED_LIBS=ON -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON -DGGML_CUDA=ON
+          -DCUDAToolkit_ROOT=${{ runner.temp }}/cuda
+          -DCMAKE_CUDA_COMPILER=${{ runner.temp }}/cuda/bin/nvcc.exe
+          -DCMAKE_CUDA_ARCHITECTURES="75;80;86;89;90;100;120"
           -DTINTO_WITH_WHISPER=ON -DTINTO_WITH_DIARIZATION=ON
       - run: cmake --build build --config Release --parallel 2
       # A test that hangs fails after 5 minutes instead of consuming the job (tests with their own TIMEOUT keep it).
@@ -69,6 +90,13 @@ jobs:
         shell: pwsh
         run: ./tests/package-cuda.ps1
       - run: cmake --install build --config Release --prefix stage --component TintoRuntime
+      - name: Stage verified CUDA runtime (Linux)
+        if: matrix.platform == 'linux'
+        run: bash install/package-cuda.sh stage "$RUNNER_TEMP/cuda"
+      - name: Stage verified CUDA runtime (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: ./install/package-cuda.ps1 -Stage stage -Cuda "$env:RUNNER_TEMP/cuda"
       - name: Package and smoke test Linux
         if: matrix.platform == 'linux'
         shell: bash
@@ -76,6 +104,11 @@ jobs:
           set -euo pipefail
           version=$(tr -d '\r\n' < VERSION)
           test "$(stage/tinto -v)" = "$version"
+          # The CLI itself must not require CUDA libraries just to start on CPU-only hosts.
+          if ldd stage/tinto | grep -Ei 'libcuda|libcublas|libcudart'; then
+            echo 'The CLI links NVIDIA libraries directly' >&2
+            exit 1
+          fi
           # The measured table ships next to the executable and `tinto init` picks from it
           # (also through a symlink, like the installer's bin/tinto).
           test -f stage/bench-table.json
@@ -94,6 +127,9 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $version = (Get-Content VERSION -Raw).Trim()
           if ((& .\stage\tinto.exe -v) -ne $version) { throw 'Unexpected packaged binary version' }
+          $deps = (& dumpbin /dependents .\stage\tinto.exe) -join "`n"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not inspect executable dependencies' }
+          if ($deps -match '(?i)cudart|cublas|nvcuda') { throw 'The CLI links NVIDIA libraries directly' }
           $env:TINTO_HOME = Join-Path $env:RUNNER_TEMP 'tinto-package'
           & .\stage\tinto.exe init -n
           if ($LASTEXITCODE -ne 0) { throw 'Packaged executable failed to initialize' }
