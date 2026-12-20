@@ -81,6 +81,7 @@ class FakeRunner : public Runner {
 };
 
 struct Measurement {
+  std::vector<std::pair<std::int64_t, int>> gpu_utilization;
   bool ok = false;
   bool does_not_fit = false;  // Load() refused the model (DoesNotFit); `error` holds the reason
   std::string error;

@@ -10,6 +10,16 @@
 using namespace tinto::bench;
 
 int main() {
+  std::vector<GpuSample> samples;
+  for (int i = 0; i <= 10; ++i) samples.push_back({i * 1000, 98});
+  CHECK(GpuSaturated(samples));
+  samples[5].percent = 97;
+  CHECK(!GpuSaturated(samples));
+  samples[5].percent = -1;
+  CHECK(!GpuSaturated(samples));
+  samples[5].percent = 100;
+  samples.pop_back();
+  CHECK(!GpuSaturated(samples));
   VramInfo v;
   CHECK(ParseVramLine("4096, 1200, 2896", &v));
   CHECK(v.available);

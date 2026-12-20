@@ -112,6 +112,9 @@ std::string BuildRunRecordJson(const RunInputs& in, const Measurement& m, const 
                   {"rtf", Rtf(m.wall_sec, m.audio_sec)},
                   {"peak_ram_mb", ToMb(m.peak_ram_bytes)},
                   {"peak_vram_mb", m.vram_available ? json(m.peak_vram_mb) : json(nullptr)}};
+  metrics["gpu_utilization"] = json::array();
+  for (const auto& sample : m.gpu_utilization)
+    metrics["gpu_utilization"].push_back({{"elapsed_ms", sample.first}, {"percent", sample.second < 0 ? json(nullptr) : json(sample.second)}});
   json output = json::object();
   if (m.ok && transcribe) {
     metrics["wer"] = Wer(ref.text, m.transcript.text);
