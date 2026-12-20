@@ -37,6 +37,8 @@ function New-TestPackage($name, $extras) {
     $dir = Join-Path $Scratch "bundle-$name"
     New-Item -ItemType Directory -Path $dir | Out-Null
     Copy-Item -LiteralPath $Tinto -Destination (Join-Path $dir 'tinto.exe')
+    # A diarization build needs its runtime DLLs next to tinto.exe (they are in the same folder).
+    Get-ChildItem -LiteralPath (Split-Path $Tinto) -Filter *.dll | Copy-Item -Destination $dir
     foreach ($extra in $extras) {
         $target = Join-Path $dir $extra
         New-Item -ItemType Directory -Path (Split-Path $target) -Force | Out-Null
@@ -118,7 +120,8 @@ try {
         if (Test-Path -LiteralPath (Join-Path $installDir $f)) { Fail "update left $f of the old version behind" }
     }
     $files = (Get-ChildItem -LiteralPath $installDir -Recurse -File | ForEach-Object { $_.FullName.Substring($installDir.Length + 1) } | Sort-Object) -join ' '
-    if ($files -ne 'bench-table.json licenses\NEW-LICENSE tinto.exe') { Fail "the install does not hold exactly the new package: $files" }
+    $expected = (@('bench-table.json', 'licenses\NEW-LICENSE', 'tinto.exe') + @(Get-ChildItem -LiteralPath (Split-Path $Tinto) -Filter *.dll | ForEach-Object Name) | Sort-Object) -join ' '
+    if ($files -ne $expected) { Fail "the install does not hold exactly the new package: $files (expected $expected)" }
     if ((Get-Content -LiteralPath (Join-Path $installDir 'bench-table.json') -Raw).Trim() -ne 'new') { Fail 'the update did not replace the bench table' }
     if ((Get-DataHash) -ne $before) { Fail 'the data folder changed during the update' }
 
@@ -158,5 +161,6 @@ try {
     Write-Output 'install tests: ok'
 } finally {
     # Always drop the PATH entry the installer added for the temporary prefix.
+    $ErrorActionPreference = 'Continue'  # a cleanup error must not hide the failure that got us here
     & $ps -NoProfile -ExecutionPolicy Bypass -File $Installer -Uninstall -Prefix $prefix *> $null
 }
