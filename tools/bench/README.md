@@ -282,3 +282,11 @@ somewhere with a stable URL, `tinto calibrate` needs `--clip` and `validate` war
 Tests: `ctest -R bench-table-gen` runs the generator on hand-built records (fields, silver exclusion,
 determinism, refusals, validator), checks the committed real table against the schema and runs
 `Lookup` on four synthetic machines.
+
+CUDA candidates require timestamped GPU utilization evidence on every deciding run. A model is
+excluded for that device if any run reaches 98% utilization for ten consecutive seconds; missing,
+invalid, sparse, or insufficiently covering samples make it indeterminate and also exclude it.
+The sampler is device-wide, so other GPU processes can affect the measurement. Samples must be no
+more than 1.5 seconds apart and cover the measured load and inference time within 1.5 seconds.
+CPU candidates are unaffected. The probe measures speed only and is not a GPU model candidate;
+when the GPU probe is unavailable, mixed-device generation retains the CPU table and warns.

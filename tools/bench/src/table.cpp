@@ -9,6 +9,7 @@
 #include <sstream>
 
 #include "bench/sha256.hpp"
+#include "bench/sampler.hpp"
 #include "json.hpp"
 #include "tinto/bench_table.hpp"
 
@@ -190,6 +191,35 @@ bool BuildBenchTableJson(const TableConfig& config, std::string* json_text, std:
     if (device.empty()) return fail("unknown accelerator '" + r.accel + "' in run " + r.run_id);
     reference_devices.insert(device);
   }
+  if (config.device == "gpu" || (config.device.empty() && reference_devices == std::set<std::string>{"gpu"})) {
+    for (const auto& run : reference->records)
+      if (run.task == "transcribe" && DeviceOf(run.accel) == "gpu" && run.accel != "cuda")
+        return fail("GPU table requires explicit CUDA evidence for run " + run.run_id);
+  }
+  std::vector<Exclusion> gpu_exclusions = config.exclusions;
+  std::map<std::string, std::string> disqualified;
+  for (const auto& run : SelectVariant(ApplyRerunPrecedence(reference->records, nullptr), config.variant)) {
+      if (run.task != "transcribe" || run.accel != "cuda" || run.status != "ok" ||
+          run.model_id == config.probe_model || (run.tier != "B" && run.tier != "C" && run.tier != "D")) continue;
+      std::vector<GpuSample> samples;
+      bool valid = !run.gpu_utilization.empty() && run.rtf > 0 && run.audio_sec > 0 && run.load_sec >= 0;
+      std::int64_t previous = -1;
+      for (const auto& sample : run.gpu_utilization) {
+        if (sample.first < 0 || sample.second < 0 || sample.second > 100 ||
+            (previous < 0 ? sample.first > 1500 : sample.first <= previous || sample.first - previous > 1500)) valid = false;
+        samples.push_back({sample.first, sample.second});
+        previous = sample.first;
+      }
+      const double duration_ms = (run.load_sec + run.rtf * run.audio_sec) * 1000;
+      if (previous < 0 || previous + 1500 < duration_ms) valid = false;
+      if (GpuSaturated(samples)) disqualified[run.model_id] = "sustained GPU saturation";
+      else if (!valid && disqualified[run.model_id].empty()) disqualified[run.model_id] = "GPU utilization evidence incomplete";
+    }
+    for (const auto& [id, reason] : disqualified) {
+      if (reason.empty()) continue;
+      gpu_exclusions.push_back({id, reason});
+      if (warnings) warnings->push_back(id + ": GPU candidate excluded: " + reason);
+    }
   if (config.device.empty() && reference_devices.size() > 1) {
     for (const auto& machine : config.machines) {
       for (const auto& run : machine.records) {
@@ -200,16 +230,25 @@ bool BuildBenchTableJson(const TableConfig& config, std::string* json_text, std:
     TableConfig cpu_config = config, gpu_config = config;
     cpu_config.device = "cpu";
     gpu_config.device = "gpu";
+    gpu_config.exclusions = gpu_exclusions;
     std::string cpu_text, gpu_text;
-    if (!BuildBenchTableJson(cpu_config, &cpu_text, warnings, error) ||
-        !BuildBenchTableJson(gpu_config, &gpu_text, warnings, error)) return false;
+    if (!BuildBenchTableJson(cpu_config, &cpu_text, warnings, error)) return false;
+    std::string gpu_error;
+    if (!BuildBenchTableJson(gpu_config, &gpu_text, warnings, &gpu_error)) {
+      if (gpu_error != "no machine has probe runs; the table needs at least one probe RTF" &&
+          gpu_error.find("has no deciding tier (B, C or D) for transcription") == std::string::npos)
+        return fail(gpu_error);
+      if (warnings) warnings->push_back("GPU table unavailable: " + gpu_error);
+      *json_text = cpu_text;
+      return true;
+    }
     ordered cpu = ordered::parse(cpu_text), gpu = ordered::parse(gpu_text);
     if (cpu["deciding_tiers"] != gpu["deciding_tiers"] ||
         cpu["selection_variant"] != gpu["selection_variant"]) {
       return fail("cpu and gpu runs have incompatible deciding tiers or variants");
     }
     for (const auto& candidate : gpu["candidates"]) {
-      if (candidate.at("eligible").get<bool>()) cpu["candidates"].push_back(candidate);
+      if (candidate.at("eligible").get<bool>() && candidate.at("id").get<std::string>() != BaseName(config.probe_model)) cpu["candidates"].push_back(candidate);
     }
     for (const auto& probe : gpu["probe"]["rtf"]) cpu["probe"]["rtf"].push_back(probe);
     auto& candidates = cpu["candidates"];
@@ -228,7 +267,9 @@ bool BuildBenchTableJson(const TableConfig& config, std::string* json_text, std:
   }
 
   MachineView ref;
-  if (!BuildView(*reference, config.device, config.exclusions, &ref, error)) return false;
+  const bool gpu_only = config.device == "gpu" || (config.device.empty() && reference_devices == std::set<std::string>{"gpu"});
+  const auto& effective_exclusions = gpu_only ? gpu_exclusions : config.exclusions;
+  if (!BuildView(*reference, config.device, effective_exclusions, &ref, error)) return false;
 
   std::map<std::string, const PooledModel*> pooled_by_model;
   for (const auto& p : ref.pooled) pooled_by_model[p.model_id] = &p;
@@ -270,6 +311,7 @@ bool BuildBenchTableJson(const TableConfig& config, std::string* json_text, std:
       if (warnings) warnings->push_back(entry.id + ": no runs on the reference machine; candidate omitted");
       continue;
     }
+    if (gpu_only && entry.id == config.probe_model) continue;
     const PooledModel& pooled = *found->second;
     if (pooled.status != "ok") {
       if (warnings) warnings->push_back(entry.id + ": status '" + pooled.status + "' on the deciding tiers; candidate omitted");
@@ -334,7 +376,7 @@ bool BuildBenchTableJson(const TableConfig& config, std::string* json_text, std:
   for (const MachineData* m : ordered_machines) {
     MachineView view;
     std::string view_error;
-    if (!BuildView(*m, config.device, config.exclusions, &view, &view_error)) {
+    if (!BuildView(*m, config.device, effective_exclusions, &view, &view_error)) {
       if (warnings) warnings->push_back("machine " + m->key + ": no probe RTF (" + view_error + ")");
       continue;
     }

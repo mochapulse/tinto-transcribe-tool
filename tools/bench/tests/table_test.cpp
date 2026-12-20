@@ -40,6 +40,11 @@ std::string Rec(const std::string& run_id, const std::string& model, std::int64_
                                            {"accel_used", accel}}}}},
                  {"metrics", {{"rtf", rtf}, {"load_sec", 1.0}, {"audio_sec", 100.0}, {"peak_ram_mb", ram_mb},
                               {"peak_vram_mb", vram_mb}, {"wer", wer}}}};
+  if (accel == "cuda") {
+    record["metrics"]["gpu_utilization"] = json::array();
+    for (int ms = 0; ms <= static_cast<int>((1 + 100 * rtf) * 1000); ms += 1000)
+      record["metrics"]["gpu_utilization"].push_back({{"elapsed_ms", ms}, {"percent", 50}});
+  }
   return record.dump();
 }
 
@@ -221,6 +226,8 @@ void TestDeterminism() {
     record.accel = "cuda";
     record.rtf *= 0.5;
     record.peak_vram_mb = 500;
+    for (int ms = 0; ms <= static_cast<int>((record.load_sec + record.audio_sec * record.rtf) * 1000); ms += 1000)
+      record.gpu_utilization.emplace_back(ms, 50);
     combined.machines[0].records.push_back(record);
   }
   for (const auto* backend : {"metal", "vulkan", "rocm", "gpu"}) {
@@ -228,6 +235,38 @@ void TestDeterminism() {
     ambiguous.machines[0].records.back().accel = backend;
     CHECK(BuildError(ambiguous).find("explicit CUDA") != std::string::npos);
   }
+  auto has_small_gpu = [](const std::string& text) {
+    const auto doc = json::parse(text);
+    for (const auto& c : doc.at("candidates"))
+      if (c.value("id", "") == "ggml-small-q5_1" && c.value("device", "") == "gpu") return true;
+    return false;
+  };
+  TableConfig missing = combined;
+  for (auto& r : missing.machines[0].records)
+    if (r.accel == "cuda" && r.model_id == "whisper.cpp/ggml-small-q5_1") r.gpu_utilization.clear();
+  CHECK(!has_small_gpu(Build(missing)));
+  missing.device = "gpu";
+  CHECK(!has_small_gpu(Build(missing)));
+  TableConfig invalid = combined;
+  for (auto& r : invalid.machines[0].records)
+    if (r.accel == "cuda" && r.model_id == "whisper.cpp/ggml-small-q5_1" && !r.gpu_utilization.empty())
+      r.gpu_utilization[0].second = -1;
+  CHECK(!has_small_gpu(Build(invalid)));
+  TableConfig gap = combined;
+  for (auto& r : gap.machines[0].records)
+    if (r.accel == "cuda" && r.model_id == "whisper.cpp/ggml-small-q5_1" && r.gpu_utilization.size() > 3)
+      r.gpu_utilization.erase(r.gpu_utilization.begin() + 1);
+  CHECK(!has_small_gpu(Build(gap)));
+  TableConfig saturated = combined;
+  for (auto& r : saturated.machines[0].records)
+    if (r.accel == "cuda" && r.model_id == "whisper.cpp/ggml-small-q5_1")
+      for (auto& sample : r.gpu_utilization) sample.second = 98;
+  CHECK(!has_small_gpu(Build(saturated)));
+  TableConfig reset = saturated;
+  for (auto& r : reset.machines[0].records)
+    if (r.accel == "cuda" && r.model_id == "whisper.cpp/ggml-small-q5_1")
+      for (std::size_t i = 9; i < r.gpu_utilization.size(); i += 10) r.gpu_utilization[i].second = 97;
+  CHECK(has_small_gpu(Build(reset)));
   const std::string combined_text = Build(combined);
   CHECK_EQ(combined_text, Build(combined));
   std::reverse(combined.machines[0].records.begin(), combined.machines[0].records.end());
@@ -271,7 +310,18 @@ void TestRefusals() {
   TableConfig both = Config();
   both.machines[0].records.push_back(P(Rec("r11", "whisper.cpp/ggml-small-q5_1", 190085487, kShaSmall, "D", "clean-pr", "public",
                                            0.10, 0.1, 500, "cuda")));
-  CHECK(!BuildError(both).empty());
+  std::vector<std::string> gpu_warnings;
+  const auto fallback_text = Build(both, &gpu_warnings);
+  const auto fallback = json::parse(fallback_text);
+  CHECK_EQ(fallback.at("schema_version").get<int>(), 1);
+  tinto::BenchTable fallback_table;
+  std::string fallback_error;
+  CHECK(tinto::ParseBenchTable(fallback_text, fallback_table, fallback_error));
+  const auto selection = tinto::Lookup(fallback_table, Hw(16, 4096, "cuda"));
+  CHECK(selection.transcription.pick >= 0);
+  if (selection.transcription.pick >= 0)
+    CHECK_EQ(fallback_table.candidates[selection.transcription.pick].device, std::string("cpu"));
+  CHECK(std::any_of(gpu_warnings.begin(), gpu_warnings.end(), [](const auto& w) { return w.find("GPU table unavailable") != std::string::npos; }));
   both.device = "cpu";
   Build(both);
   // No probe runs, no clip, no engine version, unknown reference machine.

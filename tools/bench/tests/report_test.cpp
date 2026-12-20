@@ -409,6 +409,14 @@ void TestVariantAndRerun() {
       CHECK(row.rtf_median < 0.2);
     }
   }
+  RunRecord old_cuda = old_run; old_cuda.run_id = "old-cuda"; old_cuda.accel = "cuda";
+  RunRecord cpu_rerun = rerun; cpu_rerun.accel = "cpu";
+  RunRecord old_cpu = old_run; old_cpu.accel = "cpu";
+  const auto separated = ApplyRerunPrecedence({old_cpu, cpu_rerun, old_cuda}, &dropped);
+  CHECK_EQ(separated.size(), static_cast<std::size_t>(2));
+  CHECK_EQ(dropped.size(), static_cast<std::size_t>(1));
+  CHECK_EQ(dropped[0], old_cpu.run_id);
+  CHECK(std::any_of(separated.begin(), separated.end(), [](const auto& r) { return r.run_id == "old-cuda"; }));
   // Without any rerun nothing is dropped.
   CHECK_EQ(ApplyRerunPrecedence({old_run, other_model}, &dropped).size(), static_cast<std::size_t>(2));
   CHECK(dropped.empty());
