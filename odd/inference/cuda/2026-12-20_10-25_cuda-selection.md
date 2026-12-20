@@ -126,6 +126,8 @@ Workstations: `/tmp/drbe-agents/tinto-cuda/`; builds and large caches may use a 
 - [x] T4a.1 — (PASS R11; merged locally; real GPU measurement pending) Implement GPU utilization sampling and persist enough timestamped evidence to
   evaluate the saturation rule. Test 98% boundaries, ten-second duration, reset and missing
   samples. Touches: benchmark sampler, its records and focused tests; no table generator.
+- [ ] T4a.2a — Apply the CPU thread reserve in the default profile; document rounding and test
+  one-core and multicore limits without overriding an explicit user setting.
 - [ ] T4a.2 — Apply the processing headroom policy independently of the RAM/VRAM fit gate. Specify
   CPU thread rounding and behavior on small CPUs; measure GPU utilization under representative
   sustained inference, recording sampling, workload and duration. Define a reproducible saturation
