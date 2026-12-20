@@ -1,13 +1,34 @@
 {
   "schema_version": 1,
-  "generated": "2026-12-19T15:39:13Z",
+  "generated": "2026-12-20T05:36:49Z",
   "tinto_version": "0.2.0",
-  "provisional": true,
+  "provisional": false,
   "deciding_tiers": [
-    "D",
+    "B",
     "C"
   ],
-  "deciding_label": "provisional: tiers D+C (tier B not available)",
+  "deciding_label": "tiers B+C",
+  "selection_variant": "whole",
+  "excluded_models": [
+    {
+      "id": "whisper.cpp/ggml-large-v3",
+      "reason": "dominated on every whole-recording tier already run (A, C, D): pooled WER 70-78% against about 3% for the best, slowest RTF; eliminated early by the maintainer (2026-12-19), not run on tier B or in the split variant",
+      "tiers": [
+        "C",
+        "D"
+      ],
+      "pooled_wer": 0.703744
+    },
+    {
+      "id": "whisper.cpp/ggml-large-v3-q5_0",
+      "reason": "dominated on every whole-recording tier already run (A, C, D): pooled WER 70-78% against about 3% for the best, slowest RTF; eliminated early by the maintainer (2026-12-19), not run on tier B or in the split variant",
+      "tiers": [
+        "C",
+        "D"
+      ],
+      "pooled_wer": 0.775063
+    }
+  ],
   "reference_machine": "m-e5f9762bbc0c",
   "machines": [
     {
@@ -28,8 +49,8 @@
     }
   ],
   "records": {
-    "count": 101,
-    "sha256": "2cf8fedf57c4f7e630751bef373e46bff460642cef24c6691a1b41fb64d03fb9"
+    "count": 137,
+    "sha256": "58b488dc19ce62816cc6e9e846676feb0f618610dcc6ce5cf10fb2bd899f84e4"
   },
   "probe": {
     "id": "ggml-base-q5_1",
@@ -48,7 +69,7 @@
       {
         "machine_key": "m-e5f9762bbc0c",
         "device": "cpu",
-        "rtf": 0.046869
+        "rtf": 0.050386
       }
     ]
   },
@@ -66,46 +87,10 @@
       "device": "cpu",
       "file_size_bytes": 59707625,
       "sha256": "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898",
-      "wer": 0.16662,
+      "wer": 0.285255,
       "peak_ram_mb": 342.0,
-      "peak_vram_mb": 0.0,
-      "reference_rtf": 0.046869
-    },
-    {
-      "id": "ggml-large-v3",
-      "kind": "transcription",
-      "eligible": true,
-      "variant": "f16",
-      "model_version": "large-v3",
-      "quantization": "f16",
-      "engine": "whisper.cpp",
-      "engine_version": "c1a24047871444999b79f5e8612828f45881ae12",
-      "license": "mit",
-      "device": "cpu",
-      "file_size_bytes": 3095033483,
-      "sha256": "64d182b440b98d5203c4f9bd541544d84c605196c4f7b845dfa11fb23594d1e2",
-      "wer": 0.703744,
-      "peak_ram_mb": 4066.0,
-      "peak_vram_mb": 8.0,
-      "reference_rtf": 1.314778
-    },
-    {
-      "id": "ggml-large-v3-q5_0",
-      "kind": "transcription",
-      "eligible": true,
-      "variant": "q5_0",
-      "model_version": "large-v3",
-      "quantization": "q5_0",
-      "engine": "whisper.cpp",
-      "engine_version": "c1a24047871444999b79f5e8612828f45881ae12",
-      "license": "mit",
-      "device": "cpu",
-      "file_size_bytes": 1081140203,
-      "sha256": "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1",
-      "wer": 0.775063,
-      "peak_ram_mb": 2146.0,
-      "peak_vram_mb": 0.0,
-      "reference_rtf": 1.148553
+      "peak_vram_mb": 151.0,
+      "reference_rtf": 0.050386
     },
     {
       "id": "ggml-large-v3-turbo",
@@ -120,10 +105,10 @@
       "device": "cpu",
       "file_size_bytes": 1624555275,
       "sha256": "1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69",
-      "wer": 0.221057,
+      "wer": 0.26117,
       "peak_ram_mb": 1963.0,
       "peak_vram_mb": 0.0,
-      "reference_rtf": 0.795713
+      "reference_rtf": 0.8846580000000001
     },
     {
       "id": "ggml-large-v3-turbo-q5_0",
@@ -138,10 +123,10 @@
       "device": "cpu",
       "file_size_bytes": 574041195,
       "sha256": "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
-      "wer": 0.12037,
+      "wer": 0.182343,
       "peak_ram_mb": 961.0,
       "peak_vram_mb": 0.0,
-      "reference_rtf": 0.912529
+      "reference_rtf": 0.957839
     },
     {
       "id": "ggml-large-v3-turbo-q8_0",
@@ -156,10 +141,10 @@
       "device": "cpu",
       "file_size_bytes": 874188075,
       "sha256": "317eb69c11673c9de1e1f0d459b253999804ec71ac4c23c17ecf5fbe24e259a1",
-      "wer": 0.230389,
+      "wer": 0.287809,
       "peak_ram_mb": 1248.0,
       "peak_vram_mb": 0.0,
-      "reference_rtf": 0.622942
+      "reference_rtf": 0.693986
     },
     {
       "id": "ggml-medium-q5_0",
@@ -174,10 +159,10 @@
       "device": "cpu",
       "file_size_bytes": 539212467,
       "sha256": "19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f",
-      "wer": 0.030245,
+      "wer": 0.049957,
       "peak_ram_mb": 1270.0,
-      "peak_vram_mb": 0.0,
-      "reference_rtf": 0.468553
+      "peak_vram_mb": 50.0,
+      "reference_rtf": 0.529199
     },
     {
       "id": "ggml-small-q5_1",
@@ -192,10 +177,10 @@
       "device": "cpu",
       "file_size_bytes": 190085487,
       "sha256": "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
-      "wer": 0.065118,
+      "wer": 0.102582,
       "peak_ram_mb": 610.0,
-      "peak_vram_mb": 0.0,
-      "reference_rtf": 0.459405
+      "peak_vram_mb": 225.0,
+      "reference_rtf": 0.165766
     },
     {
       "id": "cohere-transcribe",

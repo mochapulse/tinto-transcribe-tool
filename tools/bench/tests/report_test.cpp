@@ -88,6 +88,9 @@ void TestDecidingTiers() {
   d = DecidingTiers({"A", "B", "C", "D"});
   CHECK_EQ(d.tiers, (std::vector<std::string>{"B", "C"}));
   CHECK(!d.provisional);
+  CHECK_EQ(d.label, std::string("tiers B+C"));
+  d = DecidingTiers({"B"});
+  CHECK_EQ(d.label, std::string("tier B"));  // singular when only one tier decides
   d = DecidingTiers({"A"});
   CHECK(d.tiers.empty());
   d = DecidingTiers({"D"});

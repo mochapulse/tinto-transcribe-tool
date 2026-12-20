@@ -220,7 +220,7 @@ conventions. The `examples/` directory holds hardware-validation probes.
 ## Contributing
 
 - **[`plans/`](plans/)** — the full implementation plan and design decisions, including the [staged-jobs revision](plans/2026-12-19_staged-jobs-plan-revision.md).
-- **[Model selection](docs/bench-table.md)**, the [benchmark harness](tools/bench/README.md), the [benchmark corpora](tools/data/README.md) and the
+- **[Model selection](docs/bench-table.md)** (final table and its known gaps; [benchmark report](docs/benchmarks/2026-12-20-staged-jobs-model-benchmark.md)), the [benchmark harness](tools/bench/README.md), the [benchmark corpora](tools/data/README.md) and the
   [sandbox](tools/sandbox/README.md) (the whole flow on audio files with no device and no sound).
 - **[Platform handoff](docs/platform-handoff.md)** — verified Windows state, CPU-only Arch setup, and links to the archived benchmarks.
 - **[`AGENTS.md`](AGENTS.md)** — conventions, starting with the language rule
