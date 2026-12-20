@@ -61,13 +61,18 @@ decides, and `tinto init` says so.
 
 ## Current table (final)
 
-`data/bench-table.json` is final for this plan (`provisional` is false, `deciding_label` is `tiers B+C`,
+`data/bench-table.json` is final for this plan under the stated limits (6 tier B excerpts, one run each, greedy decoder, no DER reference, no CUDA or microphone test, no `clip_url`), not release-quality evidence (`provisional` is false, `deciding_label` is `tiers B+C`,
 `selection_variant` is `whole`). Candidates were measured on one CPU-only WSL machine (the reference machine,
 `m-e5f9762bbc0c`) on tier B (mTEDx) and tier C (noisy controls); the whole recording is decoded in one pass, as the product does.
 The pick it gives is `ggml-medium-q5_0` (pooled WER 5.00%, reference RTF 0.529); the pause-split variant, run on tier B only,
 gives the same pick (see the [report](benchmarks/2026-12-20-staged-jobs-model-benchmark.md) and its
 [split companion](benchmarks/2026-12-20-staged-jobs-model-benchmark-split.md)). `ggml-large-v3` and `ggml-large-v3-q5_0`
 were eliminated early (maintainer, 2026-12-19: dominated on tiers A, C and D) and are recorded in `excluded_models`, not as candidates.
+"Pooled" WER is the mean of the per-tier means (each deciding tier weighted equally). `peak_ram_mb` is the maximum over all tiers
+measured, including the silver tier A (for `ggml-medium-q5_0`: 1270 MB; the maximum over tiers B+C alone is 1208 MB), which is
+conservative for the fit gate. Tier A was measured on private audio deleted at T18, so its results cannot be re-run or re-scored.
+The exclusion of the two large-v3 models rests on greedy-decoder repetition loops on single clips (no temperature fallback), not on a
+measured quality ranking; the picks are conditional on that decoder setup.
 Every candidate was measured on the CPU; no GPU entry exists. `probe.rtf` has two machines: the WSL reference and native Windows 11
 (same CPU and RTX 3050, CPU build; see the validation below). The calibration clip is a 30 s Spanish clip cut from OpenSLR SLR61
 (CC-BY-SA-4.0, attribution to the OpenSLR corpus); its sha256 and licence are recorded.

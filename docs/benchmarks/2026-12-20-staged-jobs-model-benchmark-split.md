@@ -8,7 +8,9 @@ Variant: `bench-run whisper ... --split-sec 20`: consecutive chunks cut at the q
 (an approximate energy-based pause split, not a voice-activity detector), decoded one by one. It bounds a greedy-decoder repetition
 loop to one chunk; it does not reproduce the product's VAD gate. It was run on **tier B only** (6 mTEDx excerpts, 1027 s, English-term
 share 2.28%), for the six models that stayed in the selection; there are no split runs on tiers C and D. The two excluded models
-(`large-v3` f16 and `large-v3-q5_0`, maintainer decision 2026-12-19, dominated on tiers A, C and D) were not run in this variant.
+(`large-v3` f16 and `large-v3-q5_0`, maintainer decision 2026-12-19, dominated on tiers A, C and D) were not run in this variant. Their high pooled WER comes from greedy-decoder repetition loops without temperature fallback, not from a measured quality ranking; see the main report.
+
+Status: final for this plan under the limits of the main report (6 excerpts, one run each, greedy decoder, no DER reference, no CUDA or microphone test, no `clip_url`), not release-quality evidence. "Pooled" means the mean of the per-tier means, as defined in the main report.
 
 Result: **`whisper.cpp/ggml-medium-q5_0`** (rule `best-quality`, tier B WER 7.88%, RTF 0.982), the same pick as the whole variant
 (tiers B+C: 5.00%). `turbo` f16 and `turbo-q8_0` follow at 8.88%. Splitting lowers the failures of the weakest model on tier B

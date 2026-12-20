@@ -1,6 +1,7 @@
 # Model benchmark: final results on this PC (staged jobs, T16/T18)
 
-Status: **final** for this plan. Tier B (mTEDx, Spanish talks with English terms) was run on every model that stayed in the
+Status: **final for this plan, under the limits below** (6 tier B excerpts, one run each, greedy decoder with no temperature
+fallback, no DER reference, no CUDA or microphone test, no `clip_url`); it is not release-quality evidence. Tier B (mTEDx, Spanish talks with English terms) was run on every model that stayed in the
 selection, so the pick is decided on tiers B and C, whole-recording variant (the product's behaviour). A second variant
 (pause-split decoding, tier B only) is reported in
 [`2026-12-20-staged-jobs-model-benchmark-split.md`](2026-12-20-staged-jobs-model-benchmark-split.md) and gives the same pick.
@@ -16,13 +17,23 @@ stay out of git (`tools/bench/results/` and the scratch directories named in "Re
 | Transcription, split variant | `whisper.cpp/ggml-medium-q5_0` | `best-quality` | tier B only: WER 7.88%, RTF 0.982; turbo f16 and turbo-q8_0 follow at 8.88% |
 | Diarization | `sherpa-onnx-pyannote-segmentation-3-0+nemo_en_titanet_small` | `only-fitting-candidate` | one eligible candidate (D10, Q9); no speaker-turn reference exists, so DER was **not** measured: fit and speed only (RTF 0.068, peak RAM 410 MB) |
 
+Definitions. **Pooled** WER is the mean of the per-tier means: each deciding tier counts equally, whatever its number of words
+(tiers are not pooled into one pile of utterances). A word-weighted tier B would give 7.55% instead of 7.09% for medium and does not
+change any pick. **Peak RAM** 1270 MB for `medium-q5_0` is the maximum over all tiers measured, including the silver tier A; the
+maximum over the deciding tiers B+C alone is 1208 MB. The table's `peak_ram_mb` keeps the all-tier maximum (conservative for the
+fit gate). **Tier A** was measured on private audio that was deleted at T18: the tier A inputs in the scratch tiers directory are
+now dangling symlinks, and only the immutable run records remain, so tier A results cannot be re-run or re-scored.
+
 Runners-up on the whole variant (tiers B+C pooled): `small-q5_1` 10.26% (RTF 0.166), `turbo-q5_0` 18.23%, `turbo` f16 26.12%,
 `base-q5_1` 28.53%, `turbo-q8_0` 28.78%. On tier B alone medium is also the best (7.09%), then `turbo` f16 (8.86%). The turbo f16 and q8_0 variants fail on tier C (43-45% WER), where the greedy decoder repeats text; see the limits.
 
 **Excluded models (reasoned exclusions, maintainer decision 2026-12-19).** `whisper.cpp/ggml-large-v3` (f16) and
 `whisper.cpp/ggml-large-v3-q5_0` were eliminated early. On the whole-recording tiers already run (A, C, D) they were dominated:
 pooled WER 70.37% and 77.51% on tiers C+D against about 3% for the best model there, and the slowest RTF (1.2-1.6). They were
-therefore not run on tier B and not in the split variant. The bench tools record this with `--exclude-model ID=reason`; the
+therefore not run on tier B and not in the split variant. The high pooled WER does **not** come from a measured quality ranking:
+it comes from greedy-decoder repetition loops on single clips (for example `large-v3` 202.8%, 115.1% and 67.2% on tier C
+conditions against 26.1% on clean audio; `large-v3-q5_0` 173.1% on one clip) under the product's decoder setup, which has no
+temperature fallback. The maintainer decision to exclude them stands, and the picks are conditional on that decoder setup. The bench tools record this with `--exclude-model ID=reason`; the
 rows stay in the tier tables marked `(excluded)` and are listed under "Excluded models" below. The excluded models never enter a pick.
 
 ## Machine and engine
@@ -87,7 +98,11 @@ rows stay in the tier tables marked `(excluded)` and are listed under "Excluded 
    machine. No microphone capture was benchmarked: all inputs are files.
 5. **Calibration clip hosting.** `data/bench-table.json` has no `probe.clip_url`: the 30 s calibration clip (OpenSLR SLR61 excerpt,
    CC-BY-SA-4.0) is not hosted anywhere with a stable URL, so `tinto calibrate` needs `--clip` until it is. The clip is audio and is not committed.
-6. One machine class (i5-12450H, CPU only); a second machine (Windows) covers tiers D and C only for the probe RTF.
+6. **The exclusion of `large-v3` and `large-v3-q5_0` rests on decoder loops, not on quality.** Their pooled WER (70.37% and
+   77.51% on tiers C+D) comes from repetition loops of the greedy decoder without temperature fallback on single clips; it is not a
+   measured quality ranking. The maintainer decision stands, and the picks are conditional on this decoder setup (a decoder with
+   temperature fallback could change the order).
+7. One machine class (i5-12450H, CPU only); a second machine (Windows) covers tiers D and C only for the probe RTF.
 
 The tables below are the unedited output of `bench-report` (commands at the end). Their headings are the tool's own.
 
@@ -620,11 +635,11 @@ cmake --build build -j
 tools/bench/scripts/prepare-tier-b.sh ~/tinto-bench-data/mtedx-es/extracted "$SCRATCH/tiers"
 BENCH_RUN=build/tools/bench/bench-run tools/bench/scripts/run-all.sh "$SCRATCH/tiers" "$SCRATCH/results"
 VARIANT=split BENCH_RUN=build/tools/bench/bench-run tools/bench/scripts/run-all.sh "$SCRATCH/tiers" "$SCRATCH/results" --only-tier B
-EXCL='dominated on every whole-recording tier already run (A, C, D) ...; eliminated early by the maintainer (2026-12-19)'
+EXCL='dominated on every whole-recording tier already run (A, C, D): pooled WER 70-78% against about 3% for the best, slowest RTF; eliminated early by the maintainer (2026-12-19), not run on tier B or in the split variant'
 build/tools/bench/bench-report --results-dir "$SCRATCH/results" --machine m-e5f9762bbc0c --variant whole \
   --catalog tools/bench/candidates.tsv --diarize-catalog tools/bench/candidates/diarization.tsv \
   --run-log "$SCRATCH/results/run-log.txt" \
   --exclude-model "whisper.cpp/ggml-large-v3=$EXCL" --exclude-model "whisper.cpp/ggml-large-v3-q5_0=$EXCL"
 ```
 
-Tier A cannot be re-run: the private recording was deleted at T18. Add `--silver-reference FILE` only when such a recording exists.
+Tier A cannot be re-run, and its silver column cannot be regenerated: the private recording and its reference were deleted at T18, the tier A inputs in `$SCRATCH/tiers` are dangling symlinks, and only the immutable run records remain. Add `--silver-reference FILE` only when such a recording exists.
