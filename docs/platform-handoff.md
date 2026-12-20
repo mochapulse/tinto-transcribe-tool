@@ -1,6 +1,6 @@
 # Tinto on Windows and CPU-only Arch
 
-> **Historic document.** This page was written for v0.1.x, which transcribed in real time
+> **Historic document.** This page was written for v0.1.x and v0.2.0, which transcribed in real time
 > (`record -m`, `-q`, `-l`, `-t`, live windows and a `diarize` command). Those modes and
 > options were removed: tinto now records speech into a job and transcribes and diarizes later,
 > at its own pace, as independent stages. For current commands see the [README](../README.md),

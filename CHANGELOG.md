@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## [0.3.0] - 2026-12-20
+## [0.3.0](https://github.com/mochapulse/tinto-transcribe-tool/compare/v0.2.0...v0.3.0) - 2026-12-20
 
 The staged-jobs release: tinto records speech first and transcribes and labels speakers afterwards, with quality before speed. There is no migration from earlier versions: install it over the old one and start new recordings (jobs).
 
@@ -16,13 +16,20 @@ The staged-jobs release: tinto records speech first and transcribes and labels s
 
 ### Changed
 
-- The installers keep a single version: an install or update first removes every file of the previous version, never touches `~/.tinto` or an existing profile, and never migrates data. Both installers also install a branch build (`--branch` / `-Branch`) and support `--update` and `--uninstall`. The release always ships the complete package; there is no reduced install variant.
-- A profile with removed keys (`quality_batch`, `quality_live`, ...) or a `job.json` in an unsupported format now stops the command with an `ERROR` naming the file or key and the fix (exit 1) instead of being half-read.
+- Installers (already able to install a branch build, update and uninstall since 0.2.0) now keep a single version: an install or update first removes every file of the previous version, and uninstall removes the install folder even when the executable is missing. They refuse a `TINTO_HOME` inside the install folder, keep an existing profile, and never touch `~/.tinto` or migrate data. `-n`/`--minimal` only skips the model downloads; there is no UI-less install option.
+- The release packages now include `bench-table.json`, so a released `tinto init` uses the measured pick instead of the built-in default.
+- `tinto stop` and `tinto status` without a job ID now exit 2 with `missing job ID`.
+- Earlier data is not read and nothing is migrated: recordings, transcripts and job state written by earlier versions are not read; a job in an unsupported `job.json` format makes `status`, `start`, `resume`, `stop` and `align` exit 1 with an `ERROR` naming the job and the removal command (`jobs` lists it as invalid and exits 0), and a profile with removed keys (`quality_batch`, `quality_live`, ...) stops the command with an `ERROR` naming the key and the fix (exit 1) instead of being half-read.
 
 ### Removed
 
-- The live and batch modes and every real-time path: `record --mode`, `-m`, `--quality`, `-q`, `--lang`, `--threads`, `--out`, `--diarize`, `-D`, and the old `diarize` command now fail with exit 2.
+- The live and batch modes and every real-time path: `record --mode`/`-m`, `--quality`/`-q`, `--lang`/`-l`, `--threads`/`-t`, `--out`/`-o`, `--diarize`/`-D`, and the old `diarize` command. They now fail with exit 2.
 
+## [0.2.0](https://github.com/mochapulse/tinto-transcribe-tool/compare/v0.1.1...v0.2.0) - 2026-12-18
+
+- Installers can install the latest CI package of a branch or of main (`--branch`, `--main`; `-Branch`, `-Main`), update only when a newer release exists (`--update`), and uninstall while keeping `~/.tinto` (`--uninstall`).
+- Fix parsing of single-line GitHub API JSON when installing branch packages.
+- Added the staged-jobs and model benchmark plan and agent skills (documentation only; no recorder change).
 ## [0.1.1](https://github.com/mochapulse/tinto-transcribe-tool/releases/tag/v0.1.1)
 
 - Reduce repeated speech detection work during long pauses without cutting an unfinished utterance or moving its timestamps.
