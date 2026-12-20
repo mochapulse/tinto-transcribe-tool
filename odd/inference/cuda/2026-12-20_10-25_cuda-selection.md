@@ -136,7 +136,7 @@ Workstations: `/tmp/drbe-agents/tinto-cuda/`; builds and large caches may use a 
   and timing precision before measurement; do not exclude on shorter peaks. Report measured
   utilization and its limits, and use CPU when no GPU candidate qualifies. Test the boundary,
   reset, missing samples, selection and reporting with fixtures and verify on actual hardware. Do not represent the 80% memory fit gate as a compute limit.
-- [ ] T5a — Propagate inference backend errors and fail the stage without writing or checkpointing
+- [x] T5a — (PASS R13; merged locally) Propagate inference backend errors and fail the stage without writing or checkpointing
   a failed window. Verify a backend failure and resume retries exactly that window.
 - [ ] T5 — Implement safe CPU retry for CUDA initialization failure and out-of-memory; classify
   failures so unrelated errors and cancellation are not retried. Verify retries, checkpoint and
