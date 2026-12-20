@@ -49,8 +49,8 @@ function Invoke-Installer([string[]]$arguments) {
 }
 
 try {
-    $oldZip = New-TestPackage 'old' @('licenses\OLD-LICENSE', 'lib\libold.dll', 'old-only.txt')
-    $newZip = New-TestPackage 'new' @('licenses\NEW-LICENSE')
+    $oldZip = New-TestPackage 'old' @('licenses\OLD-LICENSE', 'lib\libold.dll', 'old-only.txt', 'bench-table.json')
+    $newZip = New-TestPackage 'new' @('licenses\NEW-LICENSE', 'bench-table.json')
 
     # Absence of any UI-less option.
     $source = Get-Content -LiteralPath $Installer -Raw
@@ -62,7 +62,7 @@ try {
     # Fresh install of the old version.
     $r = Invoke-Installer @('-Minimal', '-Prefix', $prefix, '-Package', $oldZip)
     if ($r.Code -ne 0) { Fail "old install failed: $($r.Output)" }
-    foreach ($f in 'tinto.exe', 'licenses\OLD-LICENSE', 'lib\libold.dll', 'old-only.txt') {
+    foreach ($f in 'tinto.exe', 'licenses\OLD-LICENSE', 'lib\libold.dll', 'old-only.txt', 'bench-table.json') {
         if (-not (Test-Path -LiteralPath (Join-Path $installDir $f))) { Fail "old install is missing $f" }
     }
     $profile = Join-Path $env:TINTO_HOME 'profile.json'
@@ -86,7 +86,8 @@ try {
         if (Test-Path -LiteralPath (Join-Path $installDir $f)) { Fail "update left $f of the old version behind" }
     }
     $files = (Get-ChildItem -LiteralPath $installDir -Recurse -File | ForEach-Object { $_.FullName.Substring($installDir.Length + 1) } | Sort-Object) -join ' '
-    if ($files -ne 'licenses\NEW-LICENSE tinto.exe') { Fail "the install does not hold exactly the new package: $files" }
+    if ($files -ne 'bench-table.json licenses\NEW-LICENSE tinto.exe') { Fail "the install does not hold exactly the new package: $files" }
+    if ((Get-Content -LiteralPath (Join-Path $installDir 'bench-table.json') -Raw).Trim() -ne 'new') { Fail 'the update did not replace the bench table' }
     if ((Get-DataHash) -ne $before) { Fail 'the data folder changed during the update' }
 
     # Uninstall removes the installation and keeps the data.
