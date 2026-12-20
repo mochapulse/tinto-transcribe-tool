@@ -201,3 +201,4 @@ benchmark or release has yet been completed.
 | R10 | T2 | 6 | `6f56b0d..1baa6bf` | PASS | - | 39/39 tests passed in no-whisper build; changed test fails to compile against base. | verified; Whisper build pending integration |
 | R11 | T4a.1 | 4 | `ee93c6d..81e8fd6` | PASS | - | GPU sampler and persistence verified; 39/39 no-engine tests passed. | verified; real GPU measurement pending |
 | R12 | T5a | 2 | `ee93c6d..f832539` | FAIL | blocker | Real Whisper test not run because dependency configuration did not finish; CPU-only suite passed 27/27. | open; configure using local pinned Whisper cache |
+| R13 | T5a | 3 | `ee93c6d..f832539` | PASS | - | Real Whisper failure and checkpoint verified; suites 29/29 with Whisper and 27/27 without. | verified |
