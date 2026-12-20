@@ -21,6 +21,9 @@
 #include "tinto/storage.hpp"
 #include "tinto/timemap.hpp"
 #include "tinto/transcribe_stage.hpp"
+#ifdef TINTO_WITH_WHISPER
+#include "tinto/transcriber_factory.hpp"
+#endif
 
 namespace fs = std::filesystem;
 namespace {
@@ -224,6 +227,29 @@ void TestBackendFailureAndResume() {
   Check(SegmentsOf(id, second.run_id).size() == 6, "resume writes all windows once");
 }
 
+#ifdef TINTO_WITH_WHISPER
+void TestWhisperInferenceError(const char* model) {
+  auto whisper = MakeWhisperTranscriber(model, "auto", 2);
+  class ShortInput final : public ITranscriber {
+   public:
+    explicit ShortInput(ITranscriber& inner) : inner_(inner) {}
+    Transcript Transcribe(const float* samples, std::size_t, std::uint32_t rate,
+                          const CancelTranscription& cancel) override {
+      return inner_.Transcribe(samples, 1, rate, cancel);
+    }
+   private:
+    ITranscriber& inner_;
+  } tx(*whisper);
+  const auto id = NewJob(kWindow, JobState::kComplete);
+  MakeAudio(id, kWindow);
+  const auto result = RunTranscribeStage(tx, Opts(id));
+  Check(result.state == JobState::kFailed, "real whisper inference error fails stage");
+  Check(result.error.find("whisper inference failed (status ") != std::string::npos,
+        "real whisper status is reported: " + result.error);
+  Check(result.frames_done == 0, "real whisper failure does not advance checkpoint");
+}
+#endif
+
 void TestCrashBetweenWriteAndCheckpoint() {
   // A window whose segment reached segments.json but whose checkpoint did not
   // must be redone exactly once (no duplicate).
@@ -374,6 +400,9 @@ int main(int argc, char** argv) {
   TestPercent();
   TestUninterruptedAndResume();
   TestBackendFailureAndResume();
+#ifdef TINTO_WITH_WHISPER
+  if (const char* model = std::getenv("TINTO_TEST_ASR_MODEL")) TestWhisperInferenceError(model);
+#endif
   TestCrashBetweenWriteAndCheckpoint();
   TestNeverPastWatermark();
   TestCorruptWav();
