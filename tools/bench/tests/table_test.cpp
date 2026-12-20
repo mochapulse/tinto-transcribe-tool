@@ -218,10 +218,15 @@ void TestDeterminism() {
   const auto cpu_records = combined.machines[0].records;
   for (auto record : cpu_records) {
     record.run_id += "-gpu";
-    record.accel = "gpu";
+    record.accel = "cuda";
     record.rtf *= 0.5;
     record.peak_vram_mb = 500;
     combined.machines[0].records.push_back(record);
+  }
+  for (const auto* backend : {"metal", "vulkan", "rocm", "gpu"}) {
+    TableConfig ambiguous = combined;
+    ambiguous.machines[0].records.back().accel = backend;
+    CHECK(BuildError(ambiguous).find("explicit CUDA") != std::string::npos);
   }
   const std::string combined_text = Build(combined);
   CHECK_EQ(combined_text, Build(combined));
@@ -265,7 +270,7 @@ void TestRefusals() {
   // Incomplete GPU data cannot produce a combined table; explicit CPU still works.
   TableConfig both = Config();
   both.machines[0].records.push_back(P(Rec("r11", "whisper.cpp/ggml-small-q5_1", 190085487, kShaSmall, "D", "clean-pr", "public",
-                                           0.10, 0.1, 500, "gpu")));
+                                           0.10, 0.1, 500, "cuda")));
   CHECK(!BuildError(both).empty());
   both.device = "cpu";
   Build(both);
@@ -346,10 +351,10 @@ void TestLookupWithGpuCandidates() {
                                           "2026-12-19T05:00:00Z", vram)));
   };
   add("base-q5_1", 59707625, kShaProbe, 0.30, 0.05, 300, "cpu", 0);
-  c.machines[0].records.push_back(P(Rec("gpu-probe-d", "whisper.cpp/ggml-base-q5_1", 59707625, kShaProbe, "D", "clean-pr", "public", 0.30, 0.03, 300, "gpu", "2026-12-19T05:00:00Z", 500)));
-  c.machines[0].records.push_back(P(Rec("gpu-probe-c", "whisper.cpp/ggml-base-q5_1", 59707625, kShaProbe, "C", "snr10-pr", "public", 0.30, 0.03, 300, "gpu", "2026-12-19T05:00:00Z", 500)));
+  c.machines[0].records.push_back(P(Rec("gpu-probe-d", "whisper.cpp/ggml-base-q5_1", 59707625, kShaProbe, "D", "clean-pr", "public", 0.30, 0.03, 300, "cuda", "2026-12-19T05:00:00Z", 500)));
+  c.machines[0].records.push_back(P(Rec("gpu-probe-c", "whisper.cpp/ggml-base-q5_1", 59707625, kShaProbe, "C", "snr10-pr", "public", 0.30, 0.03, 300, "cuda", "2026-12-19T05:00:00Z", 500)));
   add("small-q5_1", 190085487, kShaSmall, 0.10, 0.40, 700, "cpu", 0);
-  add("large-v3-turbo-q5_0", 574041195, kShaBig, 0.08, 0.05, 1500, "gpu", 3000);
+  add("large-v3-turbo-q5_0", 574041195, kShaBig, 0.08, 0.05, 1500, "cuda", 3000);
   tinto::BenchTable table;
   std::string error;
   CHECK(tinto::ParseBenchTable(Build(c), table, error));

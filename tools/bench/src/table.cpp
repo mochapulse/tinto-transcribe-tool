@@ -191,6 +191,12 @@ bool BuildBenchTableJson(const TableConfig& config, std::string* json_text, std:
     reference_devices.insert(device);
   }
   if (config.device.empty() && reference_devices.size() > 1) {
+    for (const auto& machine : config.machines) {
+      for (const auto& run : machine.records) {
+        if (run.task == "transcribe" && DeviceOf(run.accel) == "gpu" && run.accel != "cuda")
+          return fail("mixed-device schema requires explicit CUDA evidence for run " + run.run_id);
+      }
+    }
     TableConfig cpu_config = config, gpu_config = config;
     cpu_config.device = "cpu";
     gpu_config.device = "gpu";
