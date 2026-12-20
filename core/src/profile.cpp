@@ -289,7 +289,7 @@ void DetectHardware(Profile& p) {
 // measured pick from the bench table when a valid one has an answer for this
 // hardware, else the built-in default table.
 void Decide(Profile& p) {
-  p.threads_batch = p.cores_physical > 0 ? p.cores_physical : 1;
+  p.threads_batch = DefaultInferenceThreads(p.cores_physical);
 
   const DefaultPick builtin = BuiltinDefaultPick(p);
   p.transcription_model = builtin.transcription;
@@ -340,6 +340,11 @@ std::string IsoTimestampNow() {
 }
 
 }  // namespace
+
+int DefaultInferenceThreads(int physical_cores) {
+  if (physical_cores <= 1) return 1;
+  return physical_cores - (physical_cores / 5 + (physical_cores % 5 != 0));
+}
 
 Profile DetectAndDecide() {
   Profile p;
