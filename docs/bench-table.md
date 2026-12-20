@@ -4,8 +4,8 @@ The distributable result of the model benchmark (plan `odd/pipeline/staged-jobs`
 `tinto init` reads it to choose one transcription model and one diarization model for the detected
 hardware. The C++ parser and lookup are in `core/include/tinto/bench_table.hpp`. The generator and
 validator (`bench-table generate|validate`, T20) are documented in
-[`tools/bench/README.md`](../tools/bench/README.md); the current table, generated from the first full
-benchmark run, is [`data/bench-table.json`](../data/bench-table.json).
+[`tools/bench/README.md`](../tools/bench/README.md); the current table, generated from the final benchmark records, is [`data/bench-table.json`](../data/bench-table.json)
+(report: [`docs/benchmarks/`](benchmarks/2026-12-20-staged-jobs-model-benchmark.md)).
 
 ## Where it is looked up
 
@@ -50,8 +50,8 @@ decides, and `tinto init` says so.
   candidate never fits a machine without a GPU.
 * An entry with `"eligible": false` is listed but never picked; it only needs `id`, `kind` and
   `not_eligible_reason`.
-* The generator also writes extra keys the parser ignores: `provisional` (true while tier B is
-  missing), `deciding_tiers`, `deciding_label`, `excluded_models` (models left out on purpose: id, reason, tiers measured, pooled WER there), `selection_variant` (`whole` or `split`: how the audio was fed to the models behind the numbers), `reference_machine`, `machines` (hardware of each
+* The generator also writes extra keys the parser ignores: `provisional` (true only while tier B is
+  missing; false in the shipped table), `deciding_tiers`, `deciding_label`, `excluded_models` (models left out on purpose: id, reason, tiers measured, pooled WER there), `selection_variant` (`whole` or `split`: how the audio was fed to the models behind the numbers), `reference_machine`, `machines` (hardware of each
   machine), `records` (count and sha256 of the run IDs behind the table) and `probe.clip_size_bytes`.
   Candidate numbers come from the reference machine; `probe.rtf` has one entry per machine.
 * All hashes are 64 lowercase hex characters. Numbers are finite and not negative. Unknown extra
@@ -59,25 +59,32 @@ decides, and `tinto init` says so.
 * The parser rejects the whole table when a required field is missing or has the wrong type, with a
   message naming the field (for example `candidates[2]: 'sha256' must be 64 lowercase hex characters`).
 
-## Current table (provisional)
+## Current table (final)
 
-`data/bench-table.json` holds the first real numbers: candidates measured on one CPU-only WSL machine
-(the reference machine), tiers D+C (tier B is not available yet), so `provisional` is true and the
-picks are not final. Every candidate was measured on the CPU; no GPU entry exists until a GPU build is
-benchmarked. `probe.rtf` has two machines since T22: the WSL reference and native Windows 11 (same CPU
-and RTX 3050, CPU build; Windows ran the probe on every deciding-tier item, see the validation below).
-The calibration clip is a 30 s Spanish clip cut from OpenSLR SLR61 (CC-BY-SA-4.0, attribution to the
-OpenSLR corpus); its sha256 and licence are recorded, but `probe.clip_url` is empty until the clip is
-hosted, so `tinto calibrate` needs `--clip` for now. The table has no eligible diarization candidate
-(no DER reference yet), so the built-in diarization default decides. `bench-table validate` reports
-these three gaps as warnings.
+`data/bench-table.json` is final for this plan (`provisional` is false, `deciding_label` is `tiers B+C`,
+`selection_variant` is `whole`). Candidates were measured on one CPU-only WSL machine (the reference machine,
+`m-e5f9762bbc0c`) on tier B (mTEDx) and tier C (noisy controls); the whole recording is decoded in one pass, as the product does.
+The pick it gives is `ggml-medium-q5_0` (pooled WER 5.00%, reference RTF 0.529); the pause-split variant, run on tier B only,
+gives the same pick (see the [report](benchmarks/2026-12-20-staged-jobs-model-benchmark.md) and its
+[split companion](benchmarks/2026-12-20-staged-jobs-model-benchmark-split.md)). `ggml-large-v3` and `ggml-large-v3-q5_0`
+were eliminated early (maintainer, 2026-12-19: dominated on tiers A, C and D) and are recorded in `excluded_models`, not as candidates.
+Every candidate was measured on the CPU; no GPU entry exists. `probe.rtf` has two machines: the WSL reference and native Windows 11
+(same CPU and RTX 3050, CPU build; see the validation below). The calibration clip is a 30 s Spanish clip cut from OpenSLR SLR61
+(CC-BY-SA-4.0, attribution to the OpenSLR corpus); its sha256 and licence are recorded.
 
-**Honest limits of the table's inputs.** Tier B (mTEDx) has not been run on every candidate yet. Where it exists it is
-small: 6 excerpts, 1027 s, 1491 reference words, taken alphabetically from a pool ranked by English share, not
-hand-picked, so a selection made on it is weak evidence. Its measured English-term share is 2.28% (per talk 3.0, 3.9, 4.2,
-0.3, 0 and 1.8%), below the 5-15% target of D7, which the maintainer accepted as is on 2026-12-19 (D7 closed; Bangor Miami is not downloaded). The `split` variant used to avoid
-decoder repetition loops is an approximate energy-based pause split (20 s chunks by default), not a VAD. A table whose
-`selection_variant` is `split` says so in that key.
+**Known gaps and honest limits.** `bench-table validate` reports two of them as warnings.
+
+* **No diarization entry.** The only eligible diarization candidate has no DER reference on any tier, so the table has no diarization
+  candidate and the built-in diarization default decides (the report's diarization pick rests on fit and speed alone).
+* **No `probe.clip_url`.** The calibration clip is not hosted at a stable URL, so `tinto calibrate` needs `--clip` until it is.
+* **No CUDA and no microphone testing.** No GPU build was benchmarked, so `gpu` candidates and the cross-device prediction factor are
+  unvalidated, and all inputs were files.
+* **English-term share is 2.28%.** Tier B (6 mTEDx excerpts, 1027 s, 1491 reference words, taken alphabetically from a pool ranked by
+  English share, not hand-picked) is below the 5-15% target of D7. The maintainer accepted it as is on 2026-12-19 (D7 closed; Bangor
+  Miami is not downloaded). The benchmark's English lexicon finds no terms in tier B, so the English-term error rate is not measured
+  there, and a selection on 6 excerpts with one run each is weak evidence.
+* **Split variant.** The pause split used to avoid decoder repetition loops is an approximate energy-based chunking (20 s chunks), not a VAD.
+* **Tier A was private.** It was measured on a private recording that was deleted at T18; only the immutable run records remain.
 
 ## Selection rule
 
@@ -117,6 +124,9 @@ the other device are not predicted on that machine until T22 validates a cross-d
 
 ## RTF prediction validation (T22)
 
+The numbers in this section were measured against the provisional table (tiers D+C) and are kept as the validation record; the final
+table's reference RTFs differ (see `data/bench-table.json`), the method and its conclusions do not.
+
 Two machines, same hardware: this PC under WSL (the reference) and native Windows 11, both timed on
 the CPU with the same bench-run build settings (12 threads, language `es`). Windows ran the probe
 `ggml-base-q5_1` three times on each of the six deciding-tier items (D pr/cl, C 20/10/5/0 dB; the
@@ -150,6 +160,7 @@ measured on the 30 s clip on Windows.)
   model measures 0.163-0.186 on WSL today and 0.150 on Windows. The reference run was slowed
   (probably contention during the long benchmark). The pick is unaffected because small is not a
   finalist (WER 6.5% against 3.0%), but the value should be measured again on the reference machine.
+  Resolved in the final table: after the re-run the reference RTF of `ggml-small-q5_1` is 0.166.
 * **Probe bug found and fixed.** The calibration probe used language `auto` while the table's RTFs
   use `es`; the extra language-detection pass inflated the probe RTF by 1.76x and every prediction
   with it. The probe now uses `es`.
