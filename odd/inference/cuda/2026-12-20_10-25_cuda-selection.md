@@ -133,6 +133,8 @@ Workstations: `/tmp/drbe-agents/tinto-cuda/`; builds and large caches may use a 
   and timing precision before measurement; do not exclude on shorter peaks. Report measured
   utilization and its limits, and use CPU when no GPU candidate qualifies. Test the boundary,
   reset, missing samples, selection and reporting with fixtures and verify on actual hardware. Do not represent the 80% memory fit gate as a compute limit.
+- [ ] T5a — Propagate inference backend errors and fail the stage without writing or checkpointing
+  a failed window. Verify a backend failure and resume retries exactly that window.
 - [ ] T5 — Implement safe CPU retry for CUDA initialization failure and out-of-memory; classify
   failures so unrelated errors and cancellation are not retried. Verify retries, checkpoint and
   immutable run metadata with injected failures, stop/resume and concurrent stage tests; run a
@@ -186,3 +188,4 @@ benchmark or release has yet been completed.
 |---|---|---|---|---|---|---|---|
 | R1 | T4a.1 | 1 | `6f56b0d..559d7c9` | FAIL | blocker | Persistence of timestamped GPU samples in generated records was not verified by an executed check; reviewer build did not finish. | repeated in round 2; build configuration did not finish |
 | R2 | T4a.1 | 2 | `6f56b0d..4992e85` | FAIL | blocker | Persistence test remained unverified because reviewer build configuration did not finish. | open; investigate build prerequisites |
+| R3 | T2 | 1 | `6f56b0d..73f581d` | FAIL | blocker | GPU fit trusts detected profile without verified backend capability; `cli-json` fails in no-whisper build; historical profile and v2 serialization not verified. | open |
