@@ -8,7 +8,7 @@
 - `tinto init` and `tinto calibrate` pick the model from the shipped benchmark table and a speed probe, then download only the winner (resumable, SHA-256 checked).
 - Installers now replace the installed version: every file of the previous version is removed before the new one is installed, `~/.tinto` and an existing profile are never touched, and there is no UI-less install. Upgrades never migrate data.
 - Removed reading of older formats: a profile with removed keys (`quality_batch`, `quality_live`, ...) or a `job.json` that does not match the job store format now stops the command with an `ERROR` naming the file or key and the fix (exit 1) instead of being half-read.
-- New `tinto serve` command: the commands as line-delimited JSON-RPC 2.0 over stdin/stdout for a UI (no network port, no daemon; exits when stdin closes without stopping stage workers), documented in `docs/serve-protocol.md`. Every command that produces a result also accepts `--json`.
+- New `tinto serve` command: the commands as line-delimited JSON-RPC 2.0 over stdin/stdout for a UI (no network port, no daemon; exits when stdin closes without stopping stage workers), documented in `docs/serve-protocol.md`. Every command that produces a result also accepts `--json`. `serve` refuses request lines over 16 MiB or nested deeper than 256 levels with an `invalid_request` error and keeps serving.
 - Added a model benchmark harness and benchmark corpus tooling (`tools/bench`, `tools/data`), and installer options for branch builds, updates and uninstall.
 
 ## [0.1.1](https://github.com/mochapulse/tinto-transcribe-tool/releases/tag/v0.1.1)

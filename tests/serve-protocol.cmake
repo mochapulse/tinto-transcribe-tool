@@ -8,12 +8,8 @@ set(ENV{TINTO_HOME} "${TEST_HOME}")
 set(TINTO_EXE "${TINTO_FAKE_EXE}")
 include("${CMAKE_CURRENT_LIST_DIR}/cli-helpers.cmake")
 
-# serve(<out var> <rc var> <request line>...): one pipe session. The output is the response lines.
-function(serve out_var rc_var)
-  set(text "")
-  foreach(line IN LISTS ARGN)
-    string(APPEND text "${line}\n")
-  endforeach()
+# serve_text(<out var> <rc var> <raw text>): one pipe session over the raw bytes of a file.
+function(serve_text out_var rc_var text)
   file(WRITE "${TEST_HOME}/requests.txt" "${text}")
   execute_process(
     COMMAND "${CMAKE_COMMAND}" -E cat "${TEST_HOME}/requests.txt"
@@ -25,6 +21,17 @@ function(serve out_var rc_var)
   set(${out_var} "${stdout}" PARENT_SCOPE)
   set(${rc_var} "${rc}" PARENT_SCOPE)
   set(serve_stderr "${stderr}" PARENT_SCOPE)
+endfunction()
+
+# serve(<out var> <rc var> <request line>...): one pipe session. The output is the response lines.
+function(serve out_var rc_var)
+  set(text "")
+  foreach(line IN LISTS ARGN)
+    string(APPEND text "${line}\n")
+  endforeach()
+  serve_text(stdout rc "${text}")
+  set(${out_var} "${stdout}" PARENT_SCOPE)
+  set(${rc_var} "${rc}" PARENT_SCOPE)
 endfunction()
 
 # The index-th (0-based) line of a text.
@@ -238,6 +245,45 @@ string(JSON aligned GET "${r}" result aligned_path)
 if(NOT EXISTS "${aligned}")
   message(FATAL_ERROR "align reported ${aligned}, which does not exist")
 endif()
+
+# ---- limits: nesting depth and line length are refused, and the next line is still served -------
+set(next_request "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"protocol_version\"}")
+string(REPEAT "[" 100000 deep_open)
+string(REPEAT "]" 100000 deep_close)
+serve_text(out rc
+  "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"jobs\",\"params\":{\"x\":${deep_open}${deep_close}}}\n${next_request}\n")
+expect_equal("exit code after a deeply nested line" "${rc}" "0")
+count_lines(n "${out}")
+expect_equal("responses after a deeply nested line" "${n}" "2")
+line_of(l0 "${out}" 0)
+expect_error("${l0}" -32600 invalid_request)
+string(JSON id0 TYPE "${l0}" id)
+expect_equal("deep nesting error id" "${id0}" "NULL")
+line_of(l1 "${out}" 1)
+string(JSON v GET "${l1}" result version)
+expect_equal("request after a deeply nested line is answered" "${v}" "${TINTO_VERSION}")
+
+# Brackets inside strings are not nesting.
+string(REPEAT "[" 1000 in_string)
+serve(out rc "{\"jsonrpc\":\"2.0\",\"id\":\"${in_string}\",\"method\":\"protocol_version\"}")
+line_of(l0 "${out}" 0)
+string(JSON v GET "${l0}" result version)
+expect_equal("brackets in a string are not nesting" "${v}" "${TINTO_VERSION}")
+
+# A line over 16 MiB (16777216 bytes) is discarded; the next line is answered.
+string(REPEAT "a" 1048576 mib)
+string(REPEAT "${mib}" 17 huge)
+serve_text(out rc "${huge}\n${next_request}\n")
+expect_equal("exit code after an oversized line" "${rc}" "0")
+count_lines(n "${out}")
+expect_equal("responses after an oversized line" "${n}" "2")
+line_of(l0 "${out}" 0)
+expect_error("${l0}" -32600 invalid_request)
+string(JSON id0 TYPE "${l0}" id)
+expect_equal("oversized line error id" "${id0}" "NULL")
+line_of(l1 "${out}" 1)
+string(JSON v GET "${l1}" result version)
+expect_equal("request after an oversized line is answered" "${v}" "${TINTO_VERSION}")
 
 # ---- closing stdin never touches a running worker (a stage that is running at EOF) --------------
 set(ENV{TINTO_TEST_FAKE_DELAY_MS} 300)
