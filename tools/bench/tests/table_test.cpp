@@ -213,6 +213,33 @@ void TestDeterminism() {
   std::reverse(shuffled.machines[0].records.begin(), shuffled.machines[0].records.end());
   std::reverse(shuffled.catalog.begin(), shuffled.catalog.end());
   CHECK_EQ(first, Build(shuffled));  // neither record order nor catalog order matters
+  TableConfig combined = Config();
+  const auto cpu_records = combined.machines[0].records;
+  for (auto record : cpu_records) {
+    record.run_id += "-gpu";
+    record.accel = "gpu";
+    record.rtf *= 0.5;
+    record.peak_vram_mb = 500;
+    combined.machines[0].records.push_back(record);
+  }
+  const std::string combined_text = Build(combined);
+  CHECK_EQ(combined_text, Build(combined));
+  std::reverse(combined.machines[0].records.begin(), combined.machines[0].records.end());
+  CHECK_EQ(combined_text, Build(combined));
+  tinto::BenchTable parsed;
+  std::string parse_error;
+  CHECK(tinto::ParseBenchTable(combined_text, parsed, parse_error));
+  CHECK_EQ(parsed.schema_version, 2);
+  int cpu_count = 0, gpu_count = 0;
+  for (const auto& c : parsed.candidates) {
+    if (c.id != "ggml-small-q5_1") continue;
+    if (c.device == "cpu") { ++cpu_count; CHECK_NEAR(c.reference_rtf, 0.5, 1e-9); }
+    if (c.device == "gpu") { ++gpu_count; CHECK_NEAR(c.reference_rtf, 0.25, 1e-9); }
+  }
+  CHECK_EQ(cpu_count, 1);
+  CHECK_EQ(gpu_count, 1);
+  CHECK_EQ(parsed.probe.rtf.size(), std::size_t(2));
+  CHECK_EQ(json::parse(first)["schema_version"].get<int>(), 1);
   // A different record changes the table (the digest and the numbers are not constants).
   TableConfig changed = Config();
   changed.machines[0].records[0].wer = 0.5;
@@ -228,11 +255,11 @@ void TestRefusals() {
   TableConfig bad_size = Config();
   bad_size.machines[0].records[0].size_bytes += 1;
   CHECK(BuildError(bad_size).find("different model file") != std::string::npos);
-  // A model measured on two devices needs an explicit choice; the choice filters the records.
+  // Incomplete GPU data cannot produce a combined table; explicit CPU still works.
   TableConfig both = Config();
   both.machines[0].records.push_back(P(Rec("r11", "whisper.cpp/ggml-small-q5_1", 190085487, kShaSmall, "D", "clean-pr", "public",
                                            0.10, 0.1, 500, "gpu")));
-  { const std::string e = BuildError(both); if (e.find("--device") == std::string::npos) std::cerr << "got: " << e << "\n"; CHECK(e.find("--device") != std::string::npos); }
+  CHECK(!BuildError(both).empty());
   both.device = "cpu";
   Build(both);
   // No probe runs, no clip, no engine version, unknown reference machine.
@@ -312,6 +339,8 @@ void TestLookupWithGpuCandidates() {
                                           "2026-12-19T05:00:00Z", vram)));
   };
   add("base-q5_1", 59707625, kShaProbe, 0.30, 0.05, 300, "cpu", 0);
+  c.machines[0].records.push_back(P(Rec("gpu-probe-d", "whisper.cpp/ggml-base-q5_1", 59707625, kShaProbe, "D", "clean-pr", "public", 0.30, 0.03, 300, "gpu", "2026-12-19T05:00:00Z", 500)));
+  c.machines[0].records.push_back(P(Rec("gpu-probe-c", "whisper.cpp/ggml-base-q5_1", 59707625, kShaProbe, "C", "snr10-pr", "public", 0.30, 0.03, 300, "gpu", "2026-12-19T05:00:00Z", 500)));
   add("small-q5_1", 190085487, kShaSmall, 0.10, 0.40, 700, "cpu", 0);
   add("large-v3-turbo-q5_0", 574041195, kShaBig, 0.08, 0.05, 1500, "gpu", 3000);
   tinto::BenchTable table;

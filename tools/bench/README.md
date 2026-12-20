@@ -257,8 +257,10 @@ How each field is derived (`src/table.cpp`):
 * **Model version, quantization, variant** come from the ggml file name (`ggml-large-v3-turbo-q5_0` ->
   `large-v3-turbo`, `q5_0`; no suffix means `f16`). **Engine version** is the whisper.cpp revision pinned
   in the top-level `CMakeLists.txt` (`--engine-version` overrides it).
-* **Device** is the accelerator the runs used (`cpu` or `gpu`). A model measured on both needs
-  `--device`, which keeps only the runs of that device.
+* **Device** is the accelerator the runs used (`cpu` or `gpu`). With runs for both devices, the
+  generator aggregates them independently and emits schema v2, preserving each logical model ID
+  with one entry per device. Both views need compatible deciding tiers and a probe measurement.
+  `--device` keeps one device and emits schema v1; single-device input also remains v1.
 * **Probe** (`ggml-base-q5_1`): its pooled RTF on every machine under `--results-dir`, one entry per
   machine, plus the calibration clip's id, sha256, size and licence. The licence is read from
   `tools/data/licences.tsv` (`--clip-corpus`, status must be `verified`) or given with `--clip-license`.

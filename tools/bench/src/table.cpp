@@ -181,6 +181,46 @@ bool BuildBenchTableJson(const TableConfig& config, std::string* json_text, std:
   for (const auto& m : config.machines) if (m.key == config.reference_machine) reference = &m;
   if (!reference) return fail("reference machine '" + config.reference_machine + "' has no records");
 
+  // Keep each device's runs separate through aggregation. Mixed inputs yield schema v2;
+  // an explicitly requested device and historical single-device inputs still yield v1.
+  std::set<std::string> reference_devices;
+  for (const auto& r : reference->records) {
+    if (r.task != "transcribe") continue;
+    const auto device = DeviceOf(r.accel);
+    if (device.empty()) return fail("unknown accelerator '" + r.accel + "' in run " + r.run_id);
+    reference_devices.insert(device);
+  }
+  if (config.device.empty() && reference_devices.size() > 1) {
+    TableConfig cpu_config = config, gpu_config = config;
+    cpu_config.device = "cpu";
+    gpu_config.device = "gpu";
+    std::string cpu_text, gpu_text;
+    if (!BuildBenchTableJson(cpu_config, &cpu_text, warnings, error) ||
+        !BuildBenchTableJson(gpu_config, &gpu_text, warnings, error)) return false;
+    ordered cpu = ordered::parse(cpu_text), gpu = ordered::parse(gpu_text);
+    if (cpu["deciding_tiers"] != gpu["deciding_tiers"] ||
+        cpu["selection_variant"] != gpu["selection_variant"]) {
+      return fail("cpu and gpu runs have incompatible deciding tiers or variants");
+    }
+    for (const auto& candidate : gpu["candidates"]) {
+      if (candidate.at("eligible").get<bool>()) cpu["candidates"].push_back(candidate);
+    }
+    for (const auto& probe : gpu["probe"]["rtf"]) cpu["probe"]["rtf"].push_back(probe);
+    auto& candidates = cpu["candidates"];
+    std::sort(candidates.begin(), candidates.end(), [](const ordered& a, const ordered& b) {
+      const auto aid = a.at("id").get<std::string>(), bid = b.at("id").get<std::string>();
+      if (aid != bid) return aid < bid;
+      return a.value("device", std::string()) < b.value("device", std::string());
+    });
+    cpu["schema_version"] = 2;
+    const std::string combined = cpu.dump(2) + "\n";
+    tinto::BenchTable validated;
+    std::string validation_error;
+    if (!tinto::ParseBenchTable(combined, validated, validation_error)) return fail(validation_error);
+    *json_text = combined;
+    return true;
+  }
+
   MachineView ref;
   if (!BuildView(*reference, config.device, config.exclusions, &ref, error)) return false;
 
