@@ -46,12 +46,29 @@ if(TINTO_WITH_DIARIZATION)
   include(cmake/SherpaOnnx.cmake)
 endif()
 
+# An executable that links tinto_core can pull in the shared sherpa-onnx runtime; Windows has no
+# rpath, so the DLLs must sit next to it. Without them the loader stops the process before main
+# (a modal error dialog on a runner with no desktop, which hangs the test until its timeout).
+function(tinto_copy_diarization_dlls target)
+  if(TINTO_DIARIZATION_DLLS)
+    add_custom_command(TARGET ${target} POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${TINTO_DIARIZATION_DLLS} "$<TARGET_FILE_DIR:${target}>"
+      VERBATIM)
+  endif()
+endfunction()
+
 add_subdirectory(core)
 add_subdirectory(app)
 add_subdirectory(cli)
 
 include(CTest)
 if(BUILD_TESTING)
+  # The script tests (cmake -P) use string(JSON), which needs CMake 3.19; building needs only 3.16.
+  if(CMAKE_VERSION VERSION_LESS 3.19)
+    message(FATAL_ERROR "The test suite needs CMake 3.19 or newer (found ${CMAKE_VERSION}); "
+      "configure with -DBUILD_TESTING=OFF to build without tests")
+  endif()
   add_subdirectory(tests/support)
   set(TINTO_TEST_ASR_MODEL "" CACHE FILEPATH "Local Whisper model for the cancellation test")
   if(TINTO_WITH_WHISPER AND TINTO_TEST_ASR_MODEL)
@@ -92,6 +109,10 @@ if(BUILD_TESTING)
   add_executable(timemap-test tests/timemap.cpp)
   target_link_libraries(timemap-test PRIVATE tinto_core)
   add_test(NAME timemap COMMAND timemap-test)
+  add_executable(launch-worker-test tests/launch-worker.cpp)
+  target_link_libraries(launch-worker-test PRIVATE tinto_core)
+  add_test(NAME launch-worker COMMAND launch-worker-test "${CMAKE_CURRENT_BINARY_DIR}/test-launch-worker")
+  set_tests_properties(launch-worker PROPERTIES TIMEOUT 60)
   add_executable(job-recorder-test tests/job-recorder.cpp)
   target_link_libraries(job-recorder-test PRIVATE tinto_core)
   add_test(NAME job-recorder COMMAND job-recorder-test "${CMAKE_CURRENT_BINARY_DIR}/test-job-recorder")
@@ -196,6 +217,17 @@ if(BUILD_TESTING)
     add_subdirectory(tests/sandbox)
   endif()
 endif()
+
+# Every executable this directory defines (the tests) runs next to the runtime DLLs it may need.
+# add_custom_command(TARGET) works only in the directory that created the target, so the
+# subdirectories call tinto_copy_diarization_dlls themselves.
+get_property(tinto_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+foreach(tinto_target ${tinto_targets})
+  get_target_property(tinto_type ${tinto_target} TYPE)
+  if(tinto_type STREQUAL "EXECUTABLE")
+    tinto_copy_diarization_dlls(${tinto_target})
+  endif()
+endforeach()
 
 # Sandbox entrypoint (T26): app/ with injected stand-ins, no audio device, never installed.
 option(TINTO_BUILD_SANDBOX "Build the sandbox entrypoint (tools/sandbox)" OFF)

@@ -1,3 +1,5 @@
+# `cmake -P` scripts do not inherit the project policies (CMP0054, CMP0057, ...); pin them. string(JSON) needs 3.19.
+cmake_minimum_required(VERSION 3.19)
 file(REMOVE_RECURSE "${TEST_HOME}")
 set(ENV{TINTO_HOME} "${TEST_HOME}")
 

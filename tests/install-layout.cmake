@@ -1,3 +1,5 @@
+# `cmake -P` scripts do not inherit the project policies (CMP0054, CMP0057, ...); pin them. string(JSON) needs 3.19.
+cmake_minimum_required(VERSION 3.19)
 # Installs the TintoRuntime component into a temporary prefix and checks that the packaged
 # layout carries the bench table and that `tinto init` finds it there (decision_source
 # "bench-table", not the built-in default). No network: init -n only profiles the hardware.

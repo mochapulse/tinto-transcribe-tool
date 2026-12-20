@@ -137,3 +137,12 @@ if(BUILD_TESTING)
     $<TARGET_FILE:bench-table>)
 endif()
 # --- end T20 ----------------------------------------------------------------------------------
+
+# The executables run next to the sherpa-onnx runtime DLLs they may need (Windows has no rpath).
+get_property(bench_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+foreach(bench_target ${bench_targets})
+  get_target_property(bench_type ${bench_target} TYPE)
+  if(bench_type STREQUAL "EXECUTABLE")
+    tinto_copy_diarization_dlls(${bench_target})
+  endif()
+endforeach()

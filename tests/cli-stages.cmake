@@ -1,3 +1,5 @@
+# `cmake -P` scripts do not inherit the project policies (CMP0054, CMP0057, ...); pin them. string(JSON) needs 3.19.
+cmake_minimum_required(VERSION 3.19)
 # Stage isolation (T7, plan D13) and versioned runs (T9, plan D12) through the
 # CLI. Workers are real background processes of the tinto binary; the models and
 # the microphone are replaced by the test-support services of `tinto-fake`.

@@ -18,8 +18,15 @@ $Scratch = (Resolve-Path -LiteralPath $Scratch).Path
 
 function Fail($message) { throw "FAIL: $message" }
 
+# Windows PowerShell 5.1 started from PowerShell 7 (a CI step, ctest) inherits PSModulePath entries of
+# PowerShell 7 and cannot load its own utility module (Get-FileHash); use the machine and user paths.
+$env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'User'),
+    [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')) | Where-Object { $_ }) -join ';'
+
 $prefix = Join-Path $Scratch 'prefix'
 $env:TINTO_HOME = Join-Path $Scratch 'home'
+$savedSkip = $env:TINTO_SKIP_OS_CHECK
+Remove-Item Env:TINTO_SKIP_OS_CHECK -ErrorAction SilentlyContinue
 foreach ($name in 'TINTO_PREFIX', 'TINTO_UPDATE', 'TINTO_UNINSTALL', 'TINTO_BRANCH', 'TINTO_RELEASE', 'TINTO_MINIMAL') {
     Remove-Item "Env:$name" -ErrorAction SilentlyContinue
 }
@@ -30,6 +37,8 @@ function New-TestPackage($name, $extras) {
     $dir = Join-Path $Scratch "bundle-$name"
     New-Item -ItemType Directory -Path $dir | Out-Null
     Copy-Item -LiteralPath $Tinto -Destination (Join-Path $dir 'tinto.exe')
+    # A diarization build needs its runtime DLLs next to tinto.exe (they are in the same folder).
+    Get-ChildItem -LiteralPath (Split-Path $Tinto) -Filter *.dll | Copy-Item -Destination $dir
     foreach ($extra in $extras) {
         $target = Join-Path $dir $extra
         New-Item -ItemType Directory -Path (Split-Path $target) -Force | Out-Null
@@ -49,6 +58,31 @@ function Invoke-Installer([string[]]$arguments) {
 }
 
 try {
+    # The OS check (Windows 11 x64) still rejects an unsupported system, and TINTO_SKIP_OS_CHECK=1 is the
+    # only way around it. An architecture the installer does not support stands in for the unsupported system.
+    $savedArchitecture = $env:PROCESSOR_ARCHITEW6432
+    try {
+        $env:PROCESSOR_ARCHITEW6432 = 'ARM64'
+        $r = Invoke-Installer @('-Uninstall', '-Prefix', $prefix)
+        if ($r.Code -eq 0 -or $r.Output -notmatch 'requires Windows 11 x64' -or $r.Output -notmatch 'TINTO_SKIP_OS_CHECK') {
+            Fail "the OS check did not reject an unsupported system: $($r.Output)"
+        }
+        $env:TINTO_SKIP_OS_CHECK = '0'
+        $r = Invoke-Installer @('-Uninstall', '-Prefix', $prefix)
+        if ($r.Code -eq 0) { Fail "TINTO_SKIP_OS_CHECK=0 skipped the OS check: $($r.Output)" }
+        $env:TINTO_SKIP_OS_CHECK = '1'
+        $r = Invoke-Installer @('-Uninstall', '-Prefix', $prefix)
+        if ($r.Code -ne 0 -or $r.Output -notmatch 'skipping the Windows 11 x64 check') {
+            Fail "TINTO_SKIP_OS_CHECK=1 did not skip the OS check: $($r.Output)"
+        }
+    } finally {
+        Remove-Item Env:TINTO_SKIP_OS_CHECK -ErrorAction SilentlyContinue
+        if ($null -eq $savedArchitecture) { Remove-Item Env:PROCESSOR_ARCHITEW6432 -ErrorAction SilentlyContinue }
+        else { $env:PROCESSOR_ARCHITEW6432 = $savedArchitecture }
+    }
+    # The rest runs where the CI runner is Windows Server: skip the check there, as the workflow does.
+    if ($savedSkip -eq '1') { $env:TINTO_SKIP_OS_CHECK = '1' }
+
     $oldZip = New-TestPackage 'old' @('licenses\OLD-LICENSE', 'lib\libold.dll', 'old-only.txt', 'bench-table.json')
     $newZip = New-TestPackage 'new' @('licenses\NEW-LICENSE', 'bench-table.json')
 
@@ -86,7 +120,8 @@ try {
         if (Test-Path -LiteralPath (Join-Path $installDir $f)) { Fail "update left $f of the old version behind" }
     }
     $files = (Get-ChildItem -LiteralPath $installDir -Recurse -File | ForEach-Object { $_.FullName.Substring($installDir.Length + 1) } | Sort-Object) -join ' '
-    if ($files -ne 'bench-table.json licenses\NEW-LICENSE tinto.exe') { Fail "the install does not hold exactly the new package: $files" }
+    $expected = (@('bench-table.json', 'licenses\NEW-LICENSE', 'tinto.exe') + @(Get-ChildItem -LiteralPath (Split-Path $Tinto) -Filter *.dll | ForEach-Object Name) | Sort-Object) -join ' '
+    if ($files -ne $expected) { Fail "the install does not hold exactly the new package: $files (expected $expected)" }
     if ((Get-Content -LiteralPath (Join-Path $installDir 'bench-table.json') -Raw).Trim() -ne 'new') { Fail 'the update did not replace the bench table' }
     if ((Get-DataHash) -ne $before) { Fail 'the data folder changed during the update' }
 
@@ -126,5 +161,6 @@ try {
     Write-Output 'install tests: ok'
 } finally {
     # Always drop the PATH entry the installer added for the temporary prefix.
+    $ErrorActionPreference = 'Continue'  # a cleanup error must not hide the failure that got us here
     & $ps -NoProfile -ExecutionPolicy Bypass -File $Installer -Uninstall -Prefix $prefix *> $null
 }

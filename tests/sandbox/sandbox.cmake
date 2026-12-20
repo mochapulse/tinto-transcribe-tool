@@ -1,3 +1,5 @@
+# `cmake -P` scripts do not inherit the project policies (CMP0054, CMP0057, ...); pin them. string(JSON) needs 3.19.
+cmake_minimum_required(VERSION 3.19)
 # Sandbox tests (T26): the whole flow on synthetic WAV files with no audio device and no sound.
 # Inputs: SANDBOX_EXE MAKE_WAV TEST_HOME MODE (flow|scenarios|record) and, for record,
 # VAD_MODEL (Silero ggml; the test is registered only when it is set) and ASR_MODEL (optional, enables a real-inference run).

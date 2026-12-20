@@ -1,3 +1,5 @@
+# `cmake -P` scripts do not inherit the project policies (CMP0054, CMP0057, ...); pin them. string(JSON) needs 3.19.
+cmake_minimum_required(VERSION 3.19)
 # The sandbox is not a release artifact: no install() rule names it, and a real install of
 # the build tree contains no sandbox file. Inputs: SOURCE_DIR and BUILD_DIR.
 file(GLOB_RECURSE sandbox_cmake "${SOURCE_DIR}/tools/sandbox/CMakeLists.txt")

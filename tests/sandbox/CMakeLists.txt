@@ -34,3 +34,5 @@ add_test(NAME sandbox-not-installed-mutation COMMAND ${CMAKE_COMMAND}
   -P ${CMAKE_CURRENT_SOURCE_DIR}/check-not-installed.cmake)
 set_tests_properties(sandbox-not-installed-mutation PROPERTIES WILL_FAIL TRUE)
 set_tests_properties(sandbox-fake-flow sandbox-scenarios PROPERTIES TIMEOUT 240)
+
+tinto_copy_diarization_dlls(make-test-wav)

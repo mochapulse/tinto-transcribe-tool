@@ -1,11 +1,11 @@
+# `cmake -P` scripts do not inherit the project policies (CMP0054, CMP0057, ...); pin them. string(JSON) needs 3.19.
+cmake_minimum_required(VERSION 3.19)
 # Product binary check (T25): the shipped `tinto` must not contain the fake backends or their
 # TINTO_TEST_FAKE_* hooks; those live in the test-only `tinto-fake`.
 #
 # Usage: cmake -DTINTO_EXE=<tinto> [-DTINTO_FAKE_EXE=<tinto-fake>] -P check-no-fakes.cmake
 # When TINTO_FAKE_EXE is given the check also proves it can see the markers there, so a
 # passing result is never vacuous.
-# `-P` scripts do not inherit the project's policies; IN_LIST needs CMP0057 on older CMake releases.
-cmake_policy(SET CMP0057 NEW)
 
 if(NOT TINTO_EXE OR NOT EXISTS "${TINTO_EXE}")
   message(FATAL_ERROR "check-no-fakes: TINTO_EXE is required and must exist")

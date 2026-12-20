@@ -214,6 +214,13 @@ LaunchResult LaunchWorker(const WorkerLaunch& launch) {
   const auto deadline = GetTickCount64() + kStartupWaitMs;
   do {
     if (WaitForSingleObject(process.Get(), 50) != WAIT_TIMEOUT) {
+      // A short stage can finish before the first poll sees its readiness: exit code 0 means the
+      // worker started, ran and completed (what fork() reports on POSIX); anything else is a failed start.
+      DWORD exit_code = 1;
+      if (GetExitCodeProcess(process.Get(), &exit_code) && exit_code == 0) {
+        result.status = LaunchStatus::kStarted;
+        return result;
+      }
       result.error = "worker exited during startup; see " + launch.log_path.string();
       result.pid = 0;
       return result;

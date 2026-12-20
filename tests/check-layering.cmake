@@ -1,3 +1,5 @@
+# `cmake -P` scripts do not inherit the project policies (CMP0054, CMP0057, ...); pin them. string(JSON) needs 3.19.
+cmake_minimum_required(VERSION 3.19)
 # Layering check (T25): entrypoints reach the core only through app/.
 #   core <- app <- cli, ui, sandbox
 # Every source under the entrypoint directories may include `tinto/app/...` headers and its
