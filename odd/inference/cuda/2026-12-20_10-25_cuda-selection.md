@@ -179,3 +179,9 @@ Questions for the maintainer before implementation:
 
 Execution authorized for revision 4 on 2026-12-20. Prerequisite investigation is in progress; no CUDA
 benchmark or release has yet been completed.
+
+#### Review log
+
+| ID | Task | Round | Commit range | Verdict | Severity | Finding | Resolution |
+|---|---|---|---|---|---|---|---|
+| R1 | T4a.1 | 1 | `6f56b0d..559d7c9` | FAIL | blocker | Persistence of timestamped GPU samples in generated records was not verified by an executed check; reviewer build did not finish. | open |
