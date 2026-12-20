@@ -185,6 +185,10 @@ StageResult App::StartOrResume(const char* verb_c, const StageRequest& request,
     result.outcome = Usage(verb + ": " + error);
     return result;
   }
+  if (const auto gate = internal::ProfileGate(verb); !gate.ok()) {
+    result.outcome = gate;
+    return result;
+  }
   const Stage stage = request.stage;
   const std::string stage_name = ToString(stage);
   const auto job = FindJob(verb, request.job_id, error);

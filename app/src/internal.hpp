@@ -13,6 +13,11 @@ namespace tinto::app::internal {
 
 tinto::Stage ToCore(Stage stage);
 
+// Ok when the machine profile is missing or valid; otherwise a failure whose message is
+// "<command>: ERROR: <profile file and key>; <fix>". Commands that read the profile call it
+// first so an old-format profile stops them with a nonzero exit instead of being half-read.
+Outcome ProfileGate(const std::string& command);
+
 // IDs name a directory under jobs/, so only the characters NewJobId produces are
 // accepted (no path separators or dots).
 bool ValidId(const std::string& id);

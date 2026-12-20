@@ -39,8 +39,8 @@ int main(int argc, char** argv) {
   SetEnv("TINTO_HOME", home.string());
   SetEnv("TINTO_BENCH_TABLE", (home / "missing-table.json").string());
 
-  // A profile written before D9 (live/batch split, window) still reads: removed
-  // keys are ignored and quality_batch names the transcription model.
+  // A profile written before D9 (live/batch split, window) is not read: ProfileProblem
+  // names the file and the removed key, and no migration exists.
   {
     std::ofstream out(tinto::paths::profile(), std::ios::trunc);
     out << R"({
@@ -50,18 +50,29 @@ int main(int argc, char** argv) {
                "threads_logical": 16, "ram_gb": 15, "avx2": true, "gpu": "g", "accel": "cpu"},
   "defaults": {"quality_live": "small", "quality_batch": "large-v3-turbo", "threads_live": 6,
                "threads_batch": 8, "window_sec": 30, "overlap_sec": 5, "storage_mode3": "ram",
-               "format": "wav", "backend": "local", "diarize": false, "lang": "es",
-               "some_future_key": [1, 2, 3]}
+               "format": "wav", "backend": "local", "diarize": false, "lang": "es"}
 })";
   }
-  const auto old = tinto::ReadProfile();
-  Check(old.has_value(), "an old profile.json still reads");
-  if (old) {
-    Check(old->ram_gb == 15 && old->cores_physical == 8, "old hardware fields are kept");
-    Check(old->vram_mb == 0, "missing vram_mb reads as 0");
-    Check(old->transcription_model == "large-v3-turbo", "quality_batch becomes the transcription model");
-    Check(old->diarization_model.empty(), "missing diarization model reads empty");
-    Check(old->threads_batch == 8 && old->lang == "es", "kept defaults are read");
+  Check(!tinto::ReadProfile().has_value(), "an old profile.json is not read");
+  const std::string problem = tinto::ProfileProblem();
+  Check(problem.rfind("ERROR: ", 0) == 0, "the old profile gives an ERROR");
+  Check(problem.find(tinto::paths::profile().string()) != std::string::npos,
+        "the ERROR names the profile file");
+  Check(problem.find("defaults.quality_live") != std::string::npos,
+        "the ERROR names the removed key");
+  Check(problem.find("tinto init") != std::string::npos && problem.find("never migrates") != std::string::npos,
+        "the ERROR names the fix and says nothing is migrated");
+
+  // Garbage and a file missing a required key are errors too; a missing file is not.
+  {
+    std::ofstream(tinto::paths::profile(), std::ios::trunc) << "not json";
+    Check(tinto::ProfileProblem().find("not a tinto profile") != std::string::npos, "garbage is an ERROR");
+    std::ofstream(tinto::paths::profile(), std::ios::trunc)
+        << R"({"hardware": {}, "defaults": {"lang": "es"}})";
+    Check(tinto::ProfileProblem().find("missing a required key") != std::string::npos,
+          "a missing key is an ERROR");
+    std::filesystem::remove(tinto::paths::profile());
+    Check(tinto::ProfileProblem().empty() && !tinto::ReadProfile(), "no profile is not an error");
   }
 
   // Write then read back: the new fields round-trip and no live key is written.
@@ -88,6 +99,7 @@ int main(int argc, char** argv) {
       Check(back->transcription_model == "model-a" && back->diarization_model == "model-b",
             "model identifiers round-trip");
       Check(back->decision_source == "bench-table", "decision source round-trips");
+      Check(tinto::ProfileProblem().empty(), "a written profile has no problem");
     }
     std::ifstream in(tinto::paths::profile());
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());

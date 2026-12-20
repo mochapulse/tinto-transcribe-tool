@@ -111,6 +111,11 @@ std::string Percent(double percent, int decimals) {
   return buf;
 }
 
+Outcome ProfileGate(const std::string& command) {
+  const auto problem = tinto::ProfileProblem();
+  return problem.empty() ? Outcome{} : Failure(command + ": " + problem);
+}
+
 tinto::Config StageConfig(const std::string& model_flag) {
   tinto::Config cfg = tinto::DefaultConfig();
   cfg.transcription_model = model_flag;

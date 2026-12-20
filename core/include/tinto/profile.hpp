@@ -39,10 +39,13 @@ Profile DetectAndDecide();
 // Throws std::runtime_error if the file cannot be written.
 void WriteProfile(const Profile& profile);
 
-// Reads the profile back; std::nullopt if it is missing or malformed. Files
-// written by older versions still read: removed keys (quality_live, threads_live,
-// window_sec, ...) are ignored, and quality_batch becomes transcription_model
-// when the file has no transcription_model.
+// Reads the profile back; std::nullopt if it is missing or does not match the current
+// format (see ProfileProblem). There is no support for older files and no migration.
 std::optional<Profile> ReadProfile();
+
+// Empty when the profile is missing (init has not run) or valid. Otherwise an
+// "ERROR: ..." sentence that names the profile file and the offending key (or the
+// parse failure) and says how to fix it. tinto never rewrites or migrates a profile.
+std::string ProfileProblem();
 
 }  // namespace tinto
