@@ -128,6 +128,8 @@ Workstations: `/tmp/drbe-agents/tinto-cuda/`; builds and large caches may use a 
   samples. Touches: benchmark sampler, its records and focused tests; no table generator.
 - [x] T4a.2a — (PASS R14; merged locally) Apply the CPU thread reserve in the default profile; document rounding and test
   one-core and multicore limits without overriding an explicit user setting.
+- [ ] T4a.2b — Apply the GPU saturation rule to candidate eligibility using recorded samples;
+  test saturation, reset, missing data and CPU fallback with reproducible fixtures.
 - [ ] T4a.2 — Apply the processing headroom policy independently of the RAM/VRAM fit gate. Specify
   CPU thread rounding and behavior on small CPUs; measure GPU utilization under representative
   sustained inference, recording sampling, workload and duration. Define a reproducible saturation
