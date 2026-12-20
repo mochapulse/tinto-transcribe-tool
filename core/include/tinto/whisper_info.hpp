@@ -13,3 +13,13 @@ std::string WhisperBuildInfo();
 void LoadWhisperBackends();
 
 }  // namespace tinto
+
+namespace tinto {
+struct CudaProbeResult {
+  bool available = false;
+  std::string reason;
+};
+CudaProbeResult ProbeWhisperCudaIsolated();
+// Called only by the isolated probe helper.
+bool ProbeWhisperCudaInProcess();
+}

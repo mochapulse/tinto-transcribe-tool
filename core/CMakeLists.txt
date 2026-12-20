@@ -15,6 +15,7 @@ add_library(tinto_core STATIC
   src/calibrate.cpp
   src/pipeline.cpp
   src/whisper_info.cpp
+  src/cuda_probe.cpp
   src/job.cpp
   src/job_store.cpp
   src/timemap.cpp
@@ -72,3 +73,8 @@ if(TINTO_WITH_WHISPER)
     target_compile_definitions(tinto_core PRIVATE TINTO_GGML_BACKEND_DL=1)
   endif()
 endif()
+
+add_executable(tinto-cuda-probe src/cuda_probe_main.cpp)
+target_link_libraries(tinto-cuda-probe PRIVATE tinto_core)
+set_target_properties(tinto-cuda-probe PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/cli")
+install(TARGETS tinto-cuda-probe RUNTIME DESTINATION . COMPONENT TintoRuntime)
