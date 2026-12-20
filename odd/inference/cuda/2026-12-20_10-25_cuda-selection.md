@@ -218,3 +218,4 @@ benchmark or release has yet been completed.
   This is engine evidence, not a tinto benchmark or release validation.
 - Native Windows toolkit/build and the separate Omarchy environment are unverified. No private
   recordings were used for this test.
+| R16 | T4a.2b | 2 | `9563460..b16d375` | PASS | - | Saturation gate and CPU selection verified; 39/39 no-whisper tests passed. | verified; real GPU samples pending |
