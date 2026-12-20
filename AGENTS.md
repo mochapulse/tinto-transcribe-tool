@@ -67,6 +67,16 @@ harness) and [`tools/data/README.md`](tools/data/README.md) (benchmark corpora).
 - **Local by default.** The Groq API backend sends audio off-machine — opt-in
   only, with a warning, never default.
 
+## Architecture: dependency rule
+
+`core <- app <- cli, ui, sandbox`. `core/` holds the domain logic; `app/` (`tinto_app`) is the
+single API over it, with one use case per command, typed request/result structs and their JSON
+form. The entrypoints (`cli/`, the future `ui/` and `tools/sandbox/`) include `tinto/app/`
+headers only, never a `core/` header, and only `cli/` formats text. Models and the audio source
+are injected through `app/` services; the fake backends live in `tests/support` and are never
+linked into the product `tinto`. `tests/check-layering.cmake` and `tests/check-no-fakes.cmake`
+enforce both rules in ctest.
+
 ## Working conventions
 
 - **Language/runtime:** C/C++ core (no Python in the product or the benchmark),

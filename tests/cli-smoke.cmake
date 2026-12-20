@@ -94,7 +94,7 @@ endif()
 
 
 # ---- Orchestrator commands over fixture jobs (T8) ----------------------------
-set(ENV{TINTO_TEST_FAKE_BACKENDS} 1)
+set(TINTO_EXE "${TINTO_FAKE_EXE}")  # from here on: the CLI wired to the fake models and microphone
 set(ENV{TINTO_TEST_FAKE_DELAY_MS} 0)
 
 expect_command(0 "jobs: no jobs" jobs)

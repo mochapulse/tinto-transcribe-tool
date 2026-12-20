@@ -1,6 +1,6 @@
 # Shared helpers for the CLI test scripts (included, not run on its own).
-# Expects TINTO_EXE, JOB_FIXTURE and TEST_HOME. Test-only fake backends are
-# selected with TINTO_TEST_FAKE_BACKENDS=1 (no microphone, no models needed).
+# Expects TINTO_EXE, JOB_FIXTURE and TEST_HOME. A test that needs no microphone and no
+# models sets TINTO_EXE to `tinto-fake` (the CLI wired to the test-support services).
 
 function(tinto_run result_var output_var)
   execute_process(COMMAND "${TINTO_EXE}" ${ARGN}

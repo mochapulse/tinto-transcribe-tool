@@ -1,10 +1,10 @@
 # Stage isolation (T7, plan D13) and versioned runs (T9, plan D12) through the
 # CLI. Workers are real background processes of the tinto binary; the models and
-# the microphone are replaced by the test-only fake backends.
+# the microphone are replaced by the test-support services of `tinto-fake`.
 file(REMOVE_RECURSE "${TEST_HOME}")
 file(MAKE_DIRECTORY "${TEST_HOME}")
 set(ENV{TINTO_HOME} "${TEST_HOME}")
-set(ENV{TINTO_TEST_FAKE_BACKENDS} 1)
+set(TINTO_EXE "${TINTO_FAKE_EXE}")  # the CLI wired to the fake models and microphone
 include("${CMAKE_CURRENT_LIST_DIR}/cli-helpers.cmake")
 
 # The fields a stage owns in job.json, as one comparable string.
@@ -212,3 +212,21 @@ snapshot_model(snap_keep ${d} transcription)
 if(NOT snap_diar STREQUAL "fake-diarizer" OR NOT snap_keep STREQUAL "fake-model")
   message(FATAL_ERROR "snapshot models: diarization='${snap_diar}' transcription='${snap_keep}'")
 endif()
+
+# A job is valid by its job.json FORMAT version, never by the tinto version that created it.
+make_job(job5 2)
+file(READ "${TEST_HOME}/jobs/${job5}/job.json" text)
+foreach(creator "0.0.1" "")
+  string(JSON text SET "${text}" tinto_version "\"${creator}\"")
+  file(WRITE "${TEST_HOME}/jobs/${job5}/job.json" "${text}")
+  expect_command(0 "transcribe: pending" status ${job5})
+  expect_command(0 "transcribe: job ${job5} complete" start ${job5} --stage transcribe -f)
+  expect_command(0 "diarize: job ${job5} complete" start ${job5} --stage diarize -f)
+  expect_command(0 "align: job ${job5}" align ${job5})
+endforeach()
+string(JSON text SET "${text}" version 99)
+file(WRITE "${TEST_HOME}/jobs/${job5}/job.json" "${text}")
+foreach(args "start;${job5};--stage;transcribe" "resume;${job5};--stage;transcribe"
+             "stop;${job5};--stage;transcribe" "align;${job5}" "status;${job5}")
+  expect_command(1 "ERROR: job ${job5} has an unsupported job store format.*Remove it with: " ${args})
+endforeach()

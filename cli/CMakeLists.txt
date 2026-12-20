@@ -1,6 +1,16 @@
-add_executable(tinto main.cpp record.cpp stages.cpp diagnostics.cpp help.cpp)
-target_include_directories(tinto PRIVATE ${PROJECT_SOURCE_DIR}/core/vendor)
-target_link_libraries(tinto PRIVATE tinto_core)
+# Command line front end: argv parsing, help, text formatting and exit codes only. It
+# includes app/ headers and nothing from core/ (enforced by tests/check-layering.cmake).
+add_library(tinto_cli STATIC cli.cpp record.cpp stages.cpp setup.cpp diagnostics.cpp help.cpp)
+target_include_directories(tinto_cli PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(tinto_cli PUBLIC tinto_app)
+if(MSVC)
+  target_compile_options(tinto_cli PRIVATE /W4 /utf-8)
+else()
+  target_compile_options(tinto_cli PRIVATE -Wall -Wextra)
+endif()
+
+add_executable(tinto main.cpp)
+target_link_libraries(tinto PRIVATE tinto_cli)
 if(TINTO_DIARIZATION_DLLS)
   add_custom_command(TARGET tinto POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different

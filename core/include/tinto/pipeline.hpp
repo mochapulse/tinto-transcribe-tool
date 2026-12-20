@@ -31,6 +31,10 @@ class Pipeline {
   // watermark. Needs a gate (whisper build and VAD model). Call before Start().
   void SetJobId(std::string job_id) { job_id_ = std::move(job_id); }
 
+  // Audio source to record from (microphone, loopback, a file replay). Without one,
+  // Start() opens the shared miniaudio capture. Call before Start().
+  void SetCapture(std::unique_ptr<ICapture> capture) { capture_ = std::move(capture); }
+
   bool Start();
   void Run(const CancelTranscription& stop_requested,
            const CancelTranscription& cancel_requested);

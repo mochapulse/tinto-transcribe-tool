@@ -107,6 +107,7 @@ std::string ToJson(const Job& job) {
   json stages = json::object();
   for (Stage s : kAllStages) stages[ToString(s)] = StageToJson(job.stage(s));
   const json doc = {{"version", job.version},
+                    {"tinto_version", job.tinto_version},
                     {"id", job.id},
                     {"created", job.created},
                     {"config", job.config_snapshot},
@@ -129,6 +130,7 @@ std::optional<Job> FromJson(const std::string& text) {
     return std::nullopt;
   }
   job.version = kJobFormatVersion;
+  GetString(doc, "tinto_version", job.tinto_version);  // absent in jobs of older builds
   if (!GetString(doc, "id", job.id) || job.id.empty() ||
       !GetString(doc, "created", job.created) ||
       !GetString(doc, "config", job.config_snapshot)) {
