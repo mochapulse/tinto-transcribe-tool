@@ -206,3 +206,15 @@ benchmark or release has yet been completed.
 | R13 | T5a | 3 | `ee93c6d..f832539` | PASS | - | Real Whisper failure and checkpoint verified; suites 29/29 with Whisper and 27/27 without. | verified |
 | R14 | T4a.2a | 1 | `740022f..20c5e1d` | PASS | - | CPU thread reserve, rounding and precedence verified; 27/27 no-whisper tests passed. | verified |
 | R15 | T4a.2b | 1 | `9563460..ebf17e4` | FAIL | blocker | CPU fallback fixture generates CPU table but does not execute selection. | fixed in `b16d375`, awaiting round 2 |
+
+### Environment evidence (T1, partial)
+
+- On 2026-12-20 the WSL host exposed an NVIDIA RTX 3050 Laptop GPU with 4096 MiB, driver
+  621.47, and a working CUDA driver API. Host Ubuntu 26.04.1 lacks a compatible preinstalled
+  toolkit; isolated NVIDIA CUDA 13.1.115 and verified cuBLAS were prepared outside the repository.
+- Unmodified CUDA toolkit compiled and ran a CUDA kernel in the `tinto-cuda-build-env` Ubuntu
+  24.04 container with GPU access. Pinned whisper.cpp `c1a24047` then transcribed public tier C
+  audio (302.1 s) with `ggml-base-q5_1`; its log reported `using CUDA0 backend` and exit status 0.
+  This is engine evidence, not a tinto benchmark or release validation.
+- Native Windows toolkit/build and the separate Omarchy environment are unverified. No private
+  recordings were used for this test.
