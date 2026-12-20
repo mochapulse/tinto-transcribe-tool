@@ -211,21 +211,34 @@ bool ParseBenchTable(const std::string& text, BenchTable& table, std::string& er
     const std::string top = "table";
     BenchTable out;
     const json& version = Field(doc, top, "schema_version");
-    if (!version.is_number_integer() || version.get<int>() != kBenchTableSchemaVersion) {
-      Fail("table", "unsupported 'schema_version' (this build reads version " +
-                        std::to_string(kBenchTableSchemaVersion) + ")");
+    if (!version.is_number_integer() || (version.get<int>() != 1 && version.get<int>() != 2)) {
+      Fail("table", "unsupported 'schema_version' (this build reads versions 1 and 2)");
     }
-    out.schema_version = kBenchTableSchemaVersion;
+    out.schema_version = version.get<int>();
     out.generated = String(doc, "table", "generated");
     out.tinto_version = String(doc, "table", "tinto_version");
     out.probe = ParseProbe(Field(doc, "table", "probe"), "probe");
     const json& list = Field(doc, top, "candidates");
     if (!list.is_array()) Fail("table", "'candidates' must be an array");
     std::set<std::string> seen;
+    std::set<std::pair<std::string, std::string>> seen_devices;
     for (std::size_t i = 0; i < list.size(); ++i) {
       auto c = ParseCandidate(list[i], "candidates[" + std::to_string(i) + "]");
-      if (!seen.insert(c.id).second) {
-        Fail("candidates[" + std::to_string(i) + "]", "duplicate id '" + c.id + "'");
+      const bool existing = !seen.insert(c.id).second;
+      const bool duplicate_device = !seen_devices.emplace(c.id, c.device).second;
+      if ((out.schema_version == 1 && existing) ||
+          (out.schema_version == 2 && (duplicate_device || (existing && !c.eligible)))) {
+        Fail("candidates[" + std::to_string(i) + "]", "duplicate id/device for '" + c.id + "'");
+      }
+      if (out.schema_version == 2 && existing) {
+        for (const auto& previous : out.candidates) {
+          if (previous.id == c.id && (!previous.eligible || previous.kind != c.kind ||
+              previous.sha256 != c.sha256 || previous.file_size_bytes != c.file_size_bytes ||
+              previous.engine != c.engine || previous.model_version != c.model_version ||
+              previous.quantization != c.quantization || previous.variant != c.variant)) {
+            Fail("candidates[" + std::to_string(i) + "]", "inconsistent model identity for '" + c.id + "'");
+          }
+        }
       }
       out.candidates.push_back(std::move(c));
     }
@@ -272,7 +285,7 @@ bool FitsHardware(const BenchCandidate& c, const Profile& hw) {
   if (hw.ram_gb <= 0) return false;
   if (c.peak_ram_mb > kFitFraction * hw.ram_gb * 1024.0) return false;
   if (c.device == "gpu") {
-    if (hw.accel == "cpu" || hw.vram_mb <= 0) return false;
+    if (!hw.gpu_backend_available || hw.accel == "cpu" || hw.vram_mb <= 0) return false;
     return c.peak_vram_mb <= kFitFraction * hw.vram_mb;
   }
   return true;
