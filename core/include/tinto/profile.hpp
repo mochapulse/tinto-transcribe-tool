@@ -20,6 +20,7 @@ struct Profile {
   bool avx2 = false;
   std::string gpu;
   std::string accel;  // "cuda", "rocm" or "cpu"
+  bool gpu_backend_available = false;  // Runtime-verified capability; never persisted.
 
   // chosen defaults (plan D9: one model per stage, no live/batch split)
   std::string transcription_model;  // identifier, e.g. "large-v3-turbo-q5_0"

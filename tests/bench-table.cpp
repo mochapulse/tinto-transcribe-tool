@@ -69,6 +69,7 @@ tinto::Profile Hardware(int ram_gb, int vram_mb, const char* accel, int cores) {
   p.ram_gb = ram_gb;
   p.vram_mb = vram_mb;
   p.accel = accel;
+  p.gpu_backend_available = p.accel != "cpu";
   p.cores_physical = cores;
   return p;
 }
@@ -81,6 +82,22 @@ std::string PickId(const tinto::BenchTable& t, const tinto::StageSelection& s) {
 
 int main() {
   using tinto::BenchTable;
+
+  {
+    auto gpu = Candidate("gpu", "transcription", "gpu", 0.1, 1, 100, 0.1, 1);
+    json only = BaseTable();
+    only["candidates"].push_back(gpu);
+    BenchTable parsed;
+    std::string error;
+    Check(Parse(only, parsed, error), "GPU fixture parses");
+    tinto::Profile unavailable;
+    unavailable.ram_gb = 8;
+    unavailable.vram_mb = 4096;
+    unavailable.accel = "cuda";
+    Check(!tinto::FitsHardware(parsed.candidates[0], unavailable), "GPU requires verified backend");
+    unavailable.gpu_backend_available = true;
+    Check(tinto::FitsHardware(parsed.candidates[0], unavailable), "verified GPU backend can fit");
+  }
 
   // A table with three transcription candidates and two diarization candidates.
   json doc = BaseTable();

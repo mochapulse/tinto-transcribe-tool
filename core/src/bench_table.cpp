@@ -285,7 +285,7 @@ bool FitsHardware(const BenchCandidate& c, const Profile& hw) {
   if (hw.ram_gb <= 0) return false;
   if (c.peak_ram_mb > kFitFraction * hw.ram_gb * 1024.0) return false;
   if (c.device == "gpu") {
-    if (hw.accel == "cpu" || hw.vram_mb <= 0) return false;
+    if (!hw.gpu_backend_available || hw.accel == "cpu" || hw.vram_mb <= 0) return false;
     return c.peak_vram_mb <= kFitFraction * hw.vram_mb;
   }
   return true;

@@ -138,6 +138,7 @@ tinto::Profile Hw(int ram_gb, int vram_mb, const std::string& accel) {
   p.ram_gb = ram_gb;
   p.vram_mb = vram_mb;
   p.accel = accel;
+  p.gpu_backend_available = p.accel != "cpu";
   return p;
 }
 

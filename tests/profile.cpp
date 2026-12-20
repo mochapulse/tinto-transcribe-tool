@@ -87,6 +87,7 @@ int main(int argc, char** argv) {
     p.vram_mb = 4096;
     p.gpu = "gpu";
     p.accel = "cuda";
+    p.gpu_backend_available = true;
     p.transcription_model = "model-a";
     p.diarization_model = "model-b";
     p.decision_source = "bench-table";
@@ -96,6 +97,7 @@ int main(int argc, char** argv) {
     Check(back.has_value(), "a written profile reads back");
     if (back) {
       Check(back->vram_mb == 4096, "vram_mb round-trips");
+      Check(!back->gpu_backend_available, "runtime GPU capability is never restored from profile");
       Check(back->transcription_model == "model-a" && back->diarization_model == "model-b",
             "model identifiers round-trip");
       Check(back->decision_source == "bench-table", "decision source round-trips");
@@ -103,6 +105,7 @@ int main(int argc, char** argv) {
     }
     std::ifstream in(tinto::paths::profile());
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    Check(text.find("gpu_backend_available") == std::string::npos, "runtime GPU capability is never persisted");
     for (const char* removed : {"quality_live", "quality_batch", "threads_live", "window_sec"}) {
       Check(text.find(removed) == std::string::npos, std::string("profile no longer writes ") + removed);
     }
