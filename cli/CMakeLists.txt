@@ -40,3 +40,6 @@ if(TINTO_WITH_WHISPER)
   install(FILES "${whisper_SOURCE_DIR}/LICENSE" DESTINATION licenses
     RENAME whisper.txt COMPONENT TintoRuntime)
 endif()
+# The measured model table sits next to the executable, where FindBenchTablePath looks (it also
+# works through the installer's bin symlink, which resolves to the executable's real folder).
+install(FILES "${PROJECT_SOURCE_DIR}/data/bench-table.json" DESTINATION . COMPONENT TintoRuntime)
