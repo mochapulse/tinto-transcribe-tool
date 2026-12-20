@@ -127,8 +127,12 @@ tinto stop <id> --stage record             # finish the recording
 tinto resume <id> --stage transcribe       # continue a paused or interrupted stage
 tinto start <id> --stage diarize           # label speakers; independent of the transcript
 tinto align <id>                           # merge the speaker labels into the transcript
+tinto serve                                # JSON-RPC over stdin/stdout, for a UI (see docs/serve-protocol.md)
 tinto help <command>
 ```
+
+Every command that produces a result also takes `--json` and prints it as one line of JSON
+instead of text, for example `tinto status <id> --json`; `tinto serve` returns the same documents.
 
 Quality comes before speed: nothing is transcribed or labelled in real time. Every
 recording is a **job** with three independent stages, `record`, `transcribe` and
