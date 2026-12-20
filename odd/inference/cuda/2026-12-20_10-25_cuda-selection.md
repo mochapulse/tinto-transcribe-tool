@@ -205,4 +205,4 @@ benchmark or release has yet been completed.
 | R12 | T5a | 2 | `ee93c6d..f832539` | FAIL | blocker | Real Whisper test not run because dependency configuration did not finish; CPU-only suite passed 27/27. | open; configure using local pinned Whisper cache |
 | R13 | T5a | 3 | `ee93c6d..f832539` | PASS | - | Real Whisper failure and checkpoint verified; suites 29/29 with Whisper and 27/27 without. | verified |
 | R14 | T4a.2a | 1 | `740022f..20c5e1d` | PASS | - | CPU thread reserve, rounding and precedence verified; 27/27 no-whisper tests passed. | verified |
-| R15 | T4a.2b | 1 | `9563460..ebf17e4` | FAIL | blocker | CPU fallback fixture generates CPU table but does not execute selection. | open |
+| R15 | T4a.2b | 1 | `9563460..ebf17e4` | FAIL | blocker | CPU fallback fixture generates CPU table but does not execute selection. | fixed in `b16d375`, awaiting round 2 |
