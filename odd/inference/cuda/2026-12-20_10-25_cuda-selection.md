@@ -191,3 +191,4 @@ benchmark or release has yet been completed.
 | R3 | T2 | 1 | `6f56b0d..73f581d` | FAIL | blocker | GPU fit trusts detected profile without verified backend capability; `cli-json` fails in no-whisper build; historical profile and v2 serialization not verified. | fixed in `35d2c9d` and `c223f1c`, awaiting round 2 |
 | R4 | T5a | 1 | `329f708..4b37346` | FAIL | blocker | Real Whisper error propagation not executed; no-whisper `cli-json` fails. | open; `cli-json` fix in T2 branch |
 | R5 | T2 | 2 | `6f56b0d..c223f1c` | FAIL | blocker | Review CMake configuration did not complete; functional criteria unverified. | open; prepare reproducible offline build |
+| R6 | T2 | 3 | `6f56b0d..c223f1c` | FAIL | blocker | Generator conflates Metal, Vulkan and ROCm records with CUDA as generic GPU. | open |
