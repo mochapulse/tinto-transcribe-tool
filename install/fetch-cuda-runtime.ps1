@@ -1,6 +1,7 @@
 # Fetch unmodified NVIDIA CUDA 13 runtime components and verify pinned archives.
 param([Parameter(Mandatory = $true)][string]$Destination)
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 $base = 'https://developer.download.nvidia.com/compute/cuda/redist'
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('tinto-cuda-' + [Guid]::NewGuid())
 New-Item -ItemType Directory -Force -Path $Destination, $tmp | Out-Null
