@@ -37,6 +37,6 @@ default table of `tinto init` (step 2); the product also does step 1.
    Diarization is always the sherpa-onnx baseline. `init` prints which source decided.
 
 `profile.json` records `vram_mb`, `transcription_model`, `diarization_model` and
-`decision_source`. Older profiles that still hold `quality_live`, `quality_batch`,
-`threads_live` or `window_sec` keep reading: the removed keys are ignored and
-`quality_batch` is read as the transcription model.
+`decision_source`. A profile that still holds `quality_live`, `quality_batch`,
+`threads_live` or `window_sec` is not read: `tinto` stops with an ERROR that names the file and the
+key, and nothing is migrated. Delete the file or run `tinto init` to write a new one.

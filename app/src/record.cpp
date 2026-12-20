@@ -36,6 +36,10 @@ RecordResult App::RecordJob(const RecordRequest& request, const Progress& progre
     result.outcome = Failure(std::move(message));
     return result;
   };
+  if (const auto gate = internal::ProfileGate("record"); !gate.ok()) {
+    result.outcome = gate;
+    return result;
+  }
   tinto::paths::ensure_layout();
 
   const auto existing_pid = tinto::ReadPid();

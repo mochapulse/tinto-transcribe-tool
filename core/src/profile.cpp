@@ -395,6 +395,10 @@ void WriteProfile(const Profile& p) {
   if (!out) throw std::runtime_error("failed writing " + path.string());
 }
 
+// Keys that only older profiles contain (the live/batch split and the live window).
+constexpr const char* kRemovedProfileKeys[] = {"quality_live", "quality_batch", "threads_live",
+                                               "window_sec", "overlap_sec"};
+
 std::optional<Profile> ReadProfile() {
   std::ifstream in(paths::profile());
   if (!in) return std::nullopt;
@@ -410,24 +414,48 @@ std::optional<Profile> ReadProfile() {
     p.cores_physical = hw.at("cores_physical").get<int>();
     p.threads_logical = hw.at("threads_logical").get<int>();
     p.ram_gb = hw.at("ram_gb").get<int>();
-    p.vram_mb = hw.value("vram_mb", 0);
+    p.vram_mb = hw.at("vram_mb").get<int>();
     p.avx2 = hw.at("avx2").get<bool>();
     p.gpu = hw.at("gpu").get<std::string>();
     p.accel = hw.at("accel").get<std::string>();
 
-    // Unknown and removed keys (quality_live, threads_live, window_sec, ...) are
-    // ignored. A file from before D9 names its model in quality_batch.
-    p.transcription_model =
-        df.value("transcription_model", df.value("quality_batch", std::string()));
-    p.diarization_model = df.value("diarization_model", std::string());
-    p.decision_source = df.value("decision_source", std::string());
-    p.threads_batch = df.value("threads_batch", 1);
+    p.transcription_model = df.at("transcription_model").get<std::string>();
+    p.diarization_model = df.at("diarization_model").get<std::string>();
+    p.decision_source = df.at("decision_source").get<std::string>();
+    p.threads_batch = df.at("threads_batch").get<int>();
     p.lang = df.at("lang").get<std::string>();
     p.backend = df.at("backend").get<std::string>();
+    for (const char* removed : kRemovedProfileKeys) {
+      if (df.contains(removed)) return std::nullopt;
+    }
     return p;
   } catch (const std::exception&) {
     return std::nullopt;
   }
+}
+
+std::string ProfileProblem() {
+  const fs::path path = paths::profile();
+  std::error_code ec;
+  if (!fs::is_regular_file(path, ec)) return "";
+  const std::string fix = "; tinto never migrates a profile. Delete the file or run 'tinto init' "
+                          "to write a new one (add -n to skip the model downloads)";
+  std::ifstream in(path);
+  const json doc = json::parse(in, nullptr, false);
+  if (!doc.is_object() || !doc.contains("defaults") || !doc["defaults"].is_object()) {
+    return "ERROR: " + path.string() + " is not a tinto profile of this version" + fix;
+  }
+  for (const char* removed : kRemovedProfileKeys) {
+    if (doc["defaults"].contains(removed)) {
+      return "ERROR: " + path.string() + " uses the removed key 'defaults." + removed +
+             "' (written by an older tinto)" + fix;
+    }
+  }
+  if (!ReadProfile()) {
+    return "ERROR: " + path.string() + " is missing a required key or has a value of the wrong type" +
+           fix;
+  }
+  return "";
 }
 
 }  // namespace tinto

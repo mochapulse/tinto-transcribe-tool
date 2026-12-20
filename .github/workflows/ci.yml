@@ -114,6 +114,13 @@ jobs:
           bash install/install.sh -n -p package/*.tar.gz
           test "$("$HOME/.local/bin/tinto" -v)" = "$(tr -d '\r\n' < VERSION)"
           test -f "$TINTO_HOME/profile.json"
+          # An update replaces the installation (no file of the previous one is left) and keeps the data.
+          touch "$HOME/.local/lib/tinto/stale-file-of-an-older-version" "$TINTO_HOME/keep-me"
+          bash install/install.sh -n -p package/*.tar.gz
+          test ! -e "$HOME/.local/lib/tinto/stale-file-of-an-older-version"
+          test -f "$TINTO_HOME/keep-me" && test -f "$TINTO_HOME/profile.json"
+          bash install/install.sh --uninstall
+          test ! -e "$HOME/.local/lib/tinto" && test -f "$TINTO_HOME/keep-me"
 
   release:
     name: Publish GitHub release

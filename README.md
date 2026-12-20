@@ -77,6 +77,15 @@ Use the installer’s `-n` option or `tinto init -n` to skip calibration and mod
 | `--update` | `-Update` | Install the latest release only if newer |
 | `--uninstall` | `-Uninstall` | Remove tinto; `~/.tinto` is kept |
 
+Upgrades replace the install and never migrate data. An install or update first removes every
+file of the installed version (the `tinto` folder: binaries, libraries and licences, and the
+command link or PATH entry), then installs the new one; there is no UI-less install. Your data
+under `~/.tinto` (or `$TINTO_HOME`: jobs, audio, transcripts and the profile) is never deleted or
+rewritten by the installers, and an existing profile is kept. tinto does not read files of an
+older format: a profile or job written by an older version stops the command with an `ERROR` that
+names the file or key and the fix (delete it, or run `tinto init` for a new profile), and nothing
+is converted.
+
 CI publishes every pushed branch as a rolling pre-release named `branch-<name>` (characters
 outside `A-Za-z0-9._-` become `-`), with the same checksum-verified package as a release. A piped
 `irm | iex` cannot take parameters; use `TINTO_BRANCH`, `TINTO_RELEASE`, `TINTO_PREFIX`,

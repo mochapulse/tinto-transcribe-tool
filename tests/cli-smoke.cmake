@@ -196,6 +196,33 @@ if(EXISTS "${TEST_HOME}/jobs/${job4}/record.pid")
   message(FATAL_ERROR "stopped record worker left its PID file")
 endif()
 
+# T27: nothing of an older format is read or migrated. A job.json of another format version and
+# a profile with removed keys give an ERROR that names the file or key and the fix, exit 1.
+make_job(old_job 2)
+file(READ "${TEST_HOME}/jobs/${old_job}/job.json" text)
+string(JSON text SET "${text}" version 0)
+file(WRITE "${TEST_HOME}/jobs/${old_job}/job.json" "${text}")
+expect_command(1 "status: ERROR: job ${old_job} has an unsupported job store format \\(0; this tinto reads format 1\\) and tinto never migrates jobs\\. Remove it with: " status ${old_job})
+make_job(odd_job 2)
+file(READ "${TEST_HOME}/jobs/${odd_job}/job.json" text)
+string(JSON text REMOVE "${text}" tinto_version)
+file(WRITE "${TEST_HOME}/jobs/${odd_job}/job.json" "${text}")
+expect_command(1 "status: ERROR: job ${odd_job} has a job.json that does not match job store format 1 and tinto never migrates jobs" status ${odd_job})
+expect_command(1 "start: ERROR: job ${old_job} has an unsupported job store format" start ${old_job} --stage transcribe)
+
+file(RENAME "${TEST_HOME}/profile.json" "${TEST_HOME}/profile.json.bak")
+file(WRITE "${TEST_HOME}/profile.json" [[{"hardware": {"os": "Linux", "distro": "arch", "cpu": "x", "cores_physical": 8, "threads_logical": 16, "ram_gb": 15, "avx2": true, "gpu": "g", "accel": "cpu"},
+ "defaults": {"quality_live": "small", "quality_batch": "large-v3-turbo", "threads_batch": 8, "backend": "local", "lang": "es"}}]])
+set(old_profile_error "ERROR: [^\n]*profile\\.json uses the removed key 'defaults\\.quality_live'[^\n]*never migrates a profile[^\n]*tinto init")
+expect_command(1 "health: ${old_profile_error}" health)
+expect_command(1 "doctor: ${old_profile_error}" doctor)
+expect_command(1 "record: ${old_profile_error}" record)
+expect_command(1 "start: ${old_profile_error}" start ${job} --stage transcribe)
+expect_command(1 "resume: ${old_profile_error}" resume ${job} --stage transcribe)
+expect_command(0 "ID +CREATED" jobs)  # commands that never read the profile are unaffected
+file(REMOVE "${TEST_HOME}/profile.json")
+file(RENAME "${TEST_HOME}/profile.json.bak" "${TEST_HOME}/profile.json")
+
 # A home whose path holds characters outside the Windows system code page (an account named with
 # non-Latin letters) works: the executable reads, prints and writes UTF-8 paths.
 set(utf8_home "${TEST_HOME}-日本ñ")

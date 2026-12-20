@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "internal.hpp"
 #include "tinto/app/app.hpp"
 #include "tinto/bench_table.hpp"
 #include "tinto/calibrate.hpp"
@@ -79,6 +80,10 @@ HealthResult App::Health(const HealthRequest& request) {
   const bool detailed = request.detailed;
   const char* command = detailed ? "doctor" : "health";
   try {
+    if (const auto gate = internal::ProfileGate(command); !gate.ok()) {
+      result.outcome = gate;
+      return result;
+    }
     const auto profile = tinto::ReadProfile();
     const auto assets = RequiredFor(profile);
     result.version = Version();

@@ -130,8 +130,8 @@ std::optional<Job> FromJson(const std::string& text) {
     return std::nullopt;
   }
   job.version = kJobFormatVersion;
-  GetString(doc, "tinto_version", job.tinto_version);  // absent in jobs of older builds
-  if (!GetString(doc, "id", job.id) || job.id.empty() ||
+  if (!GetString(doc, "tinto_version", job.tinto_version) ||
+      !GetString(doc, "id", job.id) || job.id.empty() ||
       !GetString(doc, "created", job.created) ||
       !GetString(doc, "config", job.config_snapshot)) {
     return std::nullopt;

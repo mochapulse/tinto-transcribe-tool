@@ -32,7 +32,9 @@
 .PARAMETER Update
     Install the latest release only when it is newer than what is installed.
 .PARAMETER Uninstall
-    Remove the installation and its PATH entry. Data in %USERPROFILE%\.tinto is kept.
+    Remove the installation and its PATH entry. Data in %USERPROFILE%\.tinto (or $env:TINTO_HOME) is kept.
+    An install or update first removes every file of the installed version, then installs the
+    new one; it never changes the data folder and never migrates data.
 .EXAMPLE
     .\install.ps1 -Branch feat/mybranch -Minimal
 #>
@@ -221,11 +223,26 @@ try {
         throw 'The packaged executable did not run or has a different version.'
     }
 
+    # An update replaces the installation: every file of the previous version is removed first
+    # (the folder is only used by tinto); %USERPROFILE%\.tinto is never touched.
+    if (Test-Path -LiteralPath $destination) {
+        Remove-Item -LiteralPath $destination -Recurse -Force
+        Write-Output 'install: replaced the previous installation'
+    }
     New-Item -ItemType Directory -Path $destination -Force | Out-Null
     foreach ($item in Get-ChildItem -LiteralPath $bundle) {
         Copy-Item -LiteralPath $item.FullName -Destination $destination -Recurse -Force
     }
-    if ($Minimal) {
+    # An existing profile belongs to the user (it holds the calibrated picks): an update never
+    # rewrites it, and an old-format one is reported by health, never converted.
+    $dataDir = if ($env:TINTO_HOME) { $env:TINTO_HOME } else { Join-Path $env:USERPROFILE '.tinto' }
+    if (Test-Path -LiteralPath (Join-Path $dataDir 'profile.json') -PathType Leaf) {
+        Write-Output 'install: kept the existing profile; run tinto init to write a new one'
+        if (-not $Minimal) {
+            & $exe health
+            if ($LASTEXITCODE -ne 0) { throw "tinto health reported a problem; fix it and run 'tinto init' to finish the model setup." }
+        }
+    } elseif ($Minimal) {
         & $exe init -n
         if ($LASTEXITCODE -ne 0) { throw 'tinto init failed.' }
     } else {

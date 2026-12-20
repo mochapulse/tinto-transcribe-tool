@@ -6,6 +6,8 @@
 - New commands: `jobs`, `status <id>`, `start`, `stop` and `resume` with `--stage`, and `align <id>`. Quality comes before speed: nothing runs in real time.
 - Removed the legacy live CLI: `record --mode`, `--quality`, `--lang`, `--threads`, `--out`, `--diarize`, and the old `diarize` command. Performance modes (live/batch) are gone; each machine has one transcription model and one diarization model.
 - `tinto init` and `tinto calibrate` pick the model from the shipped benchmark table and a speed probe, then download only the winner (resumable, SHA-256 checked).
+- Installers now replace the installed version: every file of the previous version is removed before the new one is installed, `~/.tinto` and an existing profile are never touched, and there is no UI-less install. Upgrades never migrate data.
+- Removed reading of older formats: a profile with removed keys (`quality_batch`, `quality_live`, ...) or a `job.json` that does not match the job store format now stops the command with an `ERROR` naming the file or key and the fix (exit 1) instead of being half-read.
 - Added a model benchmark harness and benchmark corpus tooling (`tools/bench`, `tools/data`), and installer options for branch builds, updates and uninstall.
 
 ## [0.1.1](https://github.com/mochapulse/tinto-transcribe-tool/releases/tag/v0.1.1)
