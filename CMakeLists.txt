@@ -159,6 +159,15 @@ if(BUILD_TESTING)
     -DTEST_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-stages-home
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli-stages.cmake)
   set_tests_properties(cli-stages PROPERTIES TIMEOUT 180)
+  if(TINTO_BUILD_SANDBOX)
+    add_subdirectory(tests/sandbox)
+  endif()
+endif()
+
+# Sandbox entrypoint (T26): app/ with injected stand-ins, no audio device, never installed.
+option(TINTO_BUILD_SANDBOX "Build the sandbox entrypoint (tools/sandbox)" OFF)
+if(TINTO_BUILD_SANDBOX)
+  add_subdirectory(tools/sandbox)
 endif()
 
 # Model benchmark harness (T13); off by default. Keep at the end of the file.

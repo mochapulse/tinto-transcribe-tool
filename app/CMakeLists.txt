@@ -9,6 +9,8 @@ add_library(tinto_app STATIC
   src/setup.cpp
   src/health.cpp
   src/real_services.cpp
+  src/file_source.cpp
+  src/audio_import.cpp
   src/serialization.cpp
 )
 target_include_directories(tinto_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
