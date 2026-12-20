@@ -33,6 +33,12 @@ void SetEnv(const char* name, const std::string& value) {
 
 int main(int argc, char** argv) {
   if (argc < 2) return 2;
+  Check(tinto::DefaultInferenceThreads(0) == 1, "unknown cores use one thread");
+  Check(tinto::DefaultInferenceThreads(1) == 1, "one core uses one thread");
+  Check(tinto::DefaultInferenceThreads(2) == 1, "two cores reserve one");
+  Check(tinto::DefaultInferenceThreads(5) == 4, "five cores reserve one");
+  Check(tinto::DefaultInferenceThreads(6) == 4, "six cores reserve two");
+  Check(tinto::DefaultInferenceThreads(8) == 6, "eight cores reserve two");
   const std::filesystem::path home = argv[1];
   std::filesystem::remove_all(home);
   std::filesystem::create_directories(home);

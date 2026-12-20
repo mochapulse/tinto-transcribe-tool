@@ -31,6 +31,10 @@ struct Profile {
   std::string backend = "local";
 };
 
+// Default inference threads: reserve ceil(20%) of physical cores, with one thread minimum.
+// On one core the reserve cannot be guaranteed; other processes can still use the core.
+int DefaultInferenceThreads(int physical_cores);
+
 // Detects hardware on the current platform and decides the default parameters:
 // the measured pick from the bench table when one is available (see
 // bench_table.hpp), else the built-in default table.
