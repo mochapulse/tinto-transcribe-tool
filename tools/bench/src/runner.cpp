@@ -70,6 +70,7 @@ Measurement Measure(Runner& runner, const std::string& wav_path) {
     m.error = e.what();
   }
   sampler.Stop();
+  for (const auto& sample : sampler.GpuSamples()) m.gpu_utilization.emplace_back(sample.elapsed_ms, sample.percent);
   m.peak_ram_bytes = sampler.PeakRssBytes();
   m.peak_vram_mb = sampler.PeakVramGrowthMb();
   return m;

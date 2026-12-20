@@ -109,6 +109,37 @@ VramInfo QueryVram() {
   return info;
 }
 
+int QueryGpuUtilization() {
+#ifdef _WIN32
+  const char* cmd = "nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>NUL";
+#else
+  const char* cmd = "nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>/dev/null";
+#endif
+  FILE* pipe = OpenPipe(cmd);
+  if (!pipe) return -1;
+  char line[128] = {};
+  bool read = std::fgets(line, sizeof(line), pipe) != nullptr;
+  int status = ClosePipe(pipe);
+  int value = -1;
+  std::istringstream input(line);
+  if (!read || status != 0 || !(input >> value) || value < 0 || value > 100) return -1;
+  return value;
+}
+
+bool GpuSaturated(const std::vector<GpuSample>& samples) {
+  std::int64_t start = -1, previous = -1;
+  for (const auto& sample : samples) {
+    if (sample.percent < 98 || sample.percent > 100 || sample.elapsed_ms <= previous ||
+        (previous >= 0 && sample.elapsed_ms - previous > 1500)) start = -1;
+    if (sample.percent >= 98 && sample.percent <= 100) {
+      if (start < 0) start = sample.elapsed_ms;
+      if (sample.elapsed_ms - start >= 10000) return true;
+    }
+    previous = sample.elapsed_ms;
+  }
+  return false;
+}
+
 PeakSampler::PeakSampler(int interval_ms, int vram_every)
     : interval_ms_(interval_ms), vram_every_(vram_every) {}
 
@@ -116,6 +147,7 @@ PeakSampler::~PeakSampler() { Stop(); }
 
 void PeakSampler::Start() {
   if (running_.exchange(true)) return;
+  gpu_samples_.clear();
   peak_rss_ = ProcessRssBytes();
   peak_vram_growth_mb_ = 0;
   const VramInfo vram = QueryVram();
@@ -140,7 +172,16 @@ void PeakSampler::Stop() {
 
 void PeakSampler::Loop() {
   int tick = 0;
+  const auto start = std::chrono::steady_clock::now();
+  auto next_gpu = start;
   while (running_) {
+    const auto now = std::chrono::steady_clock::now();
+    if (now >= next_gpu) {
+      const int utilization = QueryGpuUtilization();
+      const auto sampled = std::chrono::steady_clock::now();
+      gpu_samples_.push_back({std::chrono::duration_cast<std::chrono::milliseconds>(sampled - start).count(), utilization});
+      next_gpu = sampled + std::chrono::seconds(1);
+    }
     peak_rss_ = std::max<std::int64_t>(peak_rss_.load(), ProcessRssBytes());
     if (vram_available_ && ++tick % std::max(1, vram_every_) == 0) {
       const VramInfo vram = QueryVram();
