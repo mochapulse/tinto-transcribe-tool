@@ -21,7 +21,8 @@ try {
     foreach ($item in $archives) {
         $file = Join-Path $tmp 'archive.zip'
         $extracted = Join-Path $tmp 'extracted'
-        Invoke-WebRequest -Uri "$base/$($item.Path)" -OutFile $file
+        & curl.exe --fail --location --retry 3 --output $file "$base/$($item.Path)"
+        if ($LASTEXITCODE -ne 0) { throw "CUDA runtime download failed: $($item.Path)" }
         if ((Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLowerInvariant() -ne $item.Hash) { throw 'CUDA runtime archive hash mismatch' }
         Expand-Archive -LiteralPath $file -DestinationPath $extracted
         $dirs = @(Get-ChildItem -LiteralPath $extracted -Directory)
