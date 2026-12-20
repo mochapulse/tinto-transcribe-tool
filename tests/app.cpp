@@ -169,7 +169,18 @@ static void TestUnsupportedFormat(const fs::path& home) {
     std::ofstream out(tinto::jobs::JobFile(job.id), std::ios::binary | std::ios::trunc);
     out << doc.dump();
   }
-  App app(tinto::testsupport::MakeFakeServices());
+  auto services = tinto::testsupport::MakeFakeServices();
+  services.cuda_probe = [] { return CudaCapability{true, "test device"}; };
+  App app(services);
+  SetupRequest setup;
+  setup.skip_models = true;
+  const auto configured = app.Setup(setup);
+  CHECK(configured.cuda.available);
+  CHECK(configured.cuda.reason == "test device");
+  const auto health = app.Health({});
+  CHECK(health.cuda.available);
+  CHECK(nlohmann::json::parse(ToJson(health))["cuda"]["reason"] == "test device");
+  CHECK(nlohmann::json::parse(ToJson(configured))["cuda"]["available"] == true);
   StatusRequest request;
   request.job_id = job.id;
   const auto result = app.Status(request);

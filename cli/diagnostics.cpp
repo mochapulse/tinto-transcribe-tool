@@ -34,6 +34,8 @@ int Diagnostics(tinto::app::App& app, bool detailed, bool json) {
               << "  speaker diarization: "
               << (r.diarization_built_in ? "sherpa-onnx (local CPU)" : "not built in") << "\n";
   }
+  std::cout << "  CUDA capability: " << (r.cuda.available ? "available" : "unavailable")
+            << (r.cuda.reason.empty() ? "" : "; " + r.cuda.reason) << "\n";
   for (const auto& asset : r.assets) {
     if (asset.shown) std::cout << "  " << asset.name << ": " << asset.label << "\n";
   }

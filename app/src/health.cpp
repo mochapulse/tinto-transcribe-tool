@@ -84,6 +84,7 @@ HealthResult App::Health(const HealthRequest& request) {
       result.outcome = gate;
       return result;
     }
+    if (services_.cuda_probe) result.cuda = services_.cuda_probe();
     const auto profile = tinto::ReadProfile();
     const auto assets = RequiredFor(profile);
     result.version = Version();
