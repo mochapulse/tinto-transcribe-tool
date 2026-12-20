@@ -176,7 +176,7 @@ file(WRITE "${TEST_HOME}/profile.json" [[{
                "gpu": "", "accel": "cpu"},
   "defaults": {"transcription_model": "profile-model", "diarization_model": "profile-diar",
                "decision_source": "bench-table", "threads_batch": 4, "backend": "local",
-               "lang": "es", "quality_live": "removed-key", "window_sec": 30}
+               "lang": "es"}
 }]])
 function(snapshot_model var id key)
   job_field(config ${id} config)
@@ -197,8 +197,7 @@ snapshot_model(snap_flag ${d} transcription)
 if(NOT flag_model STREQUAL "flag-model" OR NOT snap_flag STREQUAL "flag-model")
   message(FATAL_ERROR "--model did not override the profile: models='${flag_model}' snapshot='${snap_flag}'")
 endif()
-# No --model and no profile model: the built-in default is used (an old profile
-# without the new keys falls back to quality_batch, then to the default).
+# No --model and no profile at all: the built-in default is used.
 file(REMOVE "${TEST_HOME}/profile.json")
 expect_command(0 "complete" start ${d} --stage transcribe -f)
 job_field(default_model ${d} models transcription)

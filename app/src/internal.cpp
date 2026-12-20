@@ -54,23 +54,26 @@ std::optional<tinto::Job> FindJob(const std::string& command, const std::string&
     std::ifstream in(tinto::jobs::JobFile(id), std::ios::binary);
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     const auto doc = nlohmann::json::parse(text, nullptr, false);
-    if (doc.is_object()) {
-      const auto version = doc.find("version");
-      const bool supported = version != doc.end() && version->is_number_integer() &&
-                             version->get<int>() == tinto::kJobFormatVersion;
-      if (!supported) {
-        const auto dir = tinto::jobs::JobDir(id);
+    const auto dir = tinto::jobs::JobDir(id);
 #ifdef _WIN32
-        const std::string remove = "rmdir /s /q \"" + dir.string() + "\"";
+    const std::string remove = "rmdir /s /q \"" + dir.string() + "\"";
 #else
-        const std::string remove = "rm -rf '" + dir.string() + "'";
+    const std::string remove = "rm -rf '" + dir.string() + "'";
 #endif
-        error = command + ": ERROR: job " + id + " has an unsupported job store format (" +
-                (version != doc.end() ? version->dump() : std::string("no version")) +
-                "; this tinto reads format " + std::to_string(tinto::kJobFormatVersion) +
-                ") and tinto never migrates jobs. Remove it with: " + remove;
-      }
-    }
+    const auto version = doc.is_object() ? doc.find("version") : doc.end();
+    const bool has_version = doc.is_object() && version != doc.end();
+    const bool right_format = has_version && version->is_number_integer() &&
+                              version->get<int>() == tinto::kJobFormatVersion;
+    // Any job.json that cannot be read is a format problem: another version, or a file that
+    // does not match this format. Name the file's job and the fix; never try to repair it.
+    error = command + ": ERROR: job " + id + " has " +
+            (right_format ? std::string("a job.json that does not match job store format ") +
+                                std::to_string(tinto::kJobFormatVersion)
+                          : "an unsupported job store format (" +
+                                (has_version ? version->dump() : std::string("no version")) +
+                                "; this tinto reads format " +
+                                std::to_string(tinto::kJobFormatVersion) + ")") +
+            " and tinto never migrates jobs. Remove it with: " + remove;
   }
   return std::nullopt;
 }

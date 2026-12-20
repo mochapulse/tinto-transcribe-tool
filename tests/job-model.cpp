@@ -87,13 +87,13 @@ int main() {
   job.transcribe = {S::kFailed, 40.0, "cp-t", "oops \"quoted\""};
   job.diarize = {S::kPaused, 0.0, "", ""};
   {
-    // A job.json written before the version was recorded still reads, with no version.
+    // A job.json without tinto_version is not of this format and is rejected.
     auto doc = tinto::ToJson(job);
     const auto at = doc.find("\"tinto_version\"");
     const auto line_end = doc.find('\n', at);
     doc.erase(at, line_end - at + 1);
     const auto old = tinto::FromJson(doc);
-    Check(old.has_value() && old->tinto_version.empty(), "job.json without a version reads");
+    Check(!old.has_value(), "job.json without tinto_version is rejected");
   }
   const std::string text = tinto::ToJson(job);
   const auto back = tinto::FromJson(text);
