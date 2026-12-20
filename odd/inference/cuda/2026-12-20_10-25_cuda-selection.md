@@ -1,0 +1,176 @@
+# CUDA inference and model selection
+
+## Module architecture
+
+`core/` owns hardware capability detection, model selection, inference and stage recovery; `app/`
+exposes the same behavior to the CLI and `serve`. `tools/bench/` measures the product backend and
+produces the distributable table. CMake, CI and installers deliver the runtime on Windows and
+Linux. The CPU path remains usable on machines without NVIDIA hardware or a compatible driver.
+
+## 2026-12-20_10:25 — CUDA inference and selection
+
+Plan revision: 4  
+Implementation authorization: approved for revision 4 (2026-12-20)
+
+### Goal and scope
+
+Measure CUDA on this PC and make CUDA the automatic preferred transcription backend when the
+installed product, NVIDIA driver, GPU and available memory can actually support the selected
+model. Otherwise use CPU and explain the reason. Preserve quality-first model selection, local
+processing, independent stages and existing CLI/app layering. The selected model and the actual
+backend used must be observable; a detected GPU is not evidence of GPU inference.
+
+This plan covers whisper.cpp transcription, model selection, packaging and validation on Windows
+11, Debian-based Linux and Arch-based Linux including Omarchy. VAD and sherpa-onnx diarization
+remain CPU unless a separate decision covers them. No new UI, API service, other GPU backend,
+model training, new language runtime, release or deletion of user data is included.
+
+### Current evidence
+
+- The shipped `data/bench-table.json` contains CPU measurements only; B+C quality results have
+  the limits in `docs/benchmarks/2026-12-20-staged-jobs-model-benchmark.md`. The B tier has six
+  excerpts with one run per model; there is no CUDA measurement.
+- The current benchmark records the actual whisper backend, but its GPU build has no automatic CPU
+  fallback (`tools/bench/README.md`). Product context creation currently uses whisper.cpp defaults.
+- The table parser requires unique candidate IDs (`core/src/bench_table.cpp`); the same model's
+  CPU and CUDA measurements therefore cannot currently coexist as two records with the same ID.
+- Linux detects `nvidia-smi`, while the Windows hardware profile reports CPU for the current build.
+  Detection and actual backend capability must be distinguished on both platforms.
+- This WSL machine detects an RTX 3050 Laptop with 4 GiB VRAM. `nvcc` was not found in WSL or
+  Windows during planning; a working driver alone does not supply a build toolkit. mTEDx inputs and
+  local model weights are present outside the repository. Actual Omarchy hardware and environment
+  have not been inspected.
+
+### Proposed decisions for iteration
+
+1. Keep one logical transcription model; represent CPU and CUDA measurements separately under
+   that model, without inventing model IDs. Specify and test compatibility with the current table
+   and existing profiles before changing the schema. An unavailable or old table must not prevent
+   CPU operation.
+2. Prefer CUDA for the quality-selected model only after checking that the compiled backend,
+   driver, device and memory are usable. If CUDA cannot be initialized or runs out of memory,
+   retry on CPU with an explicit diagnostic; preserve stage isolation and checkpoint correctness.
+   Do not silently fall back on corrupted input, invalid model files, cancellation or unrelated
+   inference errors. Do not claim a GPU run based only on detection or on a mock.
+3. Measure quality on CPU and CUDA using the same decoding protocol and public B+C inputs; record
+   WER, elapsed inference time, peak RAM and peak VRAM per run, model and engine revision, actual
+   device and measurement conditions. Compare quality and report deviations rather than assuming
+   identical numerical output. Preserve the existing exclusion rationale; a separate decision is
+   needed before readmitting excluded models.
+4. Prefer a CPU-safe distribution with optional CUDA runtime/backend, but choose the concrete
+   packaging only after checking whisper.cpp support, runtime redistribution licences, driver and
+   toolkit compatibility, download size and Linux/Windows dependencies. A clean CPU-only machine
+   must start even if no CUDA runtime or driver is installed.
+5. Aim to leave 20% of CPU and GPU processing capacity for other work. Limit CPU threads and
+   measure GPU utilization under a documented inference workload; exclude GPU model/device
+   combinations that continuously saturate the GPU. Utilization depends on hardware, workload and
+   sampling. Reject a model/device combination when GPU utilization remains at 98–100% for
+   10 consecutive seconds; a sample below 98% resets the timer. Brief peaks do not trigger this
+   gate. A measurement cannot guarantee a 20% GPU reserve on every workload. Memory is a
+   separate constraint: retain the existing 80% RAM/VRAM fit ceiling and validate available memory.
+6. Keep the previous CPU decision table and release assets intact until measured CUDA evidence,
+   compatibility and both runtime paths pass. Do not claim universal GPU performance from one
+   RTX 3050 or from WSL. An Omarchy machine needs its own acceptance run.
+
+### Architectural impact
+
+- Backend capability, selection and fallback belong in the shared core, not in the CLI; return
+  structured requested/actual backend and fallback reason through app result structs, JSON and
+  `serve` where relevant. Version any changed stored or public formats deliberately.
+- The model remains identified independently of its execution device; calibration must be able
+  to probe CPU and GPU separately and compare only compatible measurements. Account for the
+  existing missing hosted calibration clip without requiring a network download to fall back.
+- Record the actual backend for each immutable transcription run, including retries, while keeping
+  job state and checkpoint behavior safe across failure, stop and resume.
+- Revise `plans/2026-12-19_staged-jobs-plan-revision.md` and relevant docs when decisions are
+  accepted and implementation establishes the resulting behavior.
+
+### Execution
+
+Plan branch: `feat/cuda-selection`, based on `main` at `b184c5468afe2754146de160f6dba7654cc20a37`.
+Workstations: `/tmp/drbe-agents/tinto-cuda/`; builds and large caches may use a disk-backed directory.
+
+- Wave 1: T1 (environment investigation), T2 (table representation) and T4a (utilization
+  sampling) are independent. T1 touches isolated tooling and hardware only. T2 touches table
+  parser/generator, their headers and tests. T4a touches benchmark sampler, sampling records and
+  their tests. GPU execution is serialized under T1.
+- Wave 2: T3 and T5 (backend and safe fallback), after T1; T4 (selection) after T2 and T3.
+- Wave 3: T6 and T7 after T2–T5; GPU runs are serialized. T8 and T9 follow implementation and
+  measurements; T10 closes documentation and evidence.
+- T1/T3/T6/T9 share the actual GPU and must not run concurrently. Table-generated data is owned
+  by T7. Each task is reviewed independently before local integration.
+
+### Task checklist
+
+- [ ] T1 — Confirm GPU/toolkit and benchmark prerequisites without changing the system globally;
+  inventory WSL, native Windows and Omarchy separately. Identify pinned CUDA/driver versions,
+  package and licence constraints, free VRAM, existing public corpus and reproducible inputs.
+  Record missing environments and a bounded setup procedure. Verify `nvidia-smi`, compiler and a
+  minimal CUDA test in each environment actually used. Do not claim Omarchy or native Windows is
+  tested from WSL.
+- [ ] T2 — Design and test a compatible representation of per-model CPU/CUDA measurements and
+  actual backend capability. Existing v0.3.0 tables and profiles must still load; invalid,
+  duplicate or unsupported device records must be rejected or handled deterministically. Verify
+  parser, generator, lookup, serializer and compatibility fixtures.
+- [ ] T3 — Build the pinned whisper.cpp engine with CPU and CUDA capability in an isolated build;
+  run a real CUDA transcription on the RTX 3050 and prove the inference backend and GPU activity,
+  not merely hardware detection. Test a CPU-only build and a GPU-enabled build without a usable
+  GPU. Record toolkit, engine and driver versions and exact commands.
+- [ ] T4 — Implement quality-first model selection and automatic CUDA preference, with explicit
+  actual-capability and memory checks. Verify CPU-only, supported CUDA, unavailable driver, low
+  VRAM and missing/old table cases with deterministic tests. Show actual device and fallback
+  reason through core/app, CLI and JSON-RPC without breaking existing consumers.
+- [ ] T4a — Apply the processing headroom policy independently of the RAM/VRAM fit gate. Specify
+  CPU thread rounding and behavior on small CPUs; measure GPU utilization under representative
+  sustained inference, recording sampling, workload and duration. Define a reproducible saturation
+  threshold: reject the model/device combination after 10 consecutive seconds at 98% or above;
+  reset the timer on a sample below 98%. Define and document sampling frequency, missing samples
+  and timing precision before measurement; do not exclude on shorter peaks. Report measured
+  utilization and its limits, and use CPU when no GPU candidate qualifies. Test the boundary,
+  reset, missing samples, selection and reporting with fixtures and verify on actual hardware. Do not represent the 80% memory fit gate as a compute limit.
+- [ ] T5 — Implement safe CPU retry for CUDA initialization failure and out-of-memory; classify
+  failures so unrelated errors and cancellation are not retried. Verify retries, checkpoint and
+  immutable run metadata with injected failures, stop/resume and concurrent stage tests; run a
+  real GPU-to-CPU fallback scenario when the environment supports it.
+- [ ] T6 — Benchmark all eligible models that fit on CPU and CUDA against the same public tier B+C
+  protocol and pinned model hashes. Record per-run actual backend, WER, RTF excluding load,
+  load time, peak RAM/VRAM, failures and resource contention. Measure the calibration probe on
+  both devices. Report variance and the existing six-excerpt limitation; never relabel a CPU run
+  as CUDA. If a model does not fit, record the failure instead of forcing it.
+- [ ] T7 — Generate a reproducible CPU+CUDA table and report from immutable records, with the
+  existing model-quality selection policy and transparent exclusions. Regenerate twice byte-for-byte;
+  validate the table; show the decision and actual device for a CPU-only host, this 4 GiB GPU and
+  the Omarchy host when available. Do not extrapolate a 4 GiB result as a measured larger-GPU run.
+- [ ] T8 — Integrate the agreed packaging into CMake, CI and installers for Windows and Linux.
+  Verify clean installs, updates and uninstalls preserve `~/.tinto`; run a packaged build on a
+  machine without CUDA and verify it starts and transcribes on CPU. Check driver/runtime
+  dependencies, supported GPU architectures, package size, licences and checksums.
+- [ ] T9 — Run tests and staged transcription on native Windows 11, Omarchy and a Debian-based
+  Linux environment, including GPU use and CPU fallback where hardware allows. CI must cover
+  deterministic failure paths without requiring GPU hardware; document real-device checks and
+  any unavailable platform. Verify `health`, `init`, `serve`, CLI JSON, stage resume, CPU-only
+  operation and correct actual-device reporting.
+- [ ] T10 — Update the design revision, table documentation, installation guide and benchmark
+  limitations in English. Review the full diff and test evidence; identify unverified hardware,
+  then prepare release work only if separately requested.
+
+### Verification and outstanding questions
+
+Acceptance requires real CUDA inference and measured table evidence on this PC, a working CPU
+fallback, reproducible table generation, packaged CPU-only operation and honest platform-specific
+results. A mock, `nvidia-smi`, successful CUDA compilation or a green CPU CI job alone does not
+prove GPU inference. Native Windows and Omarchy runs depend on access to those environments.
+
+Questions for the maintainer before implementation:
+
+1. Should automatic CUDA be the default on both Windows and Linux, with automatic CPU fallback?
+2. Is Omarchy this RTX 3050 machine or another PC? What NVIDIA GPU and driver does it have?
+3. For distribution, prefer a single installation with an optional CUDA component, or separate
+   CPU and CUDA packages? Final feasibility depends on toolkit and redistribution constraints.
+4. Is the six-excerpt mTEDx corpus enough for the first CUDA table, or should the benchmark be
+   expanded before deciding model quality?
+
+### Evidence and outstanding work
+
+Execution authorized for revision 4 on 2026-12-20. Prerequisite investigation is in progress; no CUDA
+benchmark or release has yet been completed.
