@@ -157,8 +157,34 @@ json ErrorResponse(const json& id, const RpcError& error) {
   return {{"jsonrpc", "2.0"}, {"id", id}, {"error", body}};
 }
 
+// Cheap pre-scan of the bracket depth outside strings, so a hostile line is refused before the
+// recursive parser, copy and destructor of nlohmann::json can overflow the stack.
+bool TooDeep(const std::string& line) {
+  std::size_t depth = 0;
+  bool in_string = false;
+  for (std::size_t i = 0; i < line.size(); ++i) {
+    const char c = line[i];
+    if (in_string) {
+      if (c == '\\') ++i;
+      else if (c == '"') in_string = false;
+    } else if (c == '"') {
+      in_string = true;
+    } else if (c == '[' || c == '{') {
+      if (++depth > kMaxNestingDepth) return true;
+    } else if ((c == ']' || c == '}') && depth > 0) {
+      --depth;
+    }
+  }
+  return false;
+}
+
 // Handles one request line. Returns false when no response is due (a notification).
 bool Handle(App& app, const std::string& line, json& response) {
+  if (TooDeep(line)) {
+    response = ErrorResponse(nullptr, Error(kErrInvalidRequest,
+        "the request nests arrays or objects deeper than " + std::to_string(kMaxNestingDepth)));
+    return true;
+  }
   const json request = json::parse(line, nullptr, false);
   if (request.is_discarded()) {
     response = ErrorResponse(nullptr, Error(kErrParse, "the line is not valid JSON"));
@@ -198,13 +224,47 @@ bool Handle(App& app, const std::string& line, json& response) {
 
 }  // namespace
 
+namespace {
+
+// Reads one line into `line` (without the newline). A line longer than kMaxLineBytes is consumed
+// to its end without being stored and reported through `too_long`. Returns false at end of input.
+bool ReadLine(std::istream& in, std::string& line, bool& too_long) {
+  line.clear();
+  too_long = false;
+  bool any = false;
+  char c;
+  while (in.get(c)) {
+    any = true;
+    if (c == '\n') return true;
+    if (too_long) continue;
+    if (line.size() >= kMaxLineBytes) {
+      too_long = true;
+      line.clear();
+      line.shrink_to_fit();
+      continue;
+    }
+    line.push_back(c);
+  }
+  return any;
+}
+
+}  // namespace
+
 int Serve(App& app, std::istream& in, std::ostream& out) {
   std::string line;
-  while (std::getline(in, line)) {
-    if (!line.empty() && line.back() == '\r') line.pop_back();
-    if (line.find_first_not_of(" \t") == std::string::npos) continue;
+  bool too_long = false;
+  while (ReadLine(in, line, too_long)) {
     json response;
-    if (Handle(app, line, response)) {
+    bool respond = true;
+    if (too_long) {
+      response = ErrorResponse(nullptr, Error(kErrInvalidRequest,
+          "the request line is longer than " + std::to_string(kMaxLineBytes) + " bytes"));
+    } else {
+      if (!line.empty() && line.back() == '\r') line.pop_back();
+      if (line.find_first_not_of(" \t") == std::string::npos) continue;
+      respond = Handle(app, line, response);
+    }
+    if (respond) {
       out << response.dump(-1, ' ', false, json::error_handler_t::replace) << '\n' << std::flush;
     }
   }

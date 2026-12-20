@@ -50,7 +50,7 @@ with the server's `version` and `schema_version` in `error.data`:
 | `stop` | `job_id`, `stage` | `tinto stop <id> --stage S --json` |
 | `align` | `job_id`; optional `transcribe_run`, `diarize_run` | `tinto align <id> --json` |
 | `record` | optional `source` (`input`, `system`, `both`), `device`, `job_id` | `tinto record --json` |
-| `calibrate` | optional `lazy`, `verify`, `clip` | `tinto calibrate --json` |
+| `calibrate` | optional `lazy`, `verify`, `clip` | `tinto calibrate --json` (see the note below) |
 | `health` | optional `detailed` (verify checksums, like `doctor`) | `tinto health --json` |
 
 `start`, `resume` and `record` always launch a detached worker and return at once with `launch`
@@ -58,6 +58,10 @@ with the server's `version` and `schema_version` in `error.data`:
 `invalid_params`. Poll `status` for the stage `state`, `percent` and `pid`. `stop` waits for the
 worker to stop and returns the stage state. `calibrate` runs to completion before it answers and the
 server handles no other request meanwhile; it prints no progress.
+
+`calibrate` always runs the calibration only: the server silently overrides `calibrate_only` (set
+to true) and `skip_models` (set to false), whatever the params say. Without `lazy` it also downloads
+the large model before it measures; pass `lazy: true` to skip that download.
 
 The request fields are listed in `app/include/tinto/app/types.hpp` and the result fields in
 `app/src/serialization.cpp`; both are the single definition shared with the CLI.
@@ -67,13 +71,22 @@ The request fields are listed in `app/include/tinto/app/types.hpp` and the resul
 | Code | `error.data.name` | When |
 | --- | --- | --- |
 | -32700 | `parse_error` | the line is not valid JSON (`id` is `null`) |
-| -32600 | `invalid_request` | not an object, `jsonrpc` is not `"2.0"`, `method` missing, bad `id`, or a batch |
+| -32600 | `invalid_request` | not an object, `jsonrpc` is not `"2.0"`, `method` missing, bad `id`, a batch, a line over the length limit or nesting over the depth limit (`id` is `null` for the last two) |
 | -32601 | `method_not_found` | unknown method |
 | -32602 | `invalid_params` | a required param is missing, a param is unknown or has the wrong type, or `foreground` was set |
 | -32010 | `version_mismatch` | `protocol_version` params differ from the server's versions |
 | -32000 | `internal_error` | an unexpected exception inside a use case |
 
 The codes and names are stable. After any error the server keeps reading the next line.
+
+## Limits
+
+- **Line length:** a request line may be at most 16 MiB (16777216 bytes, excluding the newline). A
+  longer line is discarded without being buffered and answered with `invalid_request` and a `null`
+  `id`; the next line is served normally.
+- **Nesting depth:** arrays and objects may nest at most 256 levels (brackets inside strings do not
+  count). A deeper line is answered with `invalid_request` (not `parse_error`: the line may be valid
+  JSON) and a `null` `id` before it is parsed, so it cannot crash the server.
 
 ## Example session
 
@@ -92,5 +105,5 @@ Object keys are sorted alphabetically; do not rely on key order.
 
 `tests/serve-protocol.cmake` drives `tinto serve` through pipes with the fake models of
 `tests/support` (list, start, poll, stop, resume, diarize, align, record, malformed input, unknown
-method, version mismatch, stdin closing with a running worker) and `tests/cli-json.cmake` checks
+method, version mismatch, the line and depth limits, stdin closing with a running worker) and `tests/cli-json.cmake` checks
 that `--json` equals the serve result for the same call.
