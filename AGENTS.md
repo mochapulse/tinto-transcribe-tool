@@ -75,7 +75,9 @@ form. The entrypoints (`cli/`, the future `ui/` and `tools/sandbox/`) include `t
 headers only, never a `core/` header, and only `cli/` formats text. Models and the audio source
 are injected through `app/` services; the fake backends live in `tests/support` and are never
 linked into the product `tinto`. `tests/check-layering.cmake` and `tests/check-no-fakes.cmake`
-enforce both rules in ctest.
+enforce both rules in ctest. The sandbox (`tools/sandbox/`, `-DTINTO_BUILD_SANDBOX=ON`, never
+installed or shipped) runs the same use cases on audio files with no device; see
+[`tools/sandbox/README.md`](tools/sandbox/README.md).
 
 ## Working conventions
 
