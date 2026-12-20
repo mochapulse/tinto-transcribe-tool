@@ -1,6 +1,8 @@
 # Installer tests for install/install.ps1 (T27). Usage:
 #   powershell.exe -NoProfile -ExecutionPolicy Bypass -File test-install.ps1 -Installer <install.ps1> -Tinto <tinto.exe> -Scratch <dir>
 # Temporary prefix and TINTO_HOME under -Scratch, local packages only, no network. The installer
+# runs the installer in a 64-bit PowerShell (a 32-bit CMake starts a 32-bit one, which sees SysWOW64
+# and fails the installer's Visual C++ runtime check); the installer
 # adds the install folder to the user PATH; the test removes it again with -Uninstall.
 param(
     [Parameter(Mandatory)][string]$Installer,
@@ -22,6 +24,8 @@ foreach ($name in 'TINTO_PREFIX', 'TINTO_UPDATE', 'TINTO_UNINSTALL', 'TINTO_BRAN
     Remove-Item "Env:$name" -ErrorAction SilentlyContinue
 }
 $installDir = Join-Path $prefix 'tinto'
+$ps = if ([Environment]::Is64BitProcess) { 'powershell.exe' } else {
+    Join-Path $env:WINDIR 'Sysnative\WindowsPowerShell\v1.0\powershell.exe' }
 
 function New-TestPackage($name, $extras) {
     $dir = Join-Path $Scratch "bundle-$name"
@@ -40,7 +44,8 @@ function New-TestPackage($name, $extras) {
 }
 
 function Invoke-Installer([string[]]$arguments) {
-    $output = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Installer @arguments 2>&1 | Out-String
+    $ErrorActionPreference = 'Continue'  # a rejected option writes to stderr; that is the result
+    $output = & $ps -NoProfile -ExecutionPolicy Bypass -File $Installer @arguments 2>&1 | Out-String
     return @{ Code = $LASTEXITCODE; Output = $output }
 }
 
@@ -95,5 +100,5 @@ try {
     Write-Output 'install tests: ok'
 } finally {
     # Always drop the PATH entry the installer added for the temporary prefix.
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Installer -Uninstall -Prefix $prefix *> $null
+    & $ps -NoProfile -ExecutionPolicy Bypass -File $Installer -Uninstall -Prefix $prefix *> $null
 }
