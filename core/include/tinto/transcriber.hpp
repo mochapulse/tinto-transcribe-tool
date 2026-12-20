@@ -19,6 +19,7 @@ struct Token {
 struct Transcript {
   std::string text;            // full text of this window
   std::vector<Token> tokens;   // optional word-level timing
+  std::string error;           // nonempty when the backend could not process the window
   bool interrupted = false;   // cancellation left part of the window unfinished
 };
 

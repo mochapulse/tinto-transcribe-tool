@@ -53,7 +53,12 @@ class WhisperTranscriber final : public ITranscriber {
     (void)sample_rate;
 
     Transcript result;
-    if (ctx_ == nullptr || samples == nullptr || count == 0) {
+    if (ctx_ == nullptr) {
+      result.error = "could not initialize the transcription model";
+      return result;
+    }
+    if (samples == nullptr || count == 0) {
+      result.error = "invalid transcription input";
       return result;
     }
     Cancellation cancellation{should_cancel};
@@ -77,7 +82,10 @@ class WhisperTranscriber final : public ITranscriber {
 
     const int status = whisper_full(ctx_, params, samples, static_cast<int>(count));
     result.interrupted = cancellation.interrupted.load(std::memory_order_relaxed);
-    if (status != 0 && !result.interrupted) return result;
+    if (status != 0 && !result.interrupted) {
+      result.error = "whisper inference failed (status " + std::to_string(status) + ")";
+      return result;
+    }
 
     // On cancellation Whisper can still have complete segments from this call.
     const int n_segments = whisper_full_n_segments(ctx_);
