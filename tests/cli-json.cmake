@@ -51,9 +51,16 @@ expect_same(1 start "{\"job_id\":\"20000101T000000Z-000000\",\"stage\":\"diarize
 expect_same(1 resume "{\"job_id\":\"${a}\",\"stage\":\"transcribe\"}" resume ${a} --stage transcribe)
 expect_same(1 align "{\"job_id\":\"${a}\"}" align ${a})
 expect_same(0 calibrate "{\"lazy\":true}" calibrate --lazy)
-# health reports the profile calibrate wrote; ready is false here (no models), exit code 1.
-expect_same(1 health "{}" health)
-expect_same(1 health "{\"detailed\":true}" doctor)
+# No-engine builds have no model assets and are ready; builds with engines have missing assets.
+execute_process(COMMAND "${TINTO_FAKE_EXE}" health --json OUTPUT_VARIABLE health_json ERROR_QUIET)
+string(JSON models_total GET "${health_json}" models_total)
+if(models_total EQUAL 0)
+  set(health_exit 0)
+else()
+  set(health_exit 1)
+endif()
+expect_same(${health_exit} health "{}" health)
+expect_same(${health_exit} health "{\"detailed\":true}" doctor)
 
 # A successful start prints its result as JSON, not the text line; the worker is separate.
 set(ENV{TINTO_TEST_FAKE_DELAY_MS} 0)

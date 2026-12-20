@@ -75,6 +75,33 @@ int main(int argc, char** argv) {
     Check(tinto::ProfileProblem().empty() && !tinto::ReadProfile(), "no profile is not an error");
   }
 
+  // A profile produced by the v0.3.0 writer has no runtime capability field.
+  {
+    std::ofstream out(tinto::paths::profile(), std::ios::trunc);
+    out << R"({"schema":1,"generated":"2026-12-20T00:00:00Z",
+      "hardware":{"os":"Windows","distro":"n/a","cpu":"i5","cores_physical":8,
+        "threads_logical":12,"ram_gb":15,"vram_mb":4096,"avx2":true,"gpu":"RTX 3050","accel":"cuda"},
+      "defaults":{"transcription_model":"ggml-medium-q5_0",
+        "diarization_model":"sherpa-pyannote-3.0-titanet-small","decision_source":"bench-table",
+        "threads_batch":8,"format":"wav","backend":"local","diarize":false,
+        "word_timestamps":false,"lang":"es"}})";
+    out.close();
+    auto historical = tinto::ReadProfile();
+    Check(historical.has_value(), "v0.3.0 profile remains readable");
+    if (historical) {
+      Check(!historical->gpu_backend_available, "historical profile cannot assert runtime GPU availability");
+      Check(historical->transcription_model == "ggml-medium-q5_0" && historical->lang == "es",
+            "historical profile preserves model and language");
+      tinto::WriteProfile(*historical);
+      auto rewritten = tinto::ReadProfile();
+      Check(rewritten && !rewritten->gpu_backend_available && rewritten->accel == "cuda" &&
+            rewritten->transcription_model == historical->transcription_model &&
+            rewritten->diarization_model == historical->diarization_model &&
+            rewritten->decision_source == historical->decision_source && rewritten->lang == historical->lang,
+            "rewriting v0.3.0 profile preserves settings without enabling GPU");
+    }
+  }
+
   // Write then read back: the new fields round-trip and no live key is written.
   {
     tinto::Profile p;
@@ -87,6 +114,7 @@ int main(int argc, char** argv) {
     p.vram_mb = 4096;
     p.gpu = "gpu";
     p.accel = "cuda";
+    p.gpu_backend_available = true;
     p.transcription_model = "model-a";
     p.diarization_model = "model-b";
     p.decision_source = "bench-table";
@@ -96,6 +124,7 @@ int main(int argc, char** argv) {
     Check(back.has_value(), "a written profile reads back");
     if (back) {
       Check(back->vram_mb == 4096, "vram_mb round-trips");
+      Check(!back->gpu_backend_available, "runtime GPU capability is never restored from profile");
       Check(back->transcription_model == "model-a" && back->diarization_model == "model-b",
             "model identifiers round-trip");
       Check(back->decision_source == "bench-table", "decision source round-trips");
@@ -103,6 +132,7 @@ int main(int argc, char** argv) {
     }
     std::ifstream in(tinto::paths::profile());
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    Check(text.find("gpu_backend_available") == std::string::npos, "runtime GPU capability is never persisted");
     for (const char* removed : {"quality_live", "quality_batch", "threads_live", "window_sec"}) {
       Check(text.find(removed) == std::string::npos, std::string("profile no longer writes ") + removed);
     }

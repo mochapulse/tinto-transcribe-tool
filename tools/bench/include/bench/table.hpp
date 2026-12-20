@@ -46,8 +46,8 @@ struct TableConfig {
 };
 
 // Builds the table JSON. False with `error` on inconsistent input (a model file whose hash or size
-// differs between the records and the manifest, a model measured on two devices without `device`,
-// a missing probe, a missing clip). `warnings` receives non-fatal findings (omitted candidates).
+// differs between the records and the manifest, incompatible device tiers, a missing per-device probe,
+// a missing clip). `warnings` receives non-fatal findings (omitted candidates).
 bool BuildBenchTableJson(const TableConfig& config, std::string* json_text, std::vector<std::string>* warnings,
                          std::string* error);
 

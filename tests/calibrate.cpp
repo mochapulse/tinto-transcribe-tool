@@ -104,6 +104,7 @@ struct Scenario {
     hw.ram_gb = 32;
     hw.cores_physical = 8;
     hw.accel = gpu_machine ? "cuda" : "cpu";
+    hw.gpu_backend_available = gpu_machine;
     hw.vram_mb = gpu_machine ? 8000 : 0;
     const std::string probe_body = Content('p', 64);
     table.probe.id = "ggml-base-q5_1";
