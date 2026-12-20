@@ -92,7 +92,8 @@ Workstations: `/tmp/drbe-agents/tinto-cuda/`; builds and large caches may use a 
 
 - Wave 1: T1 (environment investigation), T2 (table representation) and T4a (utilization
   sampling) are independent. T1 touches isolated tooling and hardware only. T2 touches table
-  parser/generator, calibration consumers, their headers and tests. T4a is delivered in two
+  parser/generator, calibration consumers, their headers and tests, and the existing no-engine
+  `cli-json` fixture needed for its full-suite verification. T4a is delivered in two
   independently verifiable slices: benchmark utilization sampler and persisted evidence first;
   CPU limits and model-selection enforcement after those interfaces integrate. GPU execution is
   serialized under T1.
@@ -192,3 +193,4 @@ benchmark or release has yet been completed.
 | R4 | T5a | 1 | `329f708..4b37346` | FAIL | blocker | Real Whisper error propagation not executed; no-whisper `cli-json` fails. | open; `cli-json` fix in T2 branch |
 | R5 | T2 | 2 | `6f56b0d..c223f1c` | FAIL | blocker | Review CMake configuration did not complete; functional criteria unverified. | open; prepare reproducible offline build |
 | R6 | T2 | 3 | `6f56b0d..c223f1c` | FAIL | blocker | Generator conflates Metal, Vulkan and ROCm records with CUDA as generic GPU. | fixed in `7ef47c2`, awaiting independent review |
+| R7 | T2 | 4 | `6f56b0d..7ef47c2` | FAIL | major | No-engine `cli-json` fixture was outside listed T2 boundary; test configuration did not finish. | boundary clarified; offline build prepared |
