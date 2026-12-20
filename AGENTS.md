@@ -18,16 +18,32 @@ Spanish.**
 
 ## What tinto is
 
-`tinto` is a passive, local meeting recorder & transcriber: it captures audio,
-keeps only speech (VAD gate), and optionally transcribes to Markdown. Pipeline:
-**capture → DSP gate → mode dispatch**. CLI first; UI later.
+`tinto` is a passive, local meeting recorder & transcriber. Quality comes before
+speed: nothing is transcribed or labelled in real time. Every recording is a
+**job** (`~/.tinto/jobs/<id>/`) with three independent stages:
+
+1. **record** — capture → VAD gate → speech-only `audio.wav` plus a time map.
+2. **transcribe** — a model reads `audio.wav` at its own pace, even while
+   recording continues, and writes Markdown.
+3. **diarize** — speaker labels from `audio.wav` alone; `tinto align` merges
+   them into the transcript.
+
+Each stage is its own process with its own state, percent and checkpoint, and
+can be stopped and resumed on its own. Each machine gets one transcription pick
+and one diarization pick, chosen by measured benchmark results and calibrated
+on the PC. CLI first; UI later.
 
 **The full design and all decisions live in [`plans/`](plans/)** — read the
-latest implementation plan there before changing architecture, and update it
-when a decision changes.
+latest implementation plan and its revisions there before changing architecture,
+and update them when a decision changes. The staged-jobs redesign is recorded in
+[`plans/2026-12-19_staged-jobs-plan-revision.md`](plans/2026-12-19_staged-jobs-plan-revision.md).
 
 For the recorded Windows state, CPU-only Arch setup, and experiment results,
-start with the [platform handoff](docs/platform-handoff.md).
+start with the [platform handoff](docs/platform-handoff.md) (a historic v0.1.x and v0.2.0 page; its
+live-transcription commands no longer exist). Model selection data and tooling:
+[`docs/bench-table.md`](docs/bench-table.md) (shipped quality table and
+calibration), [`tools/bench/README.md`](tools/bench/README.md) (benchmark
+harness) and [`tools/data/README.md`](tools/data/README.md) (benchmark corpora).
 
 ## Key invariants (do not break; see the plan for rationale)
 
@@ -39,15 +55,36 @@ start with the [platform handoff](docs/platform-handoff.md).
 - **Platform-agnostic.** Targets Windows 11, Debian-based, Arch-based Linux.
   OS-specific audio behind a clear boundary.
 - **All runtime data under `~/.tinto/`** (override `$TINTO_HOME`). No audio in a
-  database; audio is files, the live buffer is RAM.
+  database; audio is files.
 - **Config precedence: CLI flag > machine profile (`~/.tinto/profile.json`) >
   built-in default.**
+- **Stages are isolated.** Each stage runs in its own process; a crash or stop in
+  one never touches another. Model stages depend only on `audio.wav`; runs of
+  transcribe and diarize are versioned and immutable.
+- **No Python, no performance modes.** Models run through whisper.cpp (ggml) or
+  sherpa-onnx / ONNX Runtime only. There are no live/batch modes and no legacy
+  live CLI.
 - **Local by default.** The Groq API backend sends audio off-machine — opt-in
   only, with a warning, never default.
 
+## Architecture: dependency rule
+
+`core <- app <- cli, ui, sandbox`. `core/` holds the domain logic; `app/` (`tinto_app`) is the
+single API over it, with one use case per command, typed request/result structs and their JSON
+form. The entrypoints (`cli/`, the future `ui/` and `tools/sandbox/`) include `tinto/app/`
+headers only, never a `core/` header, and only `cli/` formats text. Models and the audio source
+are injected through `app/` services; the fake backends live in `tests/support` and are never
+linked into the product `tinto`. `tests/check-layering.cmake` and `tests/check-no-fakes.cmake`
+enforce both rules in ctest. The sandbox (`tools/sandbox/`, `-DTINTO_BUILD_SANDBOX=ON`, never
+installed or shipped) runs the same use cases on audio files with no device; see
+[`tools/sandbox/README.md`](tools/sandbox/README.md). The UI reaches the logic only through
+`tinto serve` (JSON-RPC 2.0 over stdin/stdout, no network port, no daemon;
+[`docs/serve-protocol.md`](docs/serve-protocol.md)), implemented in `app/` (`serve.cpp`) over the
+same use cases; every command's `--json` prints the same result struct that serve returns.
+
 ## Working conventions
 
-- **Language/runtime:** C/C++ core (Python only where C/C++ is impractical),
+- **Language/runtime:** C/C++ core (no Python in the product or the benchmark),
   built with CMake. Match the file's existing style.
 - **Scope discipline:** make the change asked for. No speculative features,
   dependencies, or abstractions "for later."

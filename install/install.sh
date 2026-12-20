@@ -38,7 +38,9 @@ Usage: install.sh [-n|--minimal] [-s|--system | --prefix DIR]
       --branch NAME      Install the latest CI package of a branch, e.g. feat/mybranch.
   -p, --package ARCHIVE  Install a local archive with its .sha256 file alongside.
       --update           Install the latest release only when it is newer than the installed one.
-      --uninstall        Remove tinto; ~/.tinto is kept.
+      --uninstall        Remove tinto; ~/.tinto (or $TINTO_HOME) is kept.
+An install or update first removes every file of the installed version, then installs the new
+one; it never changes ~/.tinto and never migrates data.
 Environment: TINTO_BRANCH, TINTO_RELEASE, TINTO_PREFIX, TINTO_UPDATE=1, TINTO_UNINSTALL=1,
 TINTO_MINIMAL=1, GITHUB_TOKEN (API rate limits).
 HELP
@@ -92,23 +94,40 @@ fi
 
 if [[ -n "$version" && "$version" != v* ]]; then version="v$version"; fi
 
+# Removing the install folder must never remove the data folder: refuse when it is inside.
+data_dir=$(realpath -m -- "${TINTO_HOME:-$HOME/.tinto}")
+app_real=$(realpath -m -- "$app_dir")
+if [[ "$data_dir" == "$app_real" || "$data_dir" == "$app_real"/* ]]; then
+  fail "ERROR: TINTO_HOME ($data_dir) is inside the install folder ($app_dir); nothing was changed. Choose another TINTO_HOME or --prefix."
+fi
+
 # Run a file operation as root only for the system install.
 file_op() {
   if [[ "$system" == true ]]; then as_root "$@"; else "$@"; fi
 }
 
-if [[ "$uninstall" == true ]]; then
+# An installation is the folder $app_dir (which only tinto uses: binaries, libraries, licences)
+# and the $bin_dir/tinto link to it. There is no manifest: removing the whole folder removes
+# every file of the installed version, whatever version it was. The data folder (~/.tinto or
+# $TINTO_HOME: jobs, audio, transcripts, profile) is never touched.
+remove_installation() {
   if [[ -e "$app_dir/tinto" ]]; then
     if "$app_dir/tinto" status >/dev/null 2>&1; then fail 'run tinto stop before changing an active installation'; fi
-    if [[ -L "$bin_dir/tinto" && "$(readlink "$bin_dir/tinto")" == "$app_dir/tinto" ]]; then
-      file_op rm -f "$bin_dir/tinto"
-    fi
+  fi
+  if [[ -L "$bin_dir/tinto" && "$(readlink "$bin_dir/tinto")" == "$app_dir/tinto" ]]; then
+    file_op rm -f "$bin_dir/tinto"
+  fi
+  if [[ -e "$app_dir" || -L "$app_dir" ]]; then
     file_op rm -rf "$app_dir"
     printf 'install: removed %s\n' "$app_dir"
-  else
-    printf 'install: no tinto installation at %s\n' "$app_dir"
+    return 0
   fi
-  printf 'install: done; ~/.tinto was kept\n'
+  return 1
+}
+
+if [[ "$uninstall" == true ]]; then
+  remove_installation || printf 'install: no tinto installation at %s\n' "$app_dir"
+  printf 'install: done; the tinto data folder (~/.tinto or $TINTO_HOME) was kept\n'
   exit 0
 fi
 
@@ -221,6 +240,10 @@ if [[ -n "$version" && "v$installed_version" != "$version" ]]; then
   fail 'binary version does not match the requested release'
 fi
 
+# An update replaces the installation: the previous version's files are removed first, so
+# nothing of it is left behind. Data under ~/.tinto is kept and never migrated.
+if remove_installation; then printf 'install: replaced the previous installation\n'; fi
+
 if [[ "$system" == true ]]; then
   as_root mkdir -p "$bin_dir" "$app_dir"
   as_root cp -a "$tmp/bundle/." "$app_dir/"
@@ -231,7 +254,13 @@ else
   ln -sfn "$app_dir/tinto" "$bin_dir/tinto"
 fi
 
-if [[ "$minimal" == true ]]; then
+# An existing profile belongs to the user (it holds the calibrated picks): an update never
+# rewrites it, and an old-format one is reported by health, never converted.
+if [[ -f "${TINTO_HOME:-$HOME/.tinto}/profile.json" ]]; then
+  printf 'install: kept the existing profile; run tinto init to write a new one\n'
+  [[ "$minimal" == true ]] || "$bin_dir/tinto" health ||
+    fail "tinto health reported a problem; fix it and run 'tinto init' to finish the model setup"
+elif [[ "$minimal" == true ]]; then
   "$bin_dir/tinto" init -n
 else
   "$bin_dir/tinto" init

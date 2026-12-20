@@ -5,13 +5,25 @@ add_library(tinto_core STATIC
   src/speech_window.cpp
   src/capture_miniaudio.cpp
   src/profile.cpp
+  src/bench_table.cpp
   src/storage.cpp
   src/diarization_labels.cpp
   src/daemon.cpp
   src/models.cpp
   src/model_install.cpp
+  src/downloader.cpp
+  src/calibrate.cpp
   src/pipeline.cpp
   src/whisper_info.cpp
+  src/job.cpp
+  src/job_store.cpp
+  src/timemap.cpp
+  src/job_recorder.cpp
+  src/diarize_stage.cpp
+  src/align.cpp
+  src/job_update.cpp
+  src/transcribe_stage.cpp
+  src/job_process.cpp
 )
 
 # Generate version.hpp from the repo-root VERSION file (single source of truth).

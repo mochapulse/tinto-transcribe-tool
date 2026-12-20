@@ -1,0 +1,60 @@
+#pragma once
+
+#include <functional>
+#include <iosfwd>
+#include <string>
+
+#include "tinto/app/services.hpp"
+#include "tinto/app/types.hpp"
+
+// The application layer: one use case per command. Each takes a plain request and returns a
+// plain result; none reads argv, prints or exits. Entrypoints (cli, a future UI or IPC
+// server, the sandbox) own presentation. Dependency rule: core <- app <- cli, ui, sandbox.
+namespace tinto::app {
+
+// Callbacks a long-running use case calls while it works. All optional.
+struct Progress {
+  // The job a recording writes to exists (called before a long recording starts).
+  std::function<void(const std::string& job_id)> job_created;
+  // Free-form progress lines of init and calibrate.
+  std::ostream* log = nullptr;
+  // A non-fatal problem worth showing (for example an unusable bench table).
+  std::function<void(const std::string& warning)> warning;
+};
+
+class App {
+ public:
+  explicit App(Services services);
+
+  // Creates a job and records into it (or into `request.job_id`), detached unless
+  // `request.foreground`.
+  RecordResult Record(const RecordRequest& request, const Progress& progress = {});
+
+  JobsResult ListJobs();
+  StatusResult Status(const StatusRequest& request);
+
+  // `start` runs a pending or complete stage, `resume` a paused or failed one. Unless
+  // `request.foreground` the stage runs in a detached worker (the sibling `tinto`).
+  StageResult StartStage(const StageRequest& request, const Progress& progress = {});
+  StageResult ResumeStage(const StageRequest& request, const Progress& progress = {});
+  StopResult StopStage(const StopRequest& request);
+
+  AlignResult Align(const AlignRequest& request);
+
+  // `tinto init` / `tinto calibrate`: detect the hardware, pick and fetch the transcription
+  // model, write the profile. InstallModels then fetches the support models of `init`.
+  SetupResult Setup(const SetupRequest& request, const Progress& progress = {});
+  Outcome InstallModels(const Progress& progress = {});
+
+  HealthResult Health(const HealthRequest& request);
+
+ private:
+  StageResult StartOrResume(const char* verb, const StageRequest& request,
+                            const Progress& progress);
+  StageResult RunWorker(const char* verb, const StageRequest& request, const ResolvedModel& model);
+  RecordResult RecordJob(const RecordRequest& request, const Progress& progress);
+
+  Services services_;
+};
+
+}  // namespace tinto::app

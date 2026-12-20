@@ -5,6 +5,8 @@
 #include <iostream>
 #include <string>
 #include <system_error>
+#include <utility>
+#include <vector>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -140,10 +142,42 @@ struct WorkerControl::State {
 #endif
 };
 
-DaemonizeResult Daemonize(const std::filesystem::path& log_path) {
+#ifdef _WIN32
+// Quotes one argument for CreateProcess (the rules of CommandLineToArgvW).
+std::wstring QuoteArgument(const std::wstring& arg) {
+  if (!arg.empty() && arg.find_first_of(L" \t\n\v\"") == std::wstring::npos) return arg;
+  std::wstring out = L"\"";
+  std::size_t backslashes = 0;
+  for (const wchar_t c : arg) {
+    if (c == L'\\') {
+      ++backslashes;
+      continue;
+    }
+    if (c == L'"') out.append(backslashes * 2 + 1, L'\\');
+    else out.append(backslashes, L'\\');
+    backslashes = 0;
+    out.push_back(c);
+  }
+  out.append(backslashes * 2, L'\\');
+  out.push_back(L'"');
+  return out;
+}
+
+std::wstring Widen(const std::string& text) {
+  if (text.empty()) return {};
+  const int size = MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()),
+                                       nullptr, 0);
+  std::wstring out(static_cast<std::size_t>(size), L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), out.data(), size);
+  return out;
+}
+#endif
+
+LaunchResult LaunchWorker(const WorkerLaunch& launch) {
+  LaunchResult result;
 #ifdef _WIN32
   SECURITY_ATTRIBUTES inherit{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
-  Handle log(CreateFileW(log_path.c_str(), FILE_APPEND_DATA,
+  Handle log(CreateFileW(launch.log_path.c_str(), FILE_APPEND_DATA,
                          FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit,
                          OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
   Handle input(CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
@@ -151,20 +185,13 @@ DaemonizeResult Daemonize(const std::filesystem::path& log_path) {
   HANDLE inherited[] = {log.Get(), input.Get()};
   HandleList handles;
   if (!log || !input || !handles.Init(inherited)) {
-    std::cerr << "record: cannot set up background logging\n";
-    return DaemonizeResult::kError;
+    result.error = "cannot set up background logging";
+    return result;
   }
 
-  std::wstring executable(32768, L'\0');
-  const DWORD length = GetModuleFileNameW(nullptr, executable.data(),
-                                          static_cast<DWORD>(executable.size()));
-  if (length == 0 || length >= executable.size()) {
-    std::cerr << "record: cannot locate the current executable\n";
-    return DaemonizeResult::kError;
-  }
-  executable.resize(length);
-  std::wstring command = GetCommandLineW();
-  command += L" --foreground";
+  const std::wstring executable = launch.executable.wstring();
+  std::wstring command = QuoteArgument(executable);
+  for (const auto& arg : launch.args) command += L" " + QuoteArgument(Widen(arg));
 
   STARTUPINFOEXW startup{};
   startup.StartupInfo.cb = sizeof startup;
@@ -177,77 +204,87 @@ DaemonizeResult Daemonize(const std::filesystem::path& log_path) {
   if (!CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, TRUE,
                       DETACHED_PROCESS | EXTENDED_STARTUPINFO_PRESENT, nullptr,
                       nullptr, &startup.StartupInfo, &info)) {
-    std::cerr << "record: cannot launch the worker (Windows error "
-              << GetLastError() << ")\n";
-    return DaemonizeResult::kError;
+    result.error = "cannot launch the worker (Windows error " + std::to_string(GetLastError()) + ")";
+    return result;
   }
   Handle process(info.hProcess);
   Handle thread(info.hThread);
+  result.pid = static_cast<std::int32_t>(info.dwProcessId);
   constexpr DWORD kStartupWaitMs = 30000;
   const auto deadline = GetTickCount64() + kStartupWaitMs;
   do {
     if (WaitForSingleObject(process.Get(), 50) != WAIT_TIMEOUT) {
-      std::cerr << "record: worker exited during startup; see " << log_path << "\n";
-      return DaemonizeResult::kError;
+      // A short stage can finish before the first poll sees its readiness: exit code 0 means the
+      // worker started, ran and completed (what fork() reports on POSIX); anything else is a failed start.
+      DWORD exit_code = 1;
+      if (GetExitCodeProcess(process.Get(), &exit_code) && exit_code == 0) {
+        result.status = LaunchStatus::kStarted;
+        return result;
+      }
+      result.error = "worker exited during startup; see " + launch.log_path.string();
+      result.pid = 0;
+      return result;
     }
-    if (ReadPid() == static_cast<std::int32_t>(info.dwProcessId)) {
-      std::cout << "record: worker started (PID " << info.dwProcessId << ")\n";
-      return DaemonizeResult::kParent;
+    if (launch.ready ? launch.ready(result.pid) : ReadPid() == result.pid) {
+      result.status = LaunchStatus::kStarted;
+      return result;
     }
   } while (GetTickCount64() < deadline);
-  std::cout << "record: worker still starting (PID " << info.dwProcessId
-            << "); see " << log_path << "\n";
-  return DaemonizeResult::kParent;
+  result.status = LaunchStatus::kStarting;
+  return result;
 #else
+  // Everything the child needs is prepared before fork().
+  std::vector<std::string> argv_text;
+  argv_text.push_back(launch.executable.string());
+  argv_text.insert(argv_text.end(), launch.args.begin(), launch.args.end());
+  std::vector<char*> argv;
+  for (auto& arg : argv_text) argv.push_back(arg.data());
+  argv.push_back(nullptr);
+  const std::string exe = launch.executable.string();
+  const std::string log_path = launch.log_path.string();
+
   // Flush so buffered output is not duplicated in the child.
   std::cout.flush();
   std::cerr.flush();
 
   const pid_t pid = fork();
   if (pid < 0) {
-    std::cerr << "daemon: fork failed: " << std::strerror(errno) << "\n";
-    return DaemonizeResult::kError;
+    result.error = std::string("fork failed: ") + std::strerror(errno);
+    return result;
   }
   if (pid > 0) {
-    // Parent: report the daemon PID and let the caller exit.
-    std::cout << "record: worker started (PID " << pid << ")\n";
-    return DaemonizeResult::kParent;
+    result.status = LaunchStatus::kStarted;
+    result.pid = static_cast<std::int32_t>(pid);
+    return result;
   }
 
-  // Child: detach from the controlling terminal.
-  if (setsid() < 0) {
-    std::cerr << "daemon: setsid failed: " << std::strerror(errno) << "\n";
-    return DaemonizeResult::kError;
-  }
-
+  // Child: detach from the controlling terminal, log to the file, become the worker.
+  if (setsid() < 0) _exit(126);
   const int log_fd = open(log_path.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0644);
-  if (log_fd < 0) {
-    std::cerr << "daemon: cannot open log " << log_path << ": "
-              << std::strerror(errno) << "\n";
-    return DaemonizeResult::kError;
-  }
   const int null_fd = open("/dev/null", O_RDONLY);
-  if (null_fd < 0) {
-    std::cerr << "daemon: cannot open /dev/null: " << std::strerror(errno) << "\n";
-    close(log_fd);
-    return DaemonizeResult::kError;
-  }
-
+  if (log_fd < 0 || null_fd < 0) _exit(126);
   dup2(null_fd, STDIN_FILENO);
   dup2(log_fd, STDOUT_FILENO);
   dup2(log_fd, STDERR_FILENO);
   close(null_fd);
   close(log_fd);
-  return DaemonizeResult::kChild;
+  execv(exe.c_str(), argv.data());
+  const char message[] = "worker: cannot execute the tinto executable\n";
+  const ssize_t ignored = write(STDERR_FILENO, message, sizeof message - 1);
+  (void)ignored;
+  _exit(127);
 #endif
 }
 
 WorkerControl::WorkerControl() = default;
 
+WorkerControl::WorkerControl(std::filesystem::path pid_file)
+    : pid_file_(std::move(pid_file)), stage_worker_(true) {}
+
 WorkerControl::~WorkerControl() {
   if (state_ && state_->published) {
     std::error_code error;
-    std::filesystem::remove(PidFilePath(), error);
+    std::filesystem::remove(stage_worker_ ? pid_file_ : PidFilePath(), error);
   }
 }
 
@@ -256,14 +293,17 @@ bool WorkerControl::Acquire() {
   std::filesystem::create_directories(paths::state_dir(), ec);
   const auto lock_path = paths::state_dir() / "worker.lock";
   state_ = std::make_unique<State>();
+  bool locked = true;  // a stage worker is guarded by its job's stage lock instead
+  if (!stage_worker_) {
 #ifdef _WIN32
-  state_->lock.Reset(CreateFileW(lock_path.c_str(), GENERIC_READ | GENERIC_WRITE, 0,
-                                 nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
-  const bool locked = static_cast<bool>(state_->lock);
+    state_->lock.Reset(CreateFileW(lock_path.c_str(), GENERIC_READ | GENERIC_WRITE, 0,
+                                   nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
+    locked = static_cast<bool>(state_->lock);
 #else
-  state_->lock = open(lock_path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
-  const bool locked = state_->lock >= 0 && flock(state_->lock, LOCK_EX | LOCK_NB) == 0;
+    state_->lock = open(lock_path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+    locked = state_->lock >= 0 && flock(state_->lock, LOCK_EX | LOCK_NB) == 0;
 #endif
+  }
   if (!locked) {
     std::cerr << "record: cannot acquire the instance lock; another worker may be starting\n";
     return false;
@@ -305,7 +345,7 @@ bool WorkerControl::Publish() {
     }
   }
 #endif
-  std::ofstream out(PidFilePath(), std::ios::trunc);
+  std::ofstream out(stage_worker_ ? pid_file_ : PidFilePath(), std::ios::trunc);
   if (out) {
     state_->published = true;
     out << CurrentPid() << "\n";

@@ -1,0 +1,166 @@
+# Installer tests for install/install.ps1 (T27). Usage:
+#   powershell.exe -NoProfile -ExecutionPolicy Bypass -File test-install.ps1 -Installer <install.ps1> -Tinto <tinto.exe> -Scratch <dir>
+# Everything runs under -Scratch with a temporary prefix and TINTO_HOME, using local packages
+# only (no network). The installer runs in the same PowerShell host (32-bit or 64-bit) as this
+# test. Because the installer adds its install folder to the user PATH, the test removes that
+# entry again with -Uninstall when it finishes.
+param(
+    [Parameter(Mandatory)][string]$Installer,
+    [Parameter(Mandatory)][string]$Tinto,
+    [Parameter(Mandatory)][string]$Scratch
+)
+$ErrorActionPreference = 'Stop'
+$Installer = (Resolve-Path -LiteralPath $Installer).Path
+$Tinto = (Resolve-Path -LiteralPath $Tinto).Path
+if (Test-Path -LiteralPath $Scratch) { Remove-Item -LiteralPath $Scratch -Recurse -Force }
+New-Item -ItemType Directory -Path $Scratch | Out-Null
+$Scratch = (Resolve-Path -LiteralPath $Scratch).Path
+
+function Fail($message) { throw "FAIL: $message" }
+
+# Windows PowerShell 5.1 started from PowerShell 7 (a CI step, ctest) inherits PSModulePath entries of
+# PowerShell 7 and cannot load its own utility module (Get-FileHash); use the machine and user paths.
+$env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'User'),
+    [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')) | Where-Object { $_ }) -join ';'
+
+$prefix = Join-Path $Scratch 'prefix'
+$env:TINTO_HOME = Join-Path $Scratch 'home'
+$savedSkip = $env:TINTO_SKIP_OS_CHECK
+Remove-Item Env:TINTO_SKIP_OS_CHECK -ErrorAction SilentlyContinue
+foreach ($name in 'TINTO_PREFIX', 'TINTO_UPDATE', 'TINTO_UNINSTALL', 'TINTO_BRANCH', 'TINTO_RELEASE', 'TINTO_MINIMAL') {
+    Remove-Item "Env:$name" -ErrorAction SilentlyContinue
+}
+$installDir = Join-Path $prefix 'tinto'
+$ps = (Get-Process -Id $PID).Path
+
+function New-TestPackage($name, $extras) {
+    $dir = Join-Path $Scratch "bundle-$name"
+    New-Item -ItemType Directory -Path $dir | Out-Null
+    Copy-Item -LiteralPath $Tinto -Destination (Join-Path $dir 'tinto.exe')
+    # A diarization build needs its runtime DLLs next to tinto.exe (they are in the same folder).
+    Get-ChildItem -LiteralPath (Split-Path $Tinto) -Filter *.dll | Copy-Item -Destination $dir
+    foreach ($extra in $extras) {
+        $target = Join-Path $dir $extra
+        New-Item -ItemType Directory -Path (Split-Path $target) -Force | Out-Null
+        Set-Content -LiteralPath $target -Value $name
+    }
+    $zip = Join-Path $Scratch "$name.zip"
+    Compress-Archive -Path (Join-Path $dir '*') -DestinationPath $zip
+    $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+    [IO.File]::WriteAllText("$zip.sha256", "$hash  $name.zip`n")
+    return $zip
+}
+
+function Invoke-Installer([string[]]$arguments) {
+    $ErrorActionPreference = 'Continue'  # a rejected option writes to stderr; that is the result
+    $output = & $ps -NoProfile -ExecutionPolicy Bypass -File $Installer @arguments 2>&1 | Out-String
+    return @{ Code = $LASTEXITCODE; Output = $output }
+}
+
+try {
+    # The OS check (Windows 11 x64) still rejects an unsupported system, and TINTO_SKIP_OS_CHECK=1 is the
+    # only way around it. An architecture the installer does not support stands in for the unsupported system.
+    $savedArchitecture = $env:PROCESSOR_ARCHITEW6432
+    try {
+        $env:PROCESSOR_ARCHITEW6432 = 'ARM64'
+        $r = Invoke-Installer @('-Uninstall', '-Prefix', $prefix)
+        if ($r.Code -eq 0 -or $r.Output -notmatch 'requires Windows 11 x64' -or $r.Output -notmatch 'TINTO_SKIP_OS_CHECK') {
+            Fail "the OS check did not reject an unsupported system: $($r.Output)"
+        }
+        $env:TINTO_SKIP_OS_CHECK = '0'
+        $r = Invoke-Installer @('-Uninstall', '-Prefix', $prefix)
+        if ($r.Code -eq 0) { Fail "TINTO_SKIP_OS_CHECK=0 skipped the OS check: $($r.Output)" }
+        $env:TINTO_SKIP_OS_CHECK = '1'
+        $r = Invoke-Installer @('-Uninstall', '-Prefix', $prefix)
+        if ($r.Code -ne 0 -or $r.Output -notmatch 'skipping the Windows 11 x64 check') {
+            Fail "TINTO_SKIP_OS_CHECK=1 did not skip the OS check: $($r.Output)"
+        }
+    } finally {
+        Remove-Item Env:TINTO_SKIP_OS_CHECK -ErrorAction SilentlyContinue
+        if ($null -eq $savedArchitecture) { Remove-Item Env:PROCESSOR_ARCHITEW6432 -ErrorAction SilentlyContinue }
+        else { $env:PROCESSOR_ARCHITEW6432 = $savedArchitecture }
+    }
+    # The rest runs where the CI runner is Windows Server: skip the check there, as the workflow does.
+    if ($savedSkip -eq '1') { $env:TINTO_SKIP_OS_CHECK = '1' }
+
+    $oldZip = New-TestPackage 'old' @('licenses\OLD-LICENSE', 'lib\libold.dll', 'old-only.txt', 'bench-table.json')
+    $newZip = New-TestPackage 'new' @('licenses\NEW-LICENSE', 'bench-table.json')
+
+    # Absence of any UI-less option.
+    $source = Get-Content -LiteralPath $Installer -Raw
+    $sh = Get-Content -LiteralPath (Join-Path (Split-Path $Installer) 'install.sh') -Raw
+    if (($source + $sh) -match '(?i)no-?ui|ui-?less|headless') { Fail 'an installer mentions a UI-less install' }
+    $r = Invoke-Installer @('-NoUi')
+    if ($r.Code -eq 0 -or $r.Output -notmatch 'NoUi') { Fail "-NoUi was accepted: $($r.Output)" }
+
+    # Fresh install of the old version.
+    $r = Invoke-Installer @('-Minimal', '-Prefix', $prefix, '-Package', $oldZip)
+    if ($r.Code -ne 0) { Fail "old install failed: $($r.Output)" }
+    foreach ($f in 'tinto.exe', 'licenses\OLD-LICENSE', 'lib\libold.dll', 'old-only.txt', 'bench-table.json') {
+        if (-not (Test-Path -LiteralPath (Join-Path $installDir $f))) { Fail "old install is missing $f" }
+    }
+    $profile = Join-Path $env:TINTO_HOME 'profile.json'
+    if (-not (Test-Path -LiteralPath $profile)) { Fail 'init did not write the profile' }
+
+    $jobDir = Join-Path $env:TINTO_HOME 'jobs\job-1'
+    New-Item -ItemType Directory -Path $jobDir -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $jobDir 'audio.wav') -Value 'audio'
+    Set-Content -LiteralPath (Join-Path $jobDir 'transcript.md') -Value 'text'
+    function Get-DataHash {
+        (Get-ChildItem -LiteralPath $env:TINTO_HOME -Recurse -File | Sort-Object FullName |
+            ForEach-Object { (Get-FileHash $_.FullName -Algorithm SHA256).Hash + ' ' + $_.FullName.Substring($env:TINTO_HOME.Length) }) -join "`n"
+    }
+    $before = Get-DataHash
+
+    # Update: every file of the old version is gone, the new ones are there, data is untouched.
+    $r = Invoke-Installer @('-Minimal', '-Prefix', $prefix, '-Package', $newZip)
+    if ($r.Code -ne 0) { Fail "update failed: $($r.Output)" }
+    if ($r.Output -notmatch 'replaced the previous installation') { Fail 'update did not report the replacement' }
+    foreach ($f in 'licenses\OLD-LICENSE', 'lib', 'old-only.txt') {
+        if (Test-Path -LiteralPath (Join-Path $installDir $f)) { Fail "update left $f of the old version behind" }
+    }
+    $files = (Get-ChildItem -LiteralPath $installDir -Recurse -File | ForEach-Object { $_.FullName.Substring($installDir.Length + 1) } | Sort-Object) -join ' '
+    $expected = (@('bench-table.json', 'licenses\NEW-LICENSE', 'tinto.exe') + @(Get-ChildItem -LiteralPath (Split-Path $Tinto) -Filter *.dll | ForEach-Object Name) | Sort-Object) -join ' '
+    if ($files -ne $expected) { Fail "the install does not hold exactly the new package: $files (expected $expected)" }
+    if ((Get-Content -LiteralPath (Join-Path $installDir 'bench-table.json') -Raw).Trim() -ne 'new') { Fail 'the update did not replace the bench table' }
+    if ((Get-DataHash) -ne $before) { Fail 'the data folder changed during the update' }
+
+    # Uninstall removes the installation and keeps the data.
+    $r = Invoke-Installer @('-Uninstall', '-Prefix', $prefix)
+    if ($r.Code -ne 0) { Fail "uninstall failed: $($r.Output)" }
+    if (Test-Path -LiteralPath $installDir) { Fail 'uninstall left files behind' }
+    if ((Get-DataHash) -ne $before) { Fail 'the data folder changed during the uninstall' }
+    $r = Invoke-Installer @('-Uninstall', '-Prefix', $prefix)
+    if ($r.Code -ne 0 -or $r.Output -notmatch 'no tinto installation') { Fail 'a second uninstall is not a clean no-op' }
+
+    # Uninstall removes the whole folder even when tinto.exe is missing, and keeps the data.
+    New-Item -ItemType Directory -Path (Join-Path $installDir 'lib') -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $installDir 'lib\leftover.dll') -Value 'x'
+    $r = Invoke-Installer @('-Uninstall', '-Prefix', $prefix)
+    if ($r.Code -ne 0) { Fail "uninstall without tinto.exe failed: $($r.Output)" }
+    if (Test-Path -LiteralPath $installDir) { Fail 'uninstall without tinto.exe left the folder behind' }
+    if ((Get-DataHash) -ne $before) { Fail 'the data folder changed during the uninstall without tinto.exe' }
+
+    # A TINTO_HOME inside the install folder is refused for install, update and uninstall.
+    $inner = Join-Path $installDir 'data'
+    New-Item -ItemType Directory -Path $inner -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $inner 'keep.txt') -Value 'keep'
+    $savedHome = $env:TINTO_HOME
+    try {
+        $env:TINTO_HOME = $inner
+        foreach ($arguments in @(@('-Minimal', '-Package', $newZip), @('-Uninstall'))) {
+            $r = Invoke-Installer (@('-Prefix', $prefix) + $arguments)
+            if ($r.Code -eq 0) { Fail "installer accepted a TINTO_HOME inside the install folder ($arguments)" }
+            if ($r.Output -notmatch 'TINTO_HOME' -or $r.Output -notmatch [regex]::Escape($installDir)) {
+                Fail "the refusal does not name TINTO_HOME and the install folder: $($r.Output)"
+            }
+            if (-not (Test-Path -LiteralPath (Join-Path $inner 'keep.txt'))) { Fail "data was removed ($arguments)" }
+        }
+    } finally { $env:TINTO_HOME = $savedHome }
+    Remove-Item -LiteralPath $installDir -Recurse -Force
+    Write-Output 'install tests: ok'
+} finally {
+    # Always drop the PATH entry the installer added for the temporary prefix.
+    $ErrorActionPreference = 'Continue'  # a cleanup error must not hide the failure that got us here
+    & $ps -NoProfile -ExecutionPolicy Bypass -File $Installer -Uninstall -Prefix $prefix *> $null
+}

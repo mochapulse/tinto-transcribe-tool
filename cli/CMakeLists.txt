@@ -1,5 +1,16 @@
-add_executable(tinto main.cpp diarize.cpp diagnostics.cpp help.cpp)
-target_link_libraries(tinto PRIVATE tinto_core)
+# Command line front end: argv parsing, help, text formatting and exit codes only. It
+# includes app/ headers and nothing from core/ (enforced by tests/check-layering.cmake).
+add_library(tinto_cli STATIC cli.cpp record.cpp stages.cpp setup.cpp diagnostics.cpp serve.cpp help.cpp)
+target_include_directories(tinto_cli PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(tinto_cli PUBLIC tinto_app)
+if(MSVC)
+  target_compile_options(tinto_cli PRIVATE /W4 /utf-8)
+else()
+  target_compile_options(tinto_cli PRIVATE -Wall -Wextra)
+endif()
+
+add_executable(tinto main.cpp)
+target_link_libraries(tinto PRIVATE tinto_cli)
 if(TINTO_DIARIZATION_DLLS)
   add_custom_command(TARGET tinto POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -7,6 +18,8 @@ if(TINTO_DIARIZATION_DLLS)
     VERBATIM)
 endif()
 if(MSVC)
+  # UTF-8 process code page, so paths outside the system code page work (see tinto.manifest).
+  target_sources(tinto PRIVATE tinto.manifest)
   target_compile_options(tinto PRIVATE /W4 /utf-8)
 else()
   target_compile_options(tinto PRIVATE -Wall -Wextra)
@@ -27,3 +40,6 @@ if(TINTO_WITH_WHISPER)
   install(FILES "${whisper_SOURCE_DIR}/LICENSE" DESTINATION licenses
     RENAME whisper.txt COMPONENT TintoRuntime)
 endif()
+# The measured model table sits next to the executable, where FindBenchTablePath looks (it also
+# works through the installer's bin symlink, which resolves to the executable's real folder).
+install(FILES "${PROJECT_SOURCE_DIR}/data/bench-table.json" DESTINATION . COMPONENT TintoRuntime)

@@ -7,7 +7,7 @@
 #include <vector>
 
 // Transcription contract. Implementations wrap whisper.cpp (local) or the Groq
-// backend. Live mode must feed ~30 s windows, not tiny chunks (plan, §4).
+// backend. A transcriber reads a finished recording (audio.wav) at its own pace.
 namespace tinto {
 
 struct Token {

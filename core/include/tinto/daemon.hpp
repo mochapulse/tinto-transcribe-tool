@@ -2,21 +2,53 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
+#include <string>
+#include <vector>
 
 namespace tinto {
 
-enum class DaemonizeResult { kChild, kParent, kError };
+// A detached worker process: `executable args...` with stdout and stderr appended to
+// `log_path` and no terminal. The caller names the executable (the sibling `tinto`); a
+// worker never re-runs the current command line.
+struct WorkerLaunch {
+  std::filesystem::path executable;
+  std::vector<std::string> args;  // argv[1..]
+  std::filesystem::path log_path;
+  // Windows only: the launcher waits until `ready(pid)` is true (default: the global PID
+  // file names the worker).
+  std::function<bool(std::int32_t)> ready;
+};
 
-// Detach the worker from the terminal. On failure print an error and return kError.
-// `log_path` receives stdout+stderr of the daemon.
-DaemonizeResult Daemonize(const std::filesystem::path& log_path);
+enum class LaunchStatus {
+  kFailed,    // not launched, or it died during startup; see `error`
+  kStarted,   // the worker process exists (Windows: it also published itself)
+  kStarting,  // Windows only: launched but not published within the wait
+};
 
-// Own the state for one recording process. Destruction unpublishes the worker
+struct LaunchResult {
+  LaunchStatus status = LaunchStatus::kFailed;
+  std::int32_t pid = 0;
+  std::string error;
+};
+
+// Starts the worker detached from this process and returns without waiting for it to
+// finish. Prints nothing.
+LaunchResult LaunchWorker(const WorkerLaunch& launch);
+
+// Own the state for one worker process. Destruction unpublishes the worker
 // and releases the instance lock, including on startup failure.
+//
+// The default worker is the recorder: one per machine (instance lock) published
+// in <state>/tinto.pid. A stage worker passes the PID file of its job stage
+// (see job_process.hpp); it takes no machine-wide lock because the stage lock of
+// the job already keeps one worker per stage. Both listen for the same graceful
+// stop request (SIGTERM, or the named pipe on Windows).
 class WorkerControl {
  public:
   WorkerControl();
+  explicit WorkerControl(std::filesystem::path pid_file);
   ~WorkerControl();
   WorkerControl(const WorkerControl&) = delete;
   WorkerControl& operator=(const WorkerControl&) = delete;
@@ -29,6 +61,8 @@ class WorkerControl {
  private:
   struct State;
   std::unique_ptr<State> state_;
+  std::filesystem::path pid_file_;
+  bool stage_worker_ = false;
 };
 
 // Read the PID from the PID file. Returns 0 if missing or malformed.

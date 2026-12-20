@@ -243,3 +243,6 @@ lancedb/
 
 # Private captured audio/transcripts used for local model tests (never commit)
 real-audio-test_eraseaftertests/
+
+# Benchmark results embed transcripts (never commit)
+tools/bench/results/

@@ -50,7 +50,17 @@ jobs:
           -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF
           -DTINTO_WITH_WHISPER=ON -DTINTO_WITH_DIARIZATION=ON
       - run: cmake --build build --config Release --parallel 2
-      - run: ctest --test-dir build -C Release --output-on-failure
+      # A test that hangs fails after 5 minutes instead of consuming the job (tests with their own TIMEOUT keep it).
+      - run: ctest --test-dir build -C Release --output-on-failure --timeout 300
+        env:
+          # The Windows runner is Windows Server, not Windows 11: install-ps1 skips the installer OS check there.
+          TINTO_SKIP_OS_CHECK: "1"
+      - name: Show the worker and test logs of a failure
+        if: failure()
+        shell: bash
+        run: |
+          find build -type f \( -path "*/logs/*" -o -name "*.log" \) -not -path "*/_deps/*" -not -path "*/CMakeFiles/*" -print0 \
+            | while IFS= read -r -d "" file; do echo "::group::$file"; tail -n 200 "$file" || true; echo "::endgroup::"; done
       - run: cmake --install build --config Release --prefix stage --component TintoRuntime
       - name: Package and smoke test Linux
         if: matrix.platform == 'linux'
@@ -59,7 +69,12 @@ jobs:
           set -euo pipefail
           version=$(tr -d '\r\n' < VERSION)
           test "$(stage/tinto -v)" = "$version"
-          TINTO_HOME="$RUNNER_TEMP/tinto-package" stage/tinto init -n
+          # The measured table ships next to the executable and `tinto init` picks from it
+          # (also through a symlink, like the installer's bin/tinto).
+          test -f stage/bench-table.json
+          ln -s "$PWD/stage/tinto" "$RUNNER_TEMP/tinto-link"
+          TINTO_HOME="$RUNNER_TEMP/tinto-package" "$RUNNER_TEMP/tinto-link" init -n
+          grep -q '"decision_source": *"bench-table"' "$RUNNER_TEMP/tinto-package/profile.json"
           bash -n install/install.sh
           mkdir dist
           name="tinto-v$version-linux-x86_64.tar.gz"
@@ -75,17 +90,76 @@ jobs:
           $env:TINTO_HOME = Join-Path $env:RUNNER_TEMP 'tinto-package'
           & .\stage\tinto.exe init -n
           if ($LASTEXITCODE -ne 0) { throw 'Packaged executable failed to initialize' }
+          if (-not (Test-Path .\stage\bench-table.json)) { throw 'The package has no bench-table.json' }
+          if ((Get-Content (Join-Path $env:TINTO_HOME 'profile.json') -Raw) -notmatch '"decision_source":\s*"bench-table"') {
+            throw 'The packaged layout did not use the bench table'
+          }
           [void][ScriptBlock]::Create((Get-Content .\install\install.ps1 -Raw))
           New-Item -ItemType Directory dist | Out-Null
           $name = "tinto-v$version-windows-x86_64.zip"
           Compress-Archive -Path .\stage\* -DestinationPath "dist\$name"
           $hash = (Get-FileHash "dist\$name" -Algorithm SHA256).Hash.ToLowerInvariant()
           [IO.File]::WriteAllText((Join-Path $PWD "dist\$name.sha256"), "$hash  $name`n")
+      - name: Run the Windows installer against the built package
+        if: matrix.platform == 'windows'
+        env:
+          # The runner is Windows Server, not Windows 11; the installer check is for users.
+          TINTO_SKIP_OS_CHECK: "1"
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = (Get-ChildItem dist\*.zip | Select-Object -First 1).FullName
+          $prefix = Join-Path $env:RUNNER_TEMP 'tinto-prefix'
+          $env:TINTO_HOME = Join-Path $env:RUNNER_TEMP 'tinto-data'
+          $installDir = Join-Path $prefix 'tinto'
+          $profile = Join-Path $env:TINTO_HOME 'profile.json'
+          $version = (Get-Content VERSION -Raw).Trim()
+          function Invoke-Installer { & pwsh -NoProfile -File .\install\install.ps1 @args; if ($LASTEXITCODE -ne 0) { throw "install.ps1 failed: $args" } }
+          try {
+            Invoke-Installer -Minimal -Prefix $prefix -Package $zip
+            if ((& (Join-Path $installDir 'tinto.exe') -v) -ne $version) { throw 'Installed version differs' }
+            if (-not (Test-Path (Join-Path $installDir 'bench-table.json'))) { throw 'The install has no bench-table.json' }
+            if ((Get-Content $profile -Raw) -notmatch '"decision_source":\s*"bench-table"') { throw 'The installed layout did not use the bench table' }
+            # An update replaces the installation (no file of the previous one is left) and keeps the data.
+            Set-Content (Join-Path $installDir 'stale-file-of-an-older-version') 'x'
+            Set-Content (Join-Path $env:TINTO_HOME 'keep-me') 'x'
+            Invoke-Installer -Minimal -Prefix $prefix -Package $zip
+            if (Test-Path (Join-Path $installDir 'stale-file-of-an-older-version')) { throw 'The update kept a stale file' }
+            if (-not (Test-Path (Join-Path $installDir 'bench-table.json'))) { throw 'The update lost bench-table.json' }
+            if (-not ((Test-Path (Join-Path $env:TINTO_HOME 'keep-me')) -and (Test-Path $profile))) { throw 'The update changed the data' }
+            Invoke-Installer -Uninstall -Prefix $prefix
+            if (Test-Path $installDir) { throw 'The uninstall left files behind' }
+            if (-not (Test-Path (Join-Path $env:TINTO_HOME 'keep-me'))) { throw 'The uninstall removed the data' }
+          } finally {
+            # Always drop the PATH entry the installer added for the temporary prefix.
+            & pwsh -NoProfile -File .\install\install.ps1 -Uninstall -Prefix $prefix *> $null
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: package-${{ matrix.platform }}
           path: dist/
           if-no-files-found: error
+
+  linux-full:
+    name: Full test (linux, sandbox and bench)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: >
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF
+          -DTINTO_WITH_WHISPER=ON -DTINTO_WITH_DIARIZATION=ON
+          -DTINTO_BUILD_SANDBOX=ON -DTINTO_BUILD_BENCH=ON
+      - run: cmake --build build --parallel 2
+      - run: ctest --test-dir build --output-on-failure --timeout 300
+      - name: Show the worker and test logs of a failure
+        if: failure()
+        shell: bash
+        run: |
+          find build -type f \( -path "*/logs/*" -o -name "*.log" \) -not -path "*/_deps/*" -not -path "*/CMakeFiles/*" -print0 \
+            | while IFS= read -r -d "" file; do echo "::group::$file"; tail -n 200 "$file" || true; echo "::endgroup::"; done
 
   linux-install:
     name: Install package (${{ matrix.image }})
@@ -114,6 +188,16 @@ jobs:
           bash install/install.sh -n -p package/*.tar.gz
           test "$("$HOME/.local/bin/tinto" -v)" = "$(tr -d '\r\n' < VERSION)"
           test -f "$TINTO_HOME/profile.json"
+          test -f "$HOME/.local/lib/tinto/bench-table.json"
+          grep -q '"decision_source": *"bench-table"' "$TINTO_HOME/profile.json"
+          # An update replaces the installation (no file of the previous one is left) and keeps the data.
+          touch "$HOME/.local/lib/tinto/stale-file-of-an-older-version" "$TINTO_HOME/keep-me"
+          bash install/install.sh -n -p package/*.tar.gz
+          test ! -e "$HOME/.local/lib/tinto/stale-file-of-an-older-version"
+          test -f "$TINTO_HOME/keep-me" && test -f "$TINTO_HOME/profile.json"
+          test -f "$HOME/.local/lib/tinto/bench-table.json"
+          bash install/install.sh --uninstall
+          test ! -e "$HOME/.local/lib/tinto" && test -f "$TINTO_HOME/keep-me"
 
   release:
     name: Publish GitHub release

@@ -1,69 +1,58 @@
-#include "diagnostics.hpp"
-
-#include <exception>
+// `tinto health` and `tinto doctor`: the readiness report of this machine.
+#include <filesystem>
 #include <iostream>
 
-#include "tinto/capture_factory.hpp"
-#include "tinto/daemon.hpp"
-#include "tinto/model_install.hpp"
-#include "tinto/paths.hpp"
-#include "tinto/profile.hpp"
-#include "tinto/version.hpp"
+#include "cli.hpp"
+#include "tinto/app/serialization.hpp"
 
-int CmdDiagnostics(bool detailed) {
+namespace tinto::cli {
+
+int Diagnostics(tinto::app::App& app, bool detailed, bool json) {
   const char* command = detailed ? "doctor" : "health";
-  try {
-    const auto assets = tinto::RequiredModels();
-    const auto profile = tinto::ReadProfile();
-    std::size_t ready = 0;
-    if (detailed) {
-      std::cout << "tinto " << tinto::kVersion << "\n"
-                << "  data directory: " << tinto::paths::home() << "\n"
-                << "  profile: " << tinto::paths::profile() << "\n";
-      if (profile) {
-        std::cout << "  system: " << profile->os << " / " << profile->distro
-                  << ", " << profile->cores_physical << " cores, " << profile->ram_gb << " GB RAM\n";
-      }
-      std::cout << "  model downloader: "
-                << (tinto::ModelDownloaderAvailable() ? "curl available" : "curl missing") << "\n";
-#ifdef TINTO_WITH_WHISPER
-      std::cout << "  transcription: Whisper + Silero\n";
-#else
-      std::cout << "  transcription: not built in\n";
-#endif
-#ifdef TINTO_WITH_DIARIZATION
-      std::cout << "  speaker diarization: sherpa-onnx (local CPU)\n";
-#else
-      std::cout << "  speaker diarization: not built in\n";
-#endif
-    }
-    for (const auto& asset : assets) {
-      const auto state = tinto::InspectModel(tinto::paths::models_dir() / asset.name, asset, detailed);
-      if (state == tinto::ModelState::kReady) ++ready;
-      if (detailed || state != tinto::ModelState::kReady) {
-        std::cout << "  " << asset.name << ": " << tinto::ToString(state) << "\n";
-      }
-    }
-    const auto capture = tinto::ProbeCapture();
-    const auto pid = tinto::ReadPid();
-    const bool ok = profile.has_value() && ready == assets.size();
-    std::cout << command << ": " << (ok ? "ready" : "setup incomplete")
-              << " (" << ready << '/' << assets.size() << " models, profile "
-              << (profile ? "ready" : "missing or invalid") << ")\n";
-    if (capture.enumerated && (capture.inputs || capture.outputs)) {
-      std::cout << "  audio: " << capture.backend << ", " << capture.inputs
-                << " input(s), " << capture.outputs << " output(s)\n";
-    } else {
-      std::cout << "  audio: no endpoints available in this session\n";
-    }
-    std::cout << "  worker: " << (tinto::IsProcessAlive(pid) ? "running" : "idle") << "\n";
-    if (!ok) std::cout << "  run 'tinto init' to set up or repair the model cache\n";
-    if (!capture.enumerated && detailed) {
-      std::cout << "  check the Windows Audio service or the Linux PulseAudio/PipeWire session\n";
-    }
-    return ok ? 0 : 1;
-  } catch (const std::exception& error) {
-    std::cerr << command << ": " << error.what() << "\n";
-    return 1;
+  const auto r = app.Health({detailed});
+  if (json) {
+    std::cout << tinto::app::ToJson(r) << "\n";
+    if (!r.outcome.ok() && !r.outcome.message.empty()) return Finish(r.outcome);
+    return r.ready ? 0 : 1;
   }
+  // A failure with a message means the report could not be built; without one the report
+  // is complete and says the setup is incomplete.
+  if (!r.outcome.ok() && !r.outcome.message.empty()) return Finish(r.outcome);
+
+  if (detailed) {
+    std::cout << "tinto " << r.version << "\n"
+              << "  data directory: " << std::filesystem::path(r.data_dir) << "\n"
+              << "  profile: " << std::filesystem::path(r.profile_path) << "\n";
+    if (r.has_profile) {
+      std::cout << "  system: " << r.os << " / " << r.distro << ", " << r.cores_physical
+                << " cores, " << r.ram_gb << " GB RAM\n";
+    }
+    std::cout << "  model downloader: " << (r.downloader_available ? "curl available" : "curl missing")
+              << "\n"
+              << "  transcription: " << (r.transcription_built_in ? "Whisper + Silero" : "not built in")
+              << "\n"
+              << "  speaker diarization: "
+              << (r.diarization_built_in ? "sherpa-onnx (local CPU)" : "not built in") << "\n";
+  }
+  for (const auto& asset : r.assets) {
+    if (asset.shown) std::cout << "  " << asset.name << ": " << asset.label << "\n";
+  }
+  std::cout << command << ": " << (r.ready ? "ready" : "setup incomplete") << " ("
+            << r.models_ready << '/' << r.models_total << " models"
+            << (r.models_pending ? ", " + std::to_string(r.models_pending) + " pending" : "")
+            << ", profile " << (r.has_profile ? "ready" : "missing or invalid") << ")\n";
+  if (r.audio.enumerated && (r.audio.inputs || r.audio.outputs)) {
+    std::cout << "  audio: " << r.audio.backend << ", " << r.audio.inputs << " input(s), "
+              << r.audio.outputs << " output(s)\n";
+  } else {
+    std::cout << "  audio: no endpoints available in this session\n";
+  }
+  std::cout << "  worker: " << (r.worker_running ? "running" : "idle") << "\n";
+  if (!r.ready) std::cout << "  run 'tinto init' to set up or repair the model cache\n";
+  if (!r.audio.enumerated && detailed) {
+    std::cout << "  check the Windows Audio service or the Linux PulseAudio/PipeWire session\n";
+  }
+  return r.ready ? 0 : 1;
 }
+
+}  // namespace tinto::cli

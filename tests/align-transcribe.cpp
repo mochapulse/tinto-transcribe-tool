@@ -1,0 +1,144 @@
+// Integration: the real transcribe stage (fake transcriber) and the real diarize
+// stage (fake diarizer) over one synthetic WAV, then AlignJob on the transcribe
+// run. Speaker labels must land on the segments the known turns cover.
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <string>
+#include <vector>
+
+#include "tinto/align.hpp"
+#include "tinto/diarize_stage.hpp"
+#include "tinto/job_store.hpp"
+#include "tinto/job_update.hpp"
+#include "tinto/storage.hpp"
+#include "tinto/timemap.hpp"
+#include "tinto/transcribe_stage.hpp"
+
+namespace fs = std::filesystem;
+using namespace tinto;
+
+namespace {
+int failures = 0;
+void Check(bool ok, const std::string& what) {
+  if (!ok) {
+    std::cerr << "FAIL: " << what << "\n";
+    ++failures;
+  }
+}
+std::string Slurp(const fs::path& p) {
+  std::ifstream in(p, std::ios::binary);
+  return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+
+constexpr std::uint64_t kRate = 16000;
+
+class FakeTranscriber : public ITranscriber {
+ public:
+  Transcript Transcribe(const float*, std::size_t, std::uint32_t,
+                        const CancelTranscription&) override {
+    Transcript t;
+    t.text = "words number " + std::to_string(++n);
+    return t;
+  }
+  int n = 0;
+};
+
+class FakeDiarizer : public IDiarizer {
+ public:
+  std::string ModelId() const override { return "fake-diarizer"; }
+  std::optional<std::vector<SpeakerTurn>> Diarize(
+      const std::vector<float>&, const std::function<bool(double)>&) override {
+    return std::vector<SpeakerTurn>{{0, 10, 5}, {10, 20, 9}, {20, 30, 5}, {30, 40, 9}};
+  }
+};
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc < 2) return 2;
+  fs::remove_all(argv[1]);
+  fs::create_directories(argv[1]);
+#ifdef _WIN32
+  _putenv_s("TINTO_HOME", argv[1]);
+#else
+  setenv("TINTO_HOME", argv[1], 1);
+#endif
+
+  Job job;
+  Check(jobs::CreateJob(job), "create job");
+  const std::uint64_t frames = 40 * kRate;
+  {
+    WavWriter w;
+    Check(w.Open((jobs::JobDir(job.id) / "audio.wav").string(), kRate, 1), "open wav");
+    std::vector<float> data(frames);
+    for (std::size_t i = 0; i < data.size(); ++i) data[i] = 0.01f * float(i % 50) / 50;
+    w.Write(data.data(), data.size());
+    Check(w.Commit(), "commit");
+    w.Close();
+    TimeMap map(kRate, 1'700'000'000'000);
+    map.AddChunk(0, frames);
+    jobs::WriteFileAtomic(jobs::JobDir(job.id) / "timemap.json", ToJson(map));
+  }
+  jobs::UpdateJob(job.id, [&](Job& j) {
+    j.committed_frames = frames;
+    j.record.state = JobState::kComplete;
+    return true;
+  });
+
+  FakeTranscriber tx;
+  TranscribeOptions to;
+  to.job_id = job.id;
+  to.model_id = "fake-model";
+  to.window_frames = 10 * kRate;  // one segment per 10 s window
+  to.poll_interval = std::chrono::milliseconds(2);
+  const auto tr = RunTranscribeStage(tx, to);
+  Check(tr.state == JobState::kComplete, "transcribe completes: " + tr.error);
+
+  // Alignment before any diarize run is a clear error.
+  Check(!AlignJob(job.id).ok, "no diarize run yet");
+
+  FakeDiarizer fd;
+  Check(RunDiarizeStage(job.id, fd).ok, "diarize completes");
+
+  const auto a = AlignJob(job.id);  // latest transcribe run, latest diarize run
+  Check(a.ok && a.changed, "align real transcribe output: " + a.error);
+  Check(a.speakers == 2 && a.labeled_segments == 4, "four segments, two speakers");
+  const auto md = Slurp(a.aligned_path);
+  auto line_of = [&](const std::string& text) {
+    const auto at = md.find(text);
+    if (at == std::string::npos) return std::string();
+    const auto head = md.rfind("**[", at);
+    return md.substr(head, md.find('\n', head) - head);
+  };
+  // Cluster 5 speaks first, so it becomes Speaker 1 and cluster 9 Speaker 2.
+  Check(line_of("words number 1").find("Speaker 1") != std::string::npos &&
+            line_of("words number 1").find("00:00:00.000") != std::string::npos,
+        "segment 1 -> Speaker 1");
+  Check(line_of("words number 2").find("Speaker 2") != std::string::npos, "segment 2 -> Speaker 2");
+  Check(line_of("words number 3").find("Speaker 1") != std::string::npos, "segment 3 -> Speaker 1");
+  Check(line_of("words number 4").find("Speaker 2") != std::string::npos, "segment 4 -> Speaker 2");
+
+  // Idempotent; explicit run ids give the same result.
+  Check(!AlignJob(job.id, tr.run_id, a.run_id).changed, "second alignment is a no-op");
+  Check(!AlignJob(job.id, "no-such-run").ok, "unknown transcribe run fails");
+
+  // A newer transcript run (text changed) re-aligns without a new diarize run.
+  // The stage does not start a second run on a complete job, so publish one the
+  // way a later transcribe run would: a new run dir and the `latest` pointer.
+  const auto tdir = jobs::JobDir(job.id) / "transcribe";
+  fs::copy(tdir / tr.run_id, tdir / "run-2", fs::copy_options::recursive);
+  auto seg = Slurp(tdir / "run-2" / "segments.json");
+  const auto at = seg.find("words number 1\"");
+  Check(at != std::string::npos, "segment text found");
+  seg.replace(at, 14, "words changed 1");
+  jobs::WriteFileAtomic(tdir / "run-2" / "segments.json", seg);
+  jobs::WriteFileAtomic(tdir / "latest", "run-2\n");
+  const auto b = AlignJob(job.id);
+  Check(b.ok && b.changed && Slurp(b.aligned_path).find("words changed 1") != std::string::npos,
+        "alignment follows the newest transcript");
+  Check(LatestDiarizeRun(job.id) == a.run_id, "diarize run untouched");
+
+  if (failures == 0) std::cout << "align-transcribe: all checks passed\n";
+  return failures == 0 ? 0 : 1;
+}

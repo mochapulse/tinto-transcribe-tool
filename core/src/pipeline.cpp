@@ -1,14 +1,9 @@
 #include "tinto/pipeline.hpp"
 
-#include <algorithm>
 #include <chrono>
-#include <cmath>
-#include <ctime>
 #include <filesystem>
-#include <iomanip>
 #include <iostream>
 #include <optional>
-#include <sstream>
 #include <thread>
 #include <utility>
 
@@ -17,91 +12,59 @@
 
 #ifdef TINTO_WITH_WHISPER
 #include "tinto/gate_factory.hpp"
-#include "tinto/transcriber_factory.hpp"
 #endif
 
 namespace tinto {
-namespace {
-
-namespace fs = std::filesystem;
-
-std::string TimestampFilename() {
-  const auto now = std::chrono::system_clock::now();
-  const auto time = std::chrono::system_clock::to_time_t(now);
-  const std::tm* local = std::localtime(&time);
-  std::ostringstream out;
-  const auto milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(
-      now.time_since_epoch()).count() % 1000;
-  out << std::put_time(local, "%Y%m%d-%H%M%S") << '-'
-      << std::setfill('0') << std::setw(3) << milliseconds;
-  return out.str();
-}
-
-std::string FormatSeconds(double sec) {
-  const auto millis = std::llround(sec * 1000);
-  const auto total = millis / 1000;
-  const auto h = total / 3600;
-  const auto m = (total % 3600) / 60;
-  const auto s = total % 60;
-  std::ostringstream out;
-  out << std::setfill('0') << std::setw(2) << h << ":"
-      << std::setfill('0') << std::setw(2) << m << ":"
-      << std::setfill('0') << std::setw(2) << s << '.' << std::setw(3) << millis % 1000;
-  return out.str();
-}
-
-std::string ModelNameFromPath(const std::string& path) {
-  return fs::path(path).stem().string();
-}
-
-}  // namespace
 
 Pipeline::Pipeline(Config cfg, ModelPaths paths)
-    : cfg_(std::move(cfg)), model_paths_(std::move(paths)), windows_(cfg_.window_sec) {}
+    : cfg_(std::move(cfg)), model_paths_(std::move(paths)) {}
 
 Pipeline::~Pipeline() { Finish([] { return true; }); }
 
 bool Pipeline::Start() {
-  const std::string ts = TimestampFilename();
+  if (StartImpl()) return true;
+  // A failed start must not leave the record stage running or pending.
+  if (recorder_) recorder_->Close(JobState::kFailed, "recording failed to start");
+  recorder_.reset();
+  return false;
+}
 
-  capture_ = MakeCapture();
+bool Pipeline::StartImpl() {
+  if (job_id_.empty()) {
+    std::cerr << "pipeline: recording needs a job (SetJobId)\n";
+    return false;
+  }
+
+  if (!capture_) capture_ = MakeCapture();
   if (!capture_) {
     std::cerr << "pipeline: failed to create capture device\n";
     return false;
   }
 
-  const bool needs_transcription = (cfg_.mode == Mode::kRecordTranscribe ||
-                                    cfg_.mode == Mode::kTranscribeOnly);
-
+  // A job records speech only (D1), so it always needs the gate.
 #ifdef TINTO_WITH_WHISPER
-  if (needs_transcription) {
-    if (model_paths_.vad_model.empty() || !fs::exists(model_paths_.vad_model)) {
-      std::cerr << "pipeline: VAD model not found: " << model_paths_.vad_model
-                << "\n  hint: download models into " << paths::models_dir().string()
-                << "/\n";
-      return false;
-    }
-    gate_ = MakeWhisperVadGate(model_paths_.vad_model);
-
-    if (model_paths_.asr_model.empty() || !fs::exists(model_paths_.asr_model)) {
-      std::cerr << "pipeline: ASR model not found: " << model_paths_.asr_model
-                << "\n  hint: download models into " << paths::models_dir().string()
-                << "/\n";
-      return false;
-    }
-    const int threads = cfg_.threads > 0
-                            ? cfg_.threads
-                            : static_cast<int>(std::thread::hardware_concurrency());
-    transcriber_ = MakeWhisperTranscriber(model_paths_.asr_model, cfg_.lang, threads);
-  }
-#else
-  if (needs_transcription) {
-    std::cerr << "pipeline: built without whisper — transcription unavailable\n";
+  if (model_paths_.vad_model.empty() || !std::filesystem::exists(model_paths_.vad_model)) {
+    std::cerr << "pipeline: VAD model not found: " << model_paths_.vad_model
+              << "\n  hint: download models into " << paths::models_dir().string()
+              << "/\n";
     return false;
   }
+  gate_ = MakeWhisperVadGate(model_paths_.vad_model);
+#else
+  std::cerr << "pipeline: built without whisper — the speech gate is unavailable\n";
+  return false;
 #endif
 
   mixer_.Reset(AudioMixer::Clock::now());
+  const auto wall_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                           std::chrono::system_clock::now().time_since_epoch())
+                           .count();
+  recorder_ = std::make_unique<JobRecorder>(job_id_, static_cast<std::int64_t>(wall_ms));
+  if (!recorder_->Open()) {
+    std::cerr << "pipeline: " << recorder_->error() << "\n";
+    recorder_.reset();
+    return false;
+  }
   accept_audio_.store(true, std::memory_order_relaxed);
   auto cb = [this](const AudioFrame& frame) {
     if (accept_audio_.load(std::memory_order_relaxed)) mixer_.Push(frame);
@@ -113,50 +76,8 @@ bool Pipeline::Start() {
     return false;
   }
 
-  const bool needs_audio = (cfg_.mode == Mode::kRecordOnly ||
-                            cfg_.mode == Mode::kRecordTranscribe);
-
-  if (needs_audio) {
-    const fs::path rec_dir = cfg_.out.empty()
-                                 ? paths::recordings_dir()
-                                 : fs::path(cfg_.out);
-    fs::create_directories(rec_dir);
-    wav_path_ = (rec_dir / (ts + (cfg_.diarize ? ".aligned.wav" : ".wav"))).string();
-    if (cfg_.diarize) wav_staging_path_ = (rec_dir / (ts + ".incomplete.wav")).string();
-    if (!wav_writer_.Open(wav_staging_path_.empty() ? wav_path_ : wav_staging_path_)) {
-      std::cerr << "pipeline: cannot create " << wav_path_ << "\n";
-      return false;
-    }
-  }
-
-  if (needs_transcription) {
-    const fs::path tx_dir = cfg_.out.empty()
-                                ? paths::transcripts_dir()
-                                : fs::path(cfg_.out);
-    fs::create_directories(tx_dir);
-    md_path_ = (tx_dir / (ts + ".md")).string();
-    md_file_.open(md_path_, std::ios::trunc);
-    if (!md_file_) {
-      std::cerr << "pipeline: cannot create " << md_path_ << "\n";
-      return false;
-    }
-    WriteTranscriptHeader();
-  }
-
   started_ = true;
-  std::cout << "pipeline: started"
-            << " mode=" << ToString(cfg_.mode)
-            << " lang=" << cfg_.lang;
-  if (needs_transcription) {
-    std::cout << " asr=" << ModelNameFromPath(model_paths_.asr_model);
-  }
-  if (needs_audio) {
-    std::cout << " wav=" << wav_path_;
-  }
-  if (needs_transcription) {
-    std::cout << " md=" << md_path_;
-  }
-  std::cout << "\n";
+  std::cout << "pipeline: started lang=" << cfg_.lang << " job=" << job_id_ << "\n";
   return true;
 }
 
@@ -176,16 +97,17 @@ void Pipeline::Run(const CancelTranscription& stop_requested,
 
   while (!stop_requested()) {
     capture_->Refresh();
-    ProcessBuffer(false, should_cancel);
+    ProcessBuffer(false);
     if (stop_requested()) break;
     std::this_thread::sleep_for(kPollInterval);
   }
   should_cancel();  // Start the deadline even when we stopped between batches.
+  run_completed_ = true;
   std::cout << "record: finalizing captured audio" << std::endl;
   Finish(should_cancel);
 }
 
-void Pipeline::Finish(const CancelTranscription& should_cancel) {
+void Pipeline::Finish(const CancelTranscription&) {
   if (finished_) return;
   finished_ = true;
 
@@ -196,114 +118,39 @@ void Pipeline::Finish(const CancelTranscription& should_cancel) {
   }
 
   if (!started_) return;
-  ProcessBuffer(true, should_cancel);
+  ProcessBuffer(true);
 
-  wav_writer_.Close();
-  if (!wav_staging_path_.empty()) {
-    std::error_code error;
-    if (aligned_wav_ok_) fs::rename(wav_staging_path_, wav_path_, error);
-    if (!aligned_wav_ok_ || error) {
-      std::cerr << "pipeline: could not finalize aligned WAV; partial audio: "
-                << wav_staging_path_ << "\n";
-      wav_path_.clear();
-    }
-  }
-
-  if (md_file_.is_open()) {
-    md_file_ << "\n---\n*Recording ended. " << segments_written_
-             << " segment(s) transcribed.*\n";
-    if (transcription_interrupted_) {
-      md_file_ << "\n*Shutdown left some audio untranscribed.*\n";
-    }
-    md_file_.close();
-  }
-
-  if (!wav_path_.empty()) {
-    std::cout << "pipeline: audio saved to " << wav_path_ << "\n";
-  }
-  if (!md_path_.empty()) {
-    std::cout << "pipeline: transcript saved to " << md_path_ << "\n";
-  }
-
-  if (cfg_.mode == Mode::kTranscribeOnly && !wav_path_.empty()) {
-    std::error_code ec;
-    fs::remove(wav_path_, ec);
+  if (recorder_) {
+    const JobState final_state = !job_error_.empty() ? JobState::kFailed
+                                 : run_completed_    ? JobState::kComplete
+                                                     : JobState::kPaused;
+    recorder_->Close(final_state, job_error_);
+    std::cout << "pipeline: job " << job_id_ << " record stage "
+              << ToString(final_state) << "\n";
+    recorder_.reset();
   }
 
   gate_.reset();
-  transcriber_.reset();
 }
 
-void Pipeline::ProcessBuffer(bool final, const CancelTranscription& should_cancel) {
+void Pipeline::ProcessBuffer(bool final) {
   const auto audio = mixer_.Drain(AudioMixer::Clock::now(), final);
-  if (cfg_.mode == Mode::kRecordOnly) {
-    if (!audio.empty()) wav_writer_.Write(audio.data(), audio.size());
-    return;
-  }
   if (!gate_ || (!final && audio.empty())) return;
   if (!audio.empty()) gate_->Feed(audio.data(), audio.size());
-  auto segments = gate_->Drain(final);
+  const auto segments = gate_->Drain(final);
 
-  if (cfg_.mode == Mode::kRecordTranscribe) {
+  if (recorder_ && job_error_.empty()) {
     for (const auto& seg : segments) {
-      if (!cfg_.diarize) {
-        wav_writer_.Write(seg.samples.data(), seg.samples.size());
-      } else if (aligned_wav_ok_) {
-        const auto start = static_cast<std::uint64_t>(std::llround(seg.start_sec * kCaptureSampleRate));
-        aligned_wav_ok_ = wav_writer_.WriteAligned(start, seg.samples.data(), seg.samples.size());
+      if (!recorder_->AddSegment(seg)) {
+        job_error_ = recorder_->error();
+        break;
       }
     }
-  }
-
-  if (!transcriber_) return;
-  for (const auto& window : windows_.TakeReady(segments, gate_->StableThrough(), final)) {
-    if (transcription_interrupted_ || should_cancel()) {
-      transcription_interrupted_ = true;
-      break;
+    if (job_error_.empty() && !recorder_->Tick(std::chrono::steady_clock::now())) {
+      job_error_ = recorder_->error();
     }
-    Transcript tx = transcriber_->Transcribe(
-        window.samples.data(), window.samples.size(), kCaptureSampleRate, should_cancel);
-    AppendTranscript(window, tx);
-    transcription_interrupted_ = tx.interrupted;
+    if (!job_error_.empty()) std::cerr << "pipeline: " << job_error_ << "\n";
   }
-}
-
-void Pipeline::WriteTranscriptHeader() {
-  const auto now = std::chrono::system_clock::now();
-  const auto time = std::chrono::system_clock::to_time_t(now);
-  const std::tm* local = std::localtime(&time);
-
-  md_file_ << "# Meeting Transcript\n\n"
-           << "- **Date:** ";
-  char buf[64];
-  std::strftime(buf, sizeof buf, "%Y-%m-%d %H:%M:%S", local);
-  md_file_ << buf << "\n"
-           << "- **Mode:** " << ToString(cfg_.mode) << "\n"
-           << "- **Language:** " << cfg_.lang << "\n";
-  if (transcriber_) {
-    md_file_ << "- **Model:** " << ModelNameFromPath(model_paths_.asr_model) << "\n";
-  }
-  md_file_ << "\n---\n\n";
-  md_file_.flush();
-}
-
-void Pipeline::AppendTranscript(const SpeechSegment& window,
-                                const Transcript& tx) {
-  if (tx.text.empty() || !md_file_.is_open()) return;
-
-  const auto append = [this](double start, double end, const std::string& text) {
-    md_file_ << "**[" << FormatSeconds(start) << " — " << FormatSeconds(end) << "]**\n"
-             << text << "\n\n";
-    ++segments_written_;
-  };
-  const auto before = segments_written_;
-  for (const auto& token : tx.tokens) {
-    const auto start = window.start_sec + std::max(0.0, token.start_sec);
-    const auto end = std::min(window.end_sec, window.start_sec + token.end_sec);
-    if (!token.text.empty() && end > start) append(start, end, token.text);
-  }
-  if (segments_written_ == before) append(window.start_sec, window.end_sec, tx.text);
-  md_file_.flush();
 }
 
 }  // namespace tinto

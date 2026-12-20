@@ -46,11 +46,30 @@ if(TINTO_WITH_DIARIZATION)
   include(cmake/SherpaOnnx.cmake)
 endif()
 
+# An executable that links tinto_core can pull in the shared sherpa-onnx runtime; Windows has no
+# rpath, so the DLLs must sit next to it. Without them the loader stops the process before main
+# (a modal error dialog on a runner with no desktop, which hangs the test until its timeout).
+function(tinto_copy_diarization_dlls target)
+  if(TINTO_DIARIZATION_DLLS)
+    add_custom_command(TARGET ${target} POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${TINTO_DIARIZATION_DLLS} "$<TARGET_FILE_DIR:${target}>"
+      VERBATIM)
+  endif()
+endfunction()
+
 add_subdirectory(core)
+add_subdirectory(app)
 add_subdirectory(cli)
 
 include(CTest)
 if(BUILD_TESTING)
+  # The script tests (cmake -P) use string(JSON), which needs CMake 3.19; building needs only 3.16.
+  if(CMAKE_VERSION VERSION_LESS 3.19)
+    message(FATAL_ERROR "The test suite needs CMake 3.19 or newer (found ${CMAKE_VERSION}); "
+      "configure with -DBUILD_TESTING=OFF to build without tests")
+  endif()
+  add_subdirectory(tests/support)
   set(TINTO_TEST_ASR_MODEL "" CACHE FILEPATH "Local Whisper model for the cancellation test")
   if(TINTO_WITH_WHISPER AND TINTO_TEST_ASR_MODEL)
     add_executable(whisper-cancel-test tests/whisper-cancel.cpp)
@@ -71,6 +90,42 @@ if(BUILD_TESTING)
       "${whisper_SOURCE_DIR}/include" "${whisper_SOURCE_DIR}/ggml/include")
     add_test(NAME vad-buffer COMMAND vad-buffer-test)
   endif()
+  add_executable(bench-table-test tests/bench-table.cpp)
+  target_link_libraries(bench-table-test PRIVATE tinto_core)
+  target_include_directories(bench-table-test PRIVATE core/vendor)
+  add_test(NAME bench-table COMMAND bench-table-test)
+  add_executable(calibrate-test tests/calibrate.cpp)
+  target_link_libraries(calibrate-test PRIVATE tinto_core)
+  add_test(NAME calibrate COMMAND calibrate-test "${CMAKE_CURRENT_BINARY_DIR}/test-calibrate")
+  add_executable(profile-test tests/profile.cpp)
+  target_link_libraries(profile-test PRIVATE tinto_core)
+  add_test(NAME profile COMMAND profile-test "${CMAKE_CURRENT_BINARY_DIR}/test-profile-home")
+  add_executable(job-model-test tests/job-model.cpp)
+  target_link_libraries(job-model-test PRIVATE tinto_core)
+  add_test(NAME job-model COMMAND job-model-test)
+  add_executable(job-store-test tests/job-store.cpp)
+  target_link_libraries(job-store-test PRIVATE tinto_core)
+  add_test(NAME job-store COMMAND job-store-test "${CMAKE_CURRENT_BINARY_DIR}/test-job-store")
+  add_executable(timemap-test tests/timemap.cpp)
+  target_link_libraries(timemap-test PRIVATE tinto_core)
+  add_test(NAME timemap COMMAND timemap-test)
+  add_executable(launch-worker-test tests/launch-worker.cpp)
+  target_link_libraries(launch-worker-test PRIVATE tinto_core)
+  add_test(NAME launch-worker COMMAND launch-worker-test "${CMAKE_CURRENT_BINARY_DIR}/test-launch-worker")
+  set_tests_properties(launch-worker PROPERTIES TIMEOUT 60)
+  add_executable(job-recorder-test tests/job-recorder.cpp)
+  target_link_libraries(job-recorder-test PRIVATE tinto_core)
+  add_test(NAME job-recorder COMMAND job-recorder-test "${CMAKE_CURRENT_BINARY_DIR}/test-job-recorder")
+  add_executable(diarize-stage-test tests/diarize-stage.cpp)
+  target_link_libraries(diarize-stage-test PRIVATE tinto_core)
+  add_test(NAME diarize-stage COMMAND diarize-stage-test "${CMAKE_CURRENT_BINARY_DIR}/test-diarize-stage")
+  add_executable(transcribe-stage-test tests/transcribe-stage.cpp)
+  target_link_libraries(transcribe-stage-test PRIVATE tinto_core)
+  target_include_directories(transcribe-stage-test PRIVATE core/vendor)
+  add_test(NAME transcribe-stage COMMAND transcribe-stage-test "${CMAKE_CURRENT_BINARY_DIR}/test-transcribe-stage")
+  add_executable(align-transcribe-test tests/align-transcribe.cpp)
+  target_link_libraries(align-transcribe-test PRIVATE tinto_core)
+  add_test(NAME align-transcribe COMMAND align-transcribe-test "${CMAKE_CURRENT_BINARY_DIR}/test-align-transcribe")
   add_executable(diarization-test tests/diarization.cpp)
   target_link_libraries(diarization-test PRIVATE tinto_core)
   if(MSVC)
@@ -82,11 +137,106 @@ if(BUILD_TESTING)
   target_link_libraries(model-cache-test PRIVATE tinto_core)
   add_test(NAME model-cache COMMAND model-cache-test
     "${CMAKE_CURRENT_BINARY_DIR}/test model cache.bin")
+  add_executable(job-update-test tests/job-update.cpp)
+  target_link_libraries(job-update-test PRIVATE tinto_core)
+  add_test(NAME job-update COMMAND job-update-test "${CMAKE_CURRENT_BINARY_DIR}/test-job-update")
+  add_executable(app-test tests/app.cpp)
+  target_link_libraries(app-test PRIVATE tinto_test_support)
+  target_include_directories(app-test PRIVATE core/vendor)
+  if(MSVC)
+    target_compile_options(app-test PRIVATE /utf-8)
+  endif()
+  add_test(NAME app COMMAND app-test "${CMAKE_CURRENT_BINARY_DIR}/test-app-home")
+  # Layering (core <- app <- cli, ui, sandbox) and the no-fakes-in-the-product check, each with a
+  # mutation test that must fail when the rule is violated.
+  add_test(NAME layering COMMAND ${CMAKE_COMMAND}
+    -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check-layering.cmake)
+  add_test(NAME layering-mutation COMMAND ${CMAKE_COMMAND}
+    -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+    -DEXTRA_DIRS=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/layering-violation
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check-layering.cmake)
+  set_tests_properties(layering-mutation PROPERTIES WILL_FAIL TRUE)
+  add_test(NAME no-fakes-in-product COMMAND ${CMAKE_COMMAND}
+    -DTINTO_EXE=$<TARGET_FILE:tinto> -DTINTO_FAKE_EXE=$<TARGET_FILE:tinto-fake>
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check-no-fakes.cmake)
+  add_test(NAME no-fakes-mutation COMMAND ${CMAKE_COMMAND}
+    -DTINTO_EXE=$<TARGET_FILE:tinto-fake>
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check-no-fakes.cmake)
+  set_tests_properties(no-fakes-mutation PROPERTIES WILL_FAIL TRUE)
+  add_executable(job-fixture tests/job-fixture.cpp)
+  target_link_libraries(job-fixture PRIVATE tinto_core)
   add_test(NAME cli-smoke COMMAND ${CMAKE_COMMAND}
     -DTINTO_EXE=$<TARGET_FILE:tinto>
+    -DTINTO_FAKE_EXE=$<TARGET_FILE:tinto-fake>
     -DTINTO_VERSION=${TINTO_VERSION}
     -DTINTO_WITH_WHISPER=${TINTO_WITH_WHISPER}
     -DTINTO_WITH_DIARIZATION=${TINTO_WITH_DIARIZATION}
+    -DJOB_FIXTURE=$<TARGET_FILE:job-fixture>
     -DTEST_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-home
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli-smoke.cmake)
+  add_test(NAME cli-stages COMMAND ${CMAKE_COMMAND}
+    -DTINTO_FAKE_EXE=$<TARGET_FILE:tinto-fake>
+    -DJOB_FIXTURE=$<TARGET_FILE:job-fixture>
+    -DTEST_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-stages-home
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli-stages.cmake)
+  set_tests_properties(cli-stages PROPERTIES TIMEOUT 180)
+  # T28: `tinto serve` (JSON-RPC over pipes) and `--json` equal to the serve result.
+  add_test(NAME serve-protocol COMMAND ${CMAKE_COMMAND}
+    -DTINTO_FAKE_EXE=$<TARGET_FILE:tinto-fake>
+    -DJOB_FIXTURE=$<TARGET_FILE:job-fixture>
+    -DTINTO_VERSION=${TINTO_VERSION}
+    -DTEST_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-serve-home
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/serve-protocol.cmake)
+  set_tests_properties(serve-protocol PROPERTIES TIMEOUT 180)
+  add_test(NAME cli-json COMMAND ${CMAKE_COMMAND}
+    -DTINTO_FAKE_EXE=$<TARGET_FILE:tinto-fake>
+    -DJOB_FIXTURE=$<TARGET_FILE:job-fixture>
+    -DTEST_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-json-home
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli-json.cmake)
+  set_tests_properties(cli-json PROPERTIES TIMEOUT 180)
+  # T29a: the packaged layout (install of TintoRuntime) carries the bench table and tinto init uses it.
+  add_test(NAME install-layout COMMAND ${CMAKE_COMMAND}
+    -DBUILD_DIR=${CMAKE_CURRENT_BINARY_DIR} -DCONFIG=$<CONFIG> -DSHARED_LIBS=${BUILD_SHARED_LIBS}
+    -DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-install-layout
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/install-layout.cmake)
+  set_tests_properties(install-layout PROPERTIES TIMEOUT 120)
+  # T27: the installers, run against local packages with a temporary prefix and TINTO_HOME.
+  if(UNIX)
+    add_test(NAME install-sh COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/install/test-install.sh
+      ${CMAKE_CURRENT_SOURCE_DIR}/install/install.sh $<TARGET_FILE:tinto>
+      ${CMAKE_CURRENT_BINARY_DIR}/test-install)
+    set_tests_properties(install-sh PROPERTIES TIMEOUT 120)
+  elseif(WIN32)
+    add_test(NAME install-ps1 COMMAND powershell.exe -NoProfile -ExecutionPolicy Bypass
+      -File ${CMAKE_CURRENT_SOURCE_DIR}/tests/install/test-install.ps1
+      -Installer ${CMAKE_CURRENT_SOURCE_DIR}/install/install.ps1 -Tinto $<TARGET_FILE:tinto>
+      -Scratch ${CMAKE_CURRENT_BINARY_DIR}/test-install)
+    set_tests_properties(install-ps1 PROPERTIES TIMEOUT 300)
+  endif()
+  if(TINTO_BUILD_SANDBOX)
+    add_subdirectory(tests/sandbox)
+  endif()
+endif()
+
+# Every executable this directory defines (the tests) runs next to the runtime DLLs it may need.
+# add_custom_command(TARGET) works only in the directory that created the target, so the
+# subdirectories call tinto_copy_diarization_dlls themselves.
+get_property(tinto_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+foreach(tinto_target ${tinto_targets})
+  get_target_property(tinto_type ${tinto_target} TYPE)
+  if(tinto_type STREQUAL "EXECUTABLE")
+    tinto_copy_diarization_dlls(${tinto_target})
+  endif()
+endforeach()
+
+# Sandbox entrypoint (T26): app/ with injected stand-ins, no audio device, never installed.
+option(TINTO_BUILD_SANDBOX "Build the sandbox entrypoint (tools/sandbox)" OFF)
+if(TINTO_BUILD_SANDBOX)
+  add_subdirectory(tools/sandbox)
+endif()
+
+# Model benchmark harness (T13); off by default. Keep at the end of the file.
+option(TINTO_BUILD_BENCH "Build the model benchmark harness (tools/bench)" OFF)
+if(TINTO_BUILD_BENCH)
+  add_subdirectory(tools/bench)
 endif()

@@ -17,6 +17,8 @@
     Environment variables (used when the matching parameter is not given):
         TINTO_BRANCH, TINTO_RELEASE, TINTO_PREFIX, TINTO_UPDATE=1, TINTO_UNINSTALL=1,
         TINTO_MINIMAL=1, GITHUB_TOKEN (API rate limits)
+        TINTO_SKIP_OS_CHECK=1 skips the Windows 11 x64 check. It is meant for CI runners and
+        unsupported systems; tinto is only tested on Windows 11 x64.
 .PARAMETER Minimal
     Skip the model downloads (-n).
 .PARAMETER Release
@@ -32,7 +34,9 @@
 .PARAMETER Update
     Install the latest release only when it is newer than what is installed.
 .PARAMETER Uninstall
-    Remove the installation and its PATH entry. Data in %USERPROFILE%\.tinto is kept.
+    Remove the installation and its PATH entry. Data in %USERPROFILE%\.tinto (or $env:TINTO_HOME) is kept.
+    An install or update first removes every file of the installed version, then installs the
+    new one; it never changes the data folder and never migrates data.
 .EXAMPLE
     .\install.ps1 -Branch feat/mybranch -Minimal
 #>
@@ -67,6 +71,7 @@ Usage: install.ps1 [-Minimal] [-Release TAG | -Main | -Branch NAME | -Package AR
   -Uninstall            Remove tinto and its PATH entry; %USERPROFILE%\.tinto is kept.
 Environment (for `irm | iex`): TINTO_BRANCH, TINTO_RELEASE, TINTO_PREFIX, TINTO_UPDATE=1,
 TINTO_UNINSTALL=1, TINTO_MINIMAL=1, GITHUB_TOKEN.
+TINTO_SKIP_OS_CHECK=1 skips the Windows 11 x64 check (for CI and unsupported systems only).
 '@
     return
 }
@@ -95,16 +100,27 @@ $architecture = if ($env:PROCESSOR_ARCHITEW6432) {
 } else {
     $env:PROCESSOR_ARCHITECTURE
 }
-if ([int]$os.BuildNumber -lt 22000 -or [int]$os.ProductType -ne 1 -or $architecture -ne 'AMD64') {
-    throw 'tinto requires Windows 11 x64.'
+if ($env:TINTO_SKIP_OS_CHECK -eq '1') {
+    Write-Output "install: TINTO_SKIP_OS_CHECK=1, skipping the Windows 11 x64 check (build $($os.BuildNumber), $architecture)"
+} elseif ([int]$os.BuildNumber -lt 22000 -or [int]$os.ProductType -ne 1 -or $architecture -ne 'AMD64') {
+    throw 'tinto requires Windows 11 x64. (Set TINTO_SKIP_OS_CHECK=1 to skip this check on CI or an unsupported system.)'
+} else {
+    Write-Output "install: detected Windows 11 x64 (build $($os.BuildNumber))"
 }
-Write-Output "install: detected Windows 11 x64 (build $($os.BuildNumber))"
 
 # The installation always lives in its own "tinto" folder, so -Prefix can never point a
 # removal at a shared directory.
 $root = if ($Prefix) { [IO.Path]::GetFullPath($Prefix) } else { Join-Path $env:LOCALAPPDATA 'Programs' }
 $destination = Join-Path $root 'tinto'
 $exe = Join-Path $destination 'tinto.exe'
+
+# Removing the install folder must never remove the data folder: refuse when it is inside.
+$dataDir = [IO.Path]::GetFullPath($(if ($env:TINTO_HOME) { $env:TINTO_HOME } else { Join-Path $env:USERPROFILE '.tinto' }))
+$destinationFull = [IO.Path]::GetFullPath($destination).TrimEnd('\')
+if ($dataDir.TrimEnd('\') -eq $destinationFull -or
+    $dataDir.StartsWith($destinationFull + '\', [StringComparison]::OrdinalIgnoreCase)) {
+    throw "ERROR: TINTO_HOME ($dataDir) is inside the install folder ($destination); nothing was changed. Choose another TINTO_HOME or -Prefix."
+}
 
 function Assert-NotRunning {
     if (Test-Path -LiteralPath $exe) {
@@ -124,7 +140,7 @@ function Remove-UserPath {
 
 if ($Uninstall) {
     Assert-NotRunning
-    if (Test-Path -LiteralPath $exe) {
+    if (Test-Path -LiteralPath $destination) {
         Remove-Item -LiteralPath $destination -Recurse -Force
         Write-Output "install: removed $destination"
     } else {
@@ -156,7 +172,12 @@ if ($Update) {
     $Version = $latest
 }
 
-$system = Join-Path $env:WINDIR 'System32'
+# A 32-bit PowerShell on 64-bit Windows redirects System32 to SysWOW64; Sysnative bypasses it.
+$system = if ($env:PROCESSOR_ARCHITEW6432 -and -not [Environment]::Is64BitProcess) {
+    Join-Path $env:WINDIR 'Sysnative'
+} else {
+    Join-Path $env:WINDIR 'System32'
+}
 $runtime = @('vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll', 'vcomp140.dll')
 $missing = @($runtime | Where-Object { -not (Test-Path (Join-Path $system $_) -PathType Leaf) })
 if ($missing.Count) {
@@ -221,11 +242,25 @@ try {
         throw 'The packaged executable did not run or has a different version.'
     }
 
+    # An update replaces the installation: every file of the previous version is removed first
+    # (the folder is only used by tinto); %USERPROFILE%\.tinto is never touched.
+    if (Test-Path -LiteralPath $destination) {
+        Remove-Item -LiteralPath $destination -Recurse -Force
+        Write-Output 'install: replaced the previous installation'
+    }
     New-Item -ItemType Directory -Path $destination -Force | Out-Null
     foreach ($item in Get-ChildItem -LiteralPath $bundle) {
         Copy-Item -LiteralPath $item.FullName -Destination $destination -Recurse -Force
     }
-    if ($Minimal) {
+    # An existing profile belongs to the user (it holds the calibrated picks): an update never
+    # rewrites it, and an old-format one is reported by health, never converted.
+    if (Test-Path -LiteralPath (Join-Path $dataDir 'profile.json') -PathType Leaf) {
+        Write-Output 'install: kept the existing profile; run tinto init to write a new one'
+        if (-not $Minimal) {
+            & $exe health
+            if ($LASTEXITCODE -ne 0) { throw "tinto health reported a problem; fix it and run 'tinto init' to finish the model setup." }
+        }
+    } elseif ($Minimal) {
         & $exe init -n
         if ($LASTEXITCODE -ne 0) { throw 'tinto init failed.' }
     } else {

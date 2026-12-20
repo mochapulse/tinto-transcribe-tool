@@ -3,6 +3,7 @@
 - **Created:** 2026-11-24 16:15 (America/Bogota, UTC−05)
 - **Descriptor:** Full implementation plan and design decisions for the tinto CLI
   (passive meeting recorder & transcriber). CLI first; UI later.
+- **Staged-jobs update:** §4, §5, §7, §8, §9 and §14 are superseded by [`2026-12-19_staged-jobs-plan-revision.md`](2026-12-19_staged-jobs-plan-revision.md).
 - **Status:** Shared recording pipeline with foreground and background CLI
   control on Linux and Windows 11. Version 0.1 packages both platforms.
 
@@ -78,6 +79,8 @@ Best practices for the core:
 
 ## 4. VAD + transcription
 
+> **Superseded (2026-12-19):** the live/real-time design in this section was replaced by the staged-jobs redesign. See [`2026-12-19_staged-jobs-plan-revision.md`](2026-12-19_staged-jobs-plan-revision.md). The text below is kept as history.
+
 - Prefer **SOTA open-weight** models running **locally**; free API is a fallback.
 - Target **Latin American Spanish (Colombia)**; no open-weight model is
   specialized for this variant yet — start from a strong general Spanish model
@@ -115,6 +118,8 @@ Best practices for the core:
 
 ## 5. Modes
 
+> **Superseded (2026-12-19):** the live/real-time design in this section was replaced by the staged-jobs redesign. See [`2026-12-19_staged-jobs-plan-revision.md`](2026-12-19_staged-jobs-plan-revision.md). The text below is kept as history.
+
 1. **Record only** — keep audio, no transcript.
 2. **Record + transcribe** — keep audio and stream a real-time transcript to a
    `.md` file.
@@ -150,6 +155,8 @@ Best practices for the core:
 
 ## 7. Speaker differentiation, timestamps & API fallback
 
+> **Superseded (2026-12-19):** the live/real-time design in this section was replaced by the staged-jobs redesign. See [`2026-12-19_staged-jobs-plan-revision.md`](2026-12-19_staged-jobs-plan-revision.md). The text below is kept as history.
+
 - **Diarization (not identity):** use sherpa-onnx offline on CPU with
   Pyannote 3.0 int8 segmentation and TitaNet Small speaker embeddings. It is
   an opt-in x64 build dependency (`TINTO_WITH_DIARIZATION`). `record --mode 2
@@ -170,6 +177,8 @@ Best practices for the core:
 
 ## 8. Zero-flag defaults (install-time hardware profile)
 
+> **Superseded (2026-12-19):** the live/real-time design in this section was replaced by the staged-jobs redesign. See [`2026-12-19_staged-jobs-plan-revision.md`](2026-12-19_staged-jobs-plan-revision.md). The text below is kept as history.
+
 - `tinto init` profiles the machine and writes `~/.tinto/profile.json` so a
   casual user runs with **no flags**.
 - **Precedence: CLI flag > machine profile > built-in default.**
@@ -182,6 +191,8 @@ Best practices for the core:
 - Prototype: `examples/hardware-profiler/arch-09-profile.sh`.
 
 ## 9. CLI commands & daemon model
+
+> **Superseded (2026-12-19):** the live/real-time design in this section was replaced by the staged-jobs redesign. See [`2026-12-19_staged-jobs-plan-revision.md`](2026-12-19_staged-jobs-plan-revision.md). The text below is kept as history.
 
 Daemon-oriented: `record` starts a background worker and returns the terminal.
 
@@ -296,6 +307,8 @@ On Windows 11 (native x64 MSVC builds launched from WSL via `/mnt/c/`):
 - miniaudio Linux monitor-source selection following the current default sink.
 
 ## 14. Milestones
+
+> **Superseded (2026-12-19):** the live/real-time design in this section was replaced by the staged-jobs redesign. See [`2026-12-19_staged-jobs-plan-revision.md`](2026-12-19_staged-jobs-plan-revision.md). The text below is kept as history.
 
 1. **Scaffold:** CMake project, `core/` library + `cli/`, whisper.cpp + miniaudio
    linked; `tinto` with `init`/`record`/`status`/`stop` stubs; config precedence

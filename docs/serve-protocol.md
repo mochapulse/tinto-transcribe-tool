@@ -1,0 +1,109 @@
+# `tinto serve` protocol
+
+`tinto serve` is the transport between `tinto` and a user interface. The UI starts it as a child
+process and talks to it over the child's stdin and stdout. There is no network port and no
+resident daemon.
+
+- **Framing.** Line-delimited JSON-RPC 2.0: one request per line on stdin, one response per line
+  on stdout, both UTF-8, lines end in `\n` (a trailing `\r` is ignored). Empty lines are ignored.
+  stdout carries protocol lines only; stderr is free text for humans.
+- **Lifetime.** The server answers requests one at a time, in order, and exits with code 0 when
+  stdin reaches end of file. Closing stdin never stops, signals or changes a running stage worker:
+  workers are separate `tinto` processes (record, transcribe, diarize) that keep running. Progress
+  is read from the job store with `status` and `jobs`.
+- **Results are the `--json` documents.** The `result` of a method is exactly the JSON that the
+  matching command prints with `--json` (`tinto status <id> --json`, ...). Every result carries
+  `schema_version`. A use case that fails is still a `result`: check `outcome.ok`, `outcome.error_kind`
+  (`none`, `usage`, `failed`) and `outcome.message`. The JSON-RPC `error` member is for protocol
+  problems only.
+- **Requests.** `params` is an object whose fields are those of the request structs below. Unknown
+  or mistyped fields are an `invalid_params` error. Notifications (no `id`) are executed and get no
+  response. Batches (arrays) are not supported.
+
+## Versions
+
+There is no compatibility layer. A client built for another `tinto` version must stop.
+Call `protocol_version` first:
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"protocol_version","params":{"version":"0.3.0","schema_version":1}}
+{"jsonrpc":"2.0","id":1,"result":{"schema_version":1,"version":"0.3.0"}}
+```
+
+`version` is the content of the `VERSION` file the server was built from and `schema_version` is
+the version of the JSON schema (bumped when a field changes meaning). Both params are optional; when
+given and different from the server's, the response is the `version_mismatch` error (code -32010)
+with the server's `version` and `schema_version` in `error.data`:
+
+```json
+{"jsonrpc":"2.0","id":1,"error":{"code":-32010,"message":"this client was built for another tinto version (server: tinto 0.3.0, schema 1); there is no compatibility layer, install the matching version","data":{"name":"version_mismatch","version":"0.3.0","schema_version":1}}}
+```
+
+## Methods
+
+| Method | Params | Result (same as) |
+| --- | --- | --- |
+| `protocol_version` | `version`, `schema_version` (optional) | `{version, schema_version}` |
+| `jobs` | none | `tinto jobs --json` |
+| `status` | `job_id` | `tinto status <id> --json` |
+| `start`, `resume` | `job_id`, `stage` (`record`, `transcribe`, `diarize`); optional `model`, `lang`, `threads`, `speakers`, `source`, `device` | `tinto start\|resume <id> --stage S --json` |
+| `stop` | `job_id`, `stage` | `tinto stop <id> --stage S --json` |
+| `align` | `job_id`; optional `transcribe_run`, `diarize_run` | `tinto align <id> --json` |
+| `record` | optional `source` (`input`, `system`, `both`), `device`, `job_id` | `tinto record --json` |
+| `calibrate` | optional `lazy`, `verify`, `clip` | `tinto calibrate --json` (see the note below) |
+| `health` | optional `detailed` (verify checksums, like `doctor`) | `tinto health --json` |
+
+`start`, `resume` and `record` always launch a detached worker and return at once with `launch`
+(`started` or `starting`), `worker_pid` and `log_path`; `foreground: true` is rejected with
+`invalid_params`. Poll `status` for the stage `state`, `percent` and `pid`. `stop` waits for the
+worker to stop and returns the stage state. `calibrate` runs to completion before it answers and the
+server handles no other request meanwhile; it prints no progress.
+
+`calibrate` always runs the calibration only: the server silently overrides `calibrate_only` (set
+to true) and `skip_models` (set to false), whatever the params say. Without `lazy` it also downloads
+the large model before it measures; pass `lazy: true` to skip that download.
+
+The request fields are listed in `app/include/tinto/app/types.hpp` and the result fields in
+`app/src/serialization.cpp`; both are the single definition shared with the CLI.
+
+## Errors
+
+| Code | `error.data.name` | When |
+| --- | --- | --- |
+| -32700 | `parse_error` | the line is not valid JSON (`id` is `null`) |
+| -32600 | `invalid_request` | not an object, `jsonrpc` is not `"2.0"`, `method` missing, bad `id`, a batch, a line over the length limit or nesting over the depth limit (`id` is `null` for the last two) |
+| -32601 | `method_not_found` | unknown method |
+| -32602 | `invalid_params` | a required param is missing, a param is unknown or has the wrong type, or `foreground` was set |
+| -32010 | `version_mismatch` | `protocol_version` params differ from the server's versions |
+| -32000 | `internal_error` | an unexpected exception inside a use case |
+
+The codes and names are stable. After any error the server keeps reading the next line.
+
+## Limits
+
+- **Line length:** a request line may be at most 16 MiB (16777216 bytes, excluding the newline). A
+  longer line is discarded without being buffered and answered with `invalid_request` and a `null`
+  `id`; the next line is served normally.
+- **Nesting depth:** arrays and objects may nest at most 256 levels (brackets inside strings do not
+  count). A deeper line is answered with `invalid_request` (not `parse_error`: the line may be valid
+  JSON) and a `null` `id` before it is parsed, so it cannot crash the server.
+
+## Example session
+
+```text
+> {"jsonrpc":"2.0","id":1,"method":"jobs"}
+< {"id":1,"jsonrpc":"2.0","result":{"jobs":[],"outcome":{"error_kind":"none","message":"","ok":true},"schema_version":1}}
+> {"jsonrpc":"2.0","id":2,"method":"start","params":{"job_id":"20261219T120000Z-ab12cd","stage":"transcribe"}}
+< {"id":2,"jsonrpc":"2.0","result":{"job_id":"","launch":"started","log_path":"...","outcome":{...},"percent":0.0,"ran":false,"recorded":false,"run_id":"","state":"","worker_pid":4242,"schema_version":1}}
+> {"jsonrpc":"2.0","id":3,"method":"status","params":{"job_id":"20261219T120000Z-ab12cd"}}
+> {"jsonrpc":"2.0","id":4,"method":"stop","params":{"job_id":"20261219T120000Z-ab12cd","stage":"transcribe"}}
+```
+
+Object keys are sorted alphabetically; do not rely on key order.
+
+## Tests
+
+`tests/serve-protocol.cmake` drives `tinto serve` through pipes with the fake models of
+`tests/support` (list, start, poll, stop, resume, diarize, align, record, malformed input, unknown
+method, version mismatch, the line and depth limits, stdin closing with a running worker) and `tests/cli-json.cmake` checks
+that `--json` equals the serve result for the same call.

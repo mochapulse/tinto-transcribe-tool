@@ -1,0 +1,132 @@
+# tinto — Plan revision: staged jobs
+
+- **Created:** 2026-12-19 (America/Bogota, UTC−05)
+- **Descriptor:** Records the staged-jobs redesign (record, transcribe, diarize as independent
+  stages over a job) and the model-selection design that supports it. It supersedes parts of
+  [`2026-11-24_1615_implementation-plan.md`](2026-11-24_1615_implementation-plan.md) (§4, §5, §7,
+  §8, §9, §14; each is marked there with a pointer to this file).
+- **Source of decisions:** the ODD plan [`odd/pipeline/staged-jobs/`](../odd/pipeline/staged-jobs/2026-12-18_17-58_staged-jobs.md)
+  (revision 6; decisions D1-D14, answers Q1-Q11). That file is the full record; this one is the
+  design summary the rest of the repository points to.
+
+## Philosophy
+
+Quality over real time. tinto records now and processes later with the best model that fits the
+machine. There are no performance modes (no `live`/`batch`), no real-time transcription on any
+machine, no RTF requirement, and no legacy CLI (D4, D9, D14). The invariants in `AGENTS.md`
+(passive capture, one shared core, platform-agnostic, data under `~/.tinto/`, config precedence
+flag > profile > default, local by default) are unchanged. D10 adds one: models run only through
+whisper.cpp (ggml) or sherpa-onnx / ONNX Runtime; there is no Python in the product or the
+benchmark.
+
+## Job store layout
+
+Every recording is a job with a unique, sortable ID under `$TINTO_HOME/jobs/<id>/`
+(`~/.tinto/jobs/<id>/` by default):
+
+```
+job.json            # version, id, created, config snapshot (models used), per-stage
+                    # {state, percent, checkpoint, error, pid}, committed-frames watermark
+audio.wav           # speech only (VAD gate drops silence), 16 kHz mono
+timemap.json        # per speech chunk: WAV offset -> wall-clock time (D5)
+transcribe/<run>/   # run.json, segments, transcript.md; `latest` pointer
+diarize/<run>/      # run meta, speaker turns, aligned.md; `latest` pointer
+```
+
+`job.json` is written atomically (temp file and rename) and carries a `version` field, as does
+`timemap.json`, so later format changes are migrations. A cross-process advisory lock per stage
+prevents two workers on one stage. Worker logs are in `~/.tinto/logs/<id>-<stage>.log`.
+
+## Stage states and the growing WAV
+
+States: `pending | running | paused | complete | failed`, with only valid transitions. A stage
+that `job.json` calls `running` but whose worker is gone is shown as `failed (interrupted)` and can
+be resumed. Record publishes a committed-frames watermark; transcribe never reads past it, reports
+percent against the watermark while recording, and reaches 100 only when record is `complete`.
+Transcribe and diarize store a checkpoint and resume from it, never from zero. Record cannot be
+resumed; `tinto stop <id> --stage record` finishes the recording.
+
+## Stage isolation (D13)
+
+Each stage is its own process. Stopping or crashing one never touches another stage or another job.
+Model stages depend only on `audio.wav`: at start the WAV is validated (header, length against the
+committed watermark, checksum once record is `complete`), and a corrupted WAV fails every dependent
+stage with a clear error, without retry or guessing. Diarize does not wait for the transcript;
+`tinto align` is a separate, cheap merge that can be repeated.
+
+## Versioned, immutable runs (D12)
+
+Every transcribe or diarize run, and every benchmark run, has a run ID and is never overwritten.
+It records its inputs and context: audio SHA-256, model identifier and file hash, settings, tinto
+version and git commit, hardware profile and timestamps. `latest` is only a pointer. Starting a
+finished stage again (for example with another `--model`) creates a new run and leaves the previous
+one untouched.
+
+## CLI (D14)
+
+`init`, `calibrate`, `record`, `jobs`, `status <id>`, `start|stop|resume <id> --stage
+record|transcribe|diarize`, `align <id>`, `health`, `doctor`, `help`. The old `record --mode`,
+`--quality`, `--lang`, `--threads`, `--out` and `--diarize` options and the old `stop`/`diarize`
+semantics are removed and rejected with exit code 2. Exit codes: 0 success, 1 operation failed,
+2 usage error. `Profile` no longer has `quality_live`, `quality_batch`, `threads_live` or
+`window_sec`; it holds one transcription model and one diarization model (and VRAM), recorded in
+each job's config snapshot.
+
+## Model selection
+
+**Eligibility (D10, Q9, Q10).** A candidate is eligible only if it runs through whisper.cpp (ggml)
+or sherpa-onnx / ONNX Runtime. Others (Parakeet and Canary `.nemo`, Qwen3-ASR and Granite
+safetensors, pyannote community-1, DiariZen, Sortformer) are listed as `not-eligible`, not silently
+dropped, and are revisited only if a published ONNX or ggml export appears. For now: Whisper
+variants for transcription and the sherpa-onnx baseline for diarization.
+
+**Fit gate.** Peak RAM and VRAM measured during a run must stay within about 80% of the machine's
+free budget; otherwise the candidate is reported `does-not-fit`.
+
+**Selection rule (D9, Q6).** One pick per stage, among models that fit: best WER, then the fastest
+within 5% relative WER; ties go to the smaller model. Speed is never a gate. The full table is
+reported, not only the pick. WER uses a fixed normalization (`norm-v1`); numbers are compared only
+inside one protocol. Details: [`tools/bench/README.md`](../tools/bench/README.md).
+
+**Test data (D6, D7, D8).** No labelling, no human-in-the-loop, no fine-tuning. Tiers: A private
+real recording with an approximate `silver` reference; B Spanish-dominant talks and conversations
+(about 90% Spanish, 10% English terms); C noisy and overlapping audio, including clean references
+mixed with noise at fixed SNRs; D accent controls and the AMI leaderboard reference. Corpora go to
+`~/tinto-bench-data/`, outside the repository, and are never committed (see
+[`tools/data/README.md`](../tools/data/README.md)).
+
+**Calibration on a new PC (D11).** Quality comes from the shipped `bench-table.json` (see
+[`docs/bench-table.md`](../docs/bench-table.md)); calibration measures speed only and is
+probe-only: `tinto init` / `tinto calibrate` detect hardware (including VRAM), filter by fit, pick
+finalists by WER, download the small probe model (`ggml-base-q5_1`) and a short clip, time the
+probe, predict each finalist's speed with separate scale factors for CPU and GPU, apply the
+selection rule, then download only the winner (resumable, SHA-256 checked, in `~/.tinto/models/`).
+`--verify` measures the winner's real speed and falls back to the next finalist if it is more than
+2x slower than predicted; `--lazy` picks without downloading. Without network, or on any failure,
+the built-in default pick is used and the profile records the `decision_source` (`calibration`,
+`bench-table` or `builtin`).
+
+## Status and open items
+
+Implemented: T1-T9, T13-T15, T17, T21 (job model through the orchestrator CLI, the benchmark
+harness, runners, profile lookup and calibration), T24 (installers).
+
+Open:
+
+- **Windows verification (T22), done 2026-12-19 except the real microphone.** Native Windows 11 is the
+  reference machine (Q7). Built and ran the full ctest there, the staged pipeline with real models
+  (stop/resume per stage, crash, align), `nvidia-smi` VRAM and GPU name, real download and probe, and
+  RTF prediction on two machines (see `docs/bench-table.md`). Still open: speech through a real microphone
+  and VAD (no one was speaking; mic and loopback capture start, run and stop cleanly), and a CUDA build to
+  validate the GPU factor.
+- **Real data tiers (T19, T16).** Corpus downloads and data-dependent checks; Bangor Miami licence
+  is unverified and not downloaded. Full benchmark runs and the selection on real audio (T16),
+  then the distributable `bench-table.json` and probe clip (T20).
+- **T23, core ONNX transcription backend.** Only needed if an ONNX model wins T16.
+- **T18.** Benchmark report in `docs/benchmarks/` and removal of the private test audio.
+
+## Risks
+
+The persisted formats are new, so changes become migrations (keep the `version` fields). The WAV
+has one concurrent writer and one reader, so the watermark contract is the guard. Large models
+raise RAM and disk needs: `status` shows the model used and failures are reported clearly.
