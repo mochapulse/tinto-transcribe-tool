@@ -159,6 +159,20 @@ if(BUILD_TESTING)
     -DTEST_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-stages-home
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli-stages.cmake)
   set_tests_properties(cli-stages PROPERTIES TIMEOUT 180)
+  # T28: `tinto serve` (JSON-RPC over pipes) and `--json` equal to the serve result.
+  add_test(NAME serve-protocol COMMAND ${CMAKE_COMMAND}
+    -DTINTO_FAKE_EXE=$<TARGET_FILE:tinto-fake>
+    -DJOB_FIXTURE=$<TARGET_FILE:job-fixture>
+    -DTINTO_VERSION=${TINTO_VERSION}
+    -DTEST_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-serve-home
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/serve-protocol.cmake)
+  set_tests_properties(serve-protocol PROPERTIES TIMEOUT 180)
+  add_test(NAME cli-json COMMAND ${CMAKE_COMMAND}
+    -DTINTO_FAKE_EXE=$<TARGET_FILE:tinto-fake>
+    -DJOB_FIXTURE=$<TARGET_FILE:job-fixture>
+    -DTEST_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-json-home
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli-json.cmake)
+  set_tests_properties(cli-json PROPERTIES TIMEOUT 180)
   # T27: the installers, run against local packages with a temporary prefix and TINTO_HOME.
   if(UNIX)
     add_test(NAME install-sh COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/install/test-install.sh

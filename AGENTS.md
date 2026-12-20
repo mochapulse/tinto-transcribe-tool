@@ -77,7 +77,10 @@ are injected through `app/` services; the fake backends live in `tests/support` 
 linked into the product `tinto`. `tests/check-layering.cmake` and `tests/check-no-fakes.cmake`
 enforce both rules in ctest. The sandbox (`tools/sandbox/`, `-DTINTO_BUILD_SANDBOX=ON`, never
 installed or shipped) runs the same use cases on audio files with no device; see
-[`tools/sandbox/README.md`](tools/sandbox/README.md).
+[`tools/sandbox/README.md`](tools/sandbox/README.md). The UI reaches the logic only through
+`tinto serve` (JSON-RPC 2.0 over stdin/stdout, no network port, no daemon;
+[`docs/serve-protocol.md`](docs/serve-protocol.md)), implemented in `app/` (`serve.cpp`) over the
+same use cases; every command's `--json` prints the same result struct that serve returns.
 
 ## Working conventions
 

@@ -6,6 +6,7 @@
 #include <string>
 
 #include "cli.hpp"
+#include "tinto/app/serialization.hpp"
 
 namespace tinto::cli {
 
@@ -121,7 +122,7 @@ bool ParseStageArgs(const std::vector<std::string>& args, StageArgs& out, std::s
 }
 
 int StartOrResume(tinto::app::App& app, const std::string& verb,
-                  const std::vector<std::string>& raw) {
+                  const std::vector<std::string>& raw, bool json) {
   StageArgs args;
   std::string error;
   if (!ParseStageArgs(raw, args, error)) {
@@ -129,11 +130,17 @@ int StartOrResume(tinto::app::App& app, const std::string& verb,
     return 2;
   }
   tinto::app::Progress progress;
-  progress.job_created = [](const std::string& id) {
-    std::cout << "record: job " << id << "\n" << std::flush;
-  };
+  if (!json) {
+    progress.job_created = [](const std::string& id) {
+      std::cout << "record: job " << id << "\n" << std::flush;
+    };
+  }
   const auto result = verb == "start" ? app.StartStage(args.request, progress)
                                       : app.ResumeStage(args.request, progress);
+  if (json) {
+    std::cout << tinto::app::ToJson(result) << "\n";
+    return Finish(result.outcome);
+  }
   const std::string stage_name = tinto::app::ToString(args.request.stage);
   PrintLaunch(args.request.stage == Stage::kRecord ? "record" : verb + " " + stage_name,
               result.launch, result.worker_pid, result.log_path);
@@ -151,12 +158,16 @@ int StartOrResume(tinto::app::App& app, const std::string& verb,
 
 }  // namespace
 
-int Jobs(tinto::app::App& app, const std::vector<std::string>& args) {
+int Jobs(tinto::app::App& app, const std::vector<std::string>& args, bool json) {
   if (!args.empty()) {
     std::cerr << "jobs: unexpected argument; see 'tinto help jobs'\n";
     return 2;
   }
   const auto result = app.ListJobs();
+  if (json) {
+    std::cout << tinto::app::ToJson(result) << "\n";
+    return 0;
+  }
   if (result.jobs.empty()) {
     std::cout << "jobs: no jobs\n";
     return 0;
@@ -187,12 +198,16 @@ int Jobs(tinto::app::App& app, const std::vector<std::string>& args) {
   return 0;
 }
 
-int Status(tinto::app::App& app, const std::vector<std::string>& args) {
+int Status(tinto::app::App& app, const std::vector<std::string>& args, bool json) {
   if (args.size() != 1 || args[0].rfind("-", 0) == 0) {
     std::cerr << "status: expected one job ID; see 'tinto help status'\n";
     return 2;
   }
   const auto result = app.Status({args[0]});
+  if (json) {
+    std::cout << tinto::app::ToJson(result) << "\n";
+    return Finish(result.outcome);
+  }
   if (!result.outcome.ok()) return Finish(result.outcome);
   const auto& job = result.job;
   char seconds[32];
@@ -220,15 +235,15 @@ int Status(tinto::app::App& app, const std::vector<std::string>& args) {
   return 0;
 }
 
-int Start(tinto::app::App& app, const std::vector<std::string>& args) {
-  return StartOrResume(app, "start", args);
+int Start(tinto::app::App& app, const std::vector<std::string>& args, bool json) {
+  return StartOrResume(app, "start", args, json);
 }
 
-int Resume(tinto::app::App& app, const std::vector<std::string>& args) {
-  return StartOrResume(app, "resume", args);
+int Resume(tinto::app::App& app, const std::vector<std::string>& args, bool json) {
+  return StartOrResume(app, "resume", args, json);
 }
 
-int Stop(tinto::app::App& app, const std::vector<std::string>& raw) {
+int Stop(tinto::app::App& app, const std::vector<std::string>& raw, bool json) {
   StageArgs args;
   std::string error;
   if (!ParseStageArgs(raw, args, error)) {
@@ -240,13 +255,17 @@ int Stop(tinto::app::App& app, const std::vector<std::string>& raw) {
     return 2;
   }
   const auto result = app.StopStage({args.request.job_id, args.request.stage});
+  if (json) {
+    std::cout << tinto::app::ToJson(result) << "\n";
+    return Finish(result.outcome);
+  }
   if (!result.outcome.ok()) return Finish(result.outcome);
   std::cout << "stop: " << tinto::app::ToString(args.request.stage) << " of job "
             << args.request.job_id << " stopped (state: " << result.state << ")\n";
   return 0;
 }
 
-int Align(tinto::app::App& app, const std::vector<std::string>& args) {
+int Align(tinto::app::App& app, const std::vector<std::string>& args, bool json) {
   tinto::app::AlignRequest request;
   for (std::size_t i = 0; i < args.size(); ++i) {
     const std::string& a = args[i];
@@ -271,6 +290,10 @@ int Align(tinto::app::App& app, const std::vector<std::string>& args) {
     return 2;
   }
   const auto result = app.Align(request);
+  if (json) {
+    std::cout << tinto::app::ToJson(result) << "\n";
+    return Finish(result.outcome);
+  }
   if (!result.outcome.ok()) return Finish(result.outcome);
   std::cout << "align: job " << result.job_id << ": " << result.speakers << " speaker(s), "
             << result.labeled_segments << " labeled segment(s)"
