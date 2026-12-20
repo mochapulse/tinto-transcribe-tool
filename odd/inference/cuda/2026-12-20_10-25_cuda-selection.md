@@ -196,3 +196,4 @@ benchmark or release has yet been completed.
 | R7 | T2 | 4 | `6f56b0d..7ef47c2` | FAIL | major | No-engine `cli-json` fixture was outside listed T2 boundary; test configuration did not finish. | boundary clarified; offline build prepared |
 | R8 | T4a.1 | 3 | `6f56b0d..4992e85` | FAIL | blocker | Sampling tests passed but pre-existing no-whisper `cli-json` test failed. | pending T2 fix integration |
 | R9 | T2 | 5 | `6f56b0d..1baa6bf` | FAIL | blocker | 39/39 tests passed, but changed tests were not checked against base. | open |
+| R10 | T2 | 6 | `6f56b0d..1baa6bf` | PASS | - | 39/39 tests passed in no-whisper build; changed test fails to compile against base. | verified; Whisper build pending integration |
