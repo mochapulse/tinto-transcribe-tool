@@ -111,7 +111,7 @@ Workstations: `/tmp/drbe-agents/tinto-cuda/`; builds and large caches may use a 
   Record missing environments and a bounded setup procedure. Verify `nvidia-smi`, compiler and a
   minimal CUDA test in each environment actually used. Do not claim Omarchy or native Windows is
   tested from WSL.
-- [ ] T2 — Design and test a compatible representation of per-model CPU/CUDA measurements and
+- [x] T2 — (PASS R10; merged locally, 39/39 CPU-only tests; Whisper build pending integration) Design and test a compatible representation of per-model CPU/CUDA measurements and
   actual backend capability. Existing v0.3.0 tables and profiles must still load; invalid,
   duplicate or unsupported device records must be rejected or handled deterministically. Verify
   parser, generator, lookup, serializer and compatibility fixtures.
