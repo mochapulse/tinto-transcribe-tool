@@ -1,0 +1,210 @@
+// Application layer: JSON round trips of the request structs, the JSON form of results, and
+// the unsupported job format-version ERROR (with its removal command).
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <string>
+
+#include "fake_services.hpp"
+#include "json.hpp"
+#include "tinto/app/app.hpp"
+#include "tinto/app/serialization.hpp"
+#include "tinto/job_store.hpp"
+
+namespace fs = std::filesystem;
+using namespace tinto::app;
+
+static int g_failures = 0;
+#define CHECK(cond)                                                                \
+  do {                                                                             \
+    if (!(cond)) {                                                                 \
+      std::cerr << "FAIL: " << #cond << " (line " << __LINE__ << ")\n";           \
+      ++g_failures;                                                                \
+    }                                                                              \
+  } while (0)
+
+template <typename T>
+static void RoundTrip(const T& request, const char* name) {
+  const std::string first = ToJson(request);
+  T parsed;
+  std::string error;
+  const bool ok = FromJson(first, parsed, error);
+  if (!ok) std::cerr << name << ": " << error << "\n";
+  CHECK(ok);
+  CHECK(ToJson(parsed) == first);
+  if (ToJson(parsed) != first) std::cerr << name << ": " << first << " vs " << ToJson(parsed) << "\n";
+}
+
+template <typename T>
+static void RejectsUnknownField(const char* name) {
+  T parsed;
+  std::string error;
+  CHECK(!FromJson("{\"no_such_field\": 1}", parsed, error));
+  CHECK(!error.empty());
+  if (error.empty()) std::cerr << name << ": no error text\n";
+}
+
+static void TestRequests() {
+  StatusRequest status;
+  status.job_id = "job-1";
+  RoundTrip(status, "status");
+
+  RecordRequest record;
+  record.source = Source::kBoth;
+  record.device = "mic";
+  record.foreground = true;
+  record.job_id = "job-2";
+  RoundTrip(record, "record");
+
+  StageRequest stage;
+  stage.job_id = "job-3";
+  stage.stage = Stage::kDiarize;
+  stage.foreground = true;
+  stage.model = "base";
+  stage.lang = "es";
+  stage.threads = 3;
+  stage.speakers = 2;
+  stage.source = "system";
+  stage.device = "dev";
+  RoundTrip(stage, "stage");
+  RoundTrip(StageRequest{}, "stage-defaults");
+
+  StopRequest stop;
+  stop.job_id = "job-4";
+  stop.stage = Stage::kRecord;
+  RoundTrip(stop, "stop");
+
+  AlignRequest align;
+  align.job_id = "job-5";
+  align.transcribe_run = "t1";
+  align.diarize_run = "d2";
+  RoundTrip(align, "align");
+
+  SetupRequest setup;
+  setup.calibrate_only = true;
+  setup.skip_models = true;
+  setup.lazy = true;
+  setup.verify = true;
+  setup.clip = "clip.wav";
+  RoundTrip(setup, "setup");
+
+  HealthRequest health;
+  health.detailed = true;
+  RoundTrip(health, "health");
+
+  // A missing optional field keeps its default.
+  StageRequest partial;
+  std::string error;
+  CHECK(FromJson("{\"job_id\": \"x\"}", partial, error));
+  CHECK(partial.job_id == "x");
+  CHECK(!partial.model.has_value());
+  CHECK(!partial.foreground);
+
+  RejectsUnknownField<StatusRequest>("status");
+  RejectsUnknownField<RecordRequest>("record");
+  RejectsUnknownField<StageRequest>("stage");
+  RejectsUnknownField<StopRequest>("stop");
+  RejectsUnknownField<AlignRequest>("align");
+  RejectsUnknownField<SetupRequest>("setup");
+  RejectsUnknownField<HealthRequest>("health");
+
+  // A mistyped field fails with an error.
+  StopRequest mistyped;
+  CHECK(!FromJson("{\"job_id\": 7}", mistyped, error));
+  CHECK(!FromJson("not json", mistyped, error));
+}
+
+static void TestResults() {
+  using nlohmann::json;
+  Outcome failed = Failure("start: job x not found");
+  const auto o = json::parse(ToJson(failed));
+  CHECK(o.is_object());
+  CHECK(o.dump().find("start: job x not found") != std::string::npos);
+
+  StageResult stage;
+  stage.launch = LaunchState::kStarted;
+  stage.worker_pid = 42;
+  stage.run_id = "run-1";
+  stage.job_id = "job-9";
+  const auto s = json::parse(ToJson(stage));
+  CHECK(s.dump().find("run-1") != std::string::npos);
+  CHECK(s.dump().find("42") != std::string::npos);
+
+  JobsResult jobs;
+  JobSummary summary;
+  summary.id = "job-a";
+  summary.stage(Stage::kTranscribe).state = "running";
+  summary.stage(Stage::kTranscribe).percent = 12.5;
+  jobs.jobs.push_back(summary);
+  const auto j = json::parse(ToJson(jobs));
+  CHECK(j.dump().find("job-a") != std::string::npos);
+  CHECK(j.dump().find("12.5") != std::string::npos);
+
+  const auto h = json::parse(ToJson(HealthResult{}));
+  CHECK(h.is_object());
+  CHECK(json::parse(ToJson(StatusResult{})).is_object());
+  CHECK(json::parse(ToJson(RecordResult{})).is_object());
+  CHECK(json::parse(ToJson(StopResult{})).is_object());
+  CHECK(json::parse(ToJson(AlignResult{})).is_object());
+  CHECK(json::parse(ToJson(SetupResult{})).is_object());
+}
+
+static void TestUnsupportedFormat(const fs::path& home) {
+  fs::remove_all(home);
+  fs::create_directories(home);
+#ifdef _WIN32
+  _putenv_s("TINTO_HOME", home.string().c_str());
+#else
+  setenv("TINTO_HOME", home.c_str(), 1);
+#endif
+  tinto::Job job;
+  CHECK(tinto::jobs::CreateJob(job));
+  // Rewrite job.json with a format version this build does not read.
+  {
+    std::ifstream in(tinto::jobs::JobFile(job.id), std::ios::binary);
+    auto doc = nlohmann::json::parse(in);
+    in.close();
+    doc["version"] = 999;
+    std::ofstream out(tinto::jobs::JobFile(job.id), std::ios::binary | std::ios::trunc);
+    out << doc.dump();
+  }
+  App app(tinto::testsupport::MakeFakeServices());
+  StatusRequest request;
+  request.job_id = job.id;
+  const auto result = app.Status(request);
+  CHECK(!result.outcome.ok());
+  const std::string& message = result.outcome.message;
+  CHECK(message.find("ERROR") != std::string::npos);
+  CHECK(message.find("unsupported job store format (999") != std::string::npos);
+  CHECK(message.find("never migrates") != std::string::npos);
+  CHECK(message.find("Remove it with:") != std::string::npos);
+#ifdef _WIN32
+  CHECK(message.find("rmdir /s /q") != std::string::npos);
+#else
+  CHECK(message.find("rm -rf '") != std::string::npos);
+#endif
+  CHECK(message.find(job.id) != std::string::npos);
+  if (!message.empty()) std::cout << message << "\n";
+
+  // A job that does not exist keeps the plain not-found text.
+  StatusRequest missing;
+  missing.job_id = "no-such-job";
+  const auto gone = app.Status(missing);
+  CHECK(!gone.outcome.ok());
+  CHECK(gone.outcome.message.find("ERROR") == std::string::npos);
+  CHECK(gone.outcome.message.find("not found") != std::string::npos);
+}
+
+int main(int argc, char** argv) {
+  if (argc < 2) return 2;
+  TestRequests();
+  TestResults();
+  TestUnsupportedFormat(argv[1]);
+  if (g_failures) {
+    std::cerr << g_failures << " check(s) failed\n";
+    return 1;
+  }
+  std::cout << "app tests passed\n";
+  return 0;
+}

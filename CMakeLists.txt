@@ -119,6 +119,29 @@ if(BUILD_TESTING)
   add_executable(job-update-test tests/job-update.cpp)
   target_link_libraries(job-update-test PRIVATE tinto_core)
   add_test(NAME job-update COMMAND job-update-test "${CMAKE_CURRENT_BINARY_DIR}/test-job-update")
+  add_executable(app-test tests/app.cpp)
+  target_link_libraries(app-test PRIVATE tinto_test_support)
+  target_include_directories(app-test PRIVATE core/vendor)
+  if(MSVC)
+    target_compile_options(app-test PRIVATE /utf-8)
+  endif()
+  add_test(NAME app COMMAND app-test "${CMAKE_CURRENT_BINARY_DIR}/test-app-home")
+  # Layering (core <- app <- cli, ui, sandbox) and the no-fakes-in-the-product check, each with a
+  # mutation test that must fail when the rule is violated.
+  add_test(NAME layering COMMAND ${CMAKE_COMMAND}
+    -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check-layering.cmake)
+  add_test(NAME layering-mutation COMMAND ${CMAKE_COMMAND}
+    -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+    -DEXTRA_DIRS=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/layering-violation
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check-layering.cmake)
+  set_tests_properties(layering-mutation PROPERTIES WILL_FAIL TRUE)
+  add_test(NAME no-fakes-in-product COMMAND ${CMAKE_COMMAND}
+    -DTINTO_EXE=$<TARGET_FILE:tinto> -DTINTO_FAKE_EXE=$<TARGET_FILE:tinto-fake>
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check-no-fakes.cmake)
+  add_test(NAME no-fakes-mutation COMMAND ${CMAKE_COMMAND}
+    -DTINTO_EXE=$<TARGET_FILE:tinto-fake>
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check-no-fakes.cmake)
+  set_tests_properties(no-fakes-mutation PROPERTIES WILL_FAIL TRUE)
   add_executable(job-fixture tests/job-fixture.cpp)
   target_link_libraries(job-fixture PRIVATE tinto_core)
   add_test(NAME cli-smoke COMMAND ${CMAKE_COMMAND}
