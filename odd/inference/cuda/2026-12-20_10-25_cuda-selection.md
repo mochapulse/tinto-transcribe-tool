@@ -194,3 +194,4 @@ benchmark or release has yet been completed.
 | R5 | T2 | 2 | `6f56b0d..c223f1c` | FAIL | blocker | Review CMake configuration did not complete; functional criteria unverified. | open; prepare reproducible offline build |
 | R6 | T2 | 3 | `6f56b0d..c223f1c` | FAIL | blocker | Generator conflates Metal, Vulkan and ROCm records with CUDA as generic GPU. | fixed in `7ef47c2`, awaiting independent review |
 | R7 | T2 | 4 | `6f56b0d..7ef47c2` | FAIL | major | No-engine `cli-json` fixture was outside listed T2 boundary; test configuration did not finish. | boundary clarified; offline build prepared |
+| R8 | T4a.1 | 3 | `6f56b0d..4992e85` | FAIL | blocker | Sampling tests passed but pre-existing no-whisper `cli-json` test failed. | pending T2 fix integration |
