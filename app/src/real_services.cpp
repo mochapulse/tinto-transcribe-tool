@@ -105,7 +105,8 @@ tinto::CaptureSelection ToCore(Source source) {
 // Capture (microphone, loopback or an injected source), the VAD gate and the job recorder.
 class RealRecorder : public IRecordBackend {
  public:
-  explicit RealRecorder(CaptureFactory capture) : capture_(std::move(capture)) {}
+  RealRecorder(CaptureFactory capture, std::function<bool()> finished)
+      : capture_(std::move(capture)), finished_(std::move(finished)) {}
 
   bool Check(std::string& error) override {
     // Recording keeps speech only, so the VAD model is always needed.
@@ -128,22 +129,24 @@ class RealRecorder : public IRecordBackend {
     pipeline.SetJobId(run.job_id);
     if (capture_) pipeline.SetCapture(capture_());
     if (!pipeline.Start() || !run.worker->Publish()) return false;
-    pipeline.Run([worker = run.worker] { return worker->StopRequested(); },
+    pipeline.Run([worker = run.worker, this] {
+                   return worker->StopRequested() || (finished_ && finished_()); },
                  [worker = run.worker] { return worker->CancelRequested(); });
     return true;
   }
 
  private:
   CaptureFactory capture_;
+  std::function<bool()> finished_;
   std::string vad_model_;
 };
 
 }  // namespace
 
-Services MakeRealServices(CaptureFactory capture) {
+Services MakeRealServices(CaptureFactory capture, std::function<bool()> source_finished) {
   Services services;
   services.models = std::make_shared<RealModels>();
-  services.recorder = std::make_shared<RealRecorder>(std::move(capture));
+  services.recorder = std::make_shared<RealRecorder>(std::move(capture), std::move(source_finished));
   return services;
 }
 
