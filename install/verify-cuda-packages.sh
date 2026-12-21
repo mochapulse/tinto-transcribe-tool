@@ -8,15 +8,36 @@ if [[ $# != 2 ]]; then
 fi
 
 require_members() {
-  local members=$1 package=$2 path
-  shift 2
+  local names=$1 members=$2 package=$3 platform=$4 path extracted
+  shift 4
   for path in "$@"; do
-    if [[ $(grep -Fxc -- "$path" <<< "$members") != 1 ]]; then
-      echo "Missing or invalid CUDA file in $package: $path" >&2
+    extracted=${path#./}
+    if [[ $platform == windows ]]; then extracted=${extracted,,}; fi
+    if [[ $(grep -Fxc -- "$extracted" <<< "$names") != 1 ||
+          $(grep -Fxc -- "$path" <<< "$members") != 1 ]]; then
+      echo "Missing, duplicate or invalid CUDA file in $package: $path" >&2
       return 1
     fi
   done
 }
+
+# Count every member at the required extraction path, including invalid types,
+# empty files and aliases. Windows also treats letter case as insignificant.
+extraction_names() {
+  awk -v windows="$1" '{
+    if (windows) gsub(/\\/, "/")
+    n = split($0, parts, "/")
+    path = ""
+    for (i = 1; i <= n; i++) {
+      if (parts[i] == "" || parts[i] == ".") continue
+      if (windows) sub(/[. ]+$/, "", parts[i])
+      path = path (path == "" ? "" : "/") parts[i]
+    }
+    print windows ? tolower(path) : path
+  }'
+}
+linux_names=$(tar --quoting-style=escape -tzf "$1" | extraction_names 0)
+windows_names=$(unzip -Z1 "$2" | extraction_names 1)
 
 # Strip only the listing metadata. A filename containing spaces must never
 # impersonate a different member through its last word.
@@ -35,10 +56,10 @@ windows_members=$(unzip -Z -l "$2" | awk '
     print
   }')
 
-require_members "$linux_members" "$1" \
+require_members "$linux_names" "$linux_members" "$1" linux \
   ./tinto-cuda-probe \
   ./lib/libggml-cuda.so ./lib/libcudart.so.13 ./lib/libcublas.so.13 ./lib/libcublasLt.so.13 \
   ./licenses/NVIDIA-CUDA-RUNTIME-LICENSE.txt ./licenses/NVIDIA-CUBLAS-LICENSE.txt
-require_members "$windows_members" "$2" \
+require_members "$windows_names" "$windows_members" "$2" windows \
   tinto-cuda-probe.exe ggml-cuda.dll cudart64_13.dll cublas64_13.dll cublasLt64_13.dll \
   licenses/NVIDIA-CUDA-RUNTIME-LICENSE.txt licenses/NVIDIA-CUBLAS-LICENSE.txt
