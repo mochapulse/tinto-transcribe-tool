@@ -61,3 +61,9 @@ time zone; do not change date ordering based on regional settings. Use filename-
 - [ ] TS2 — Consistent local presentation in CLI and Markdown, unambiguous metadata and relative
   offsets, and updated documentation. Verify UTC, America/Bogota, a daylight-saving transition,
   and the full applicable Windows and Linux checks.
+
+## Independent review
+
+| Task | Round | Change | Verdict | Finding | Resolution |
+|---|---:|---|---|---|---|
+| TS1/TS2 | 1 | `d617519..03017d4` | FAIL | Linux passed cross-process reservations and legacy runs. Re-aligning after a time-zone change rendered a different wall time for the same segment. Native Windows was pending. | Open, correction underway. |
