@@ -111,17 +111,23 @@ file_op() {
 # every file of the installed version, whatever version it was. The data folder (~/.tinto or
 # $TINTO_HOME: jobs, audio, transcripts, profile) is never touched.
 remove_installation() {
-  if [[ -x "$app_dir/tinto" ]]; then
-    local jobs
-    if jobs=$("$app_dir/tinto" jobs --json 2>/dev/null); then
-      # The staged jobs view reports interrupted workers as failed.
-      if grep -Eq '"state"[[:space:]]*:[[:space:]]*"running"' <<< "$jobs"; then
-        fail 'stop the running stages with tinto stop <job-id> --stage <stage> before changing an active installation'
+  local executable active
+  executable=$(realpath -m -- "$app_dir/tinto")
+  # Match the installed executable across data homes and versions. A recorded
+  # PID may now belong to another program. System prefixes can have workers
+  # owned by other users, so their process paths need the same privilege as removal.
+  active=$(file_op bash -c '
+    expected=$1
+    for entry in /proc/[0-9]*/exe; do
+      path=$(readlink -- "$entry" 2>/dev/null) || continue
+      if [[ "$path" == "$expected" || "$path" == "$expected (deleted)" ]]; then
+        printf "%s" "$path"
+        break
       fi
-    elif "$app_dir/tinto" status >/dev/null 2>&1; then
-      # Versions before staged jobs reported a live recording through bare status.
-      fail 'run tinto stop before changing an active installation'
-    fi
+    done
+  ' bash "$executable") || fail "could not check for processes using $executable"
+  if [[ -n "$active" ]]; then
+    fail 'stop running tinto processes before changing an active installation'
   fi
   if [[ -L "$bin_dir/tinto" && "$(readlink "$bin_dir/tinto")" == "$app_dir/tinto" ]]; then
     file_op rm -f "$bin_dir/tinto"

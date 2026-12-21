@@ -14,7 +14,7 @@ scratch=$(realpath "$scratch")
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 expect() { [[ "$1" == "$2" ]] || fail "$3 (got '$1', expected '$2')"; }
 
-prefix="$scratch/prefix"
+prefix="$scratch/prefix with spaces"
 export TINTO_HOME="$scratch/home"
 unset TINTO_PREFIX TINTO_UPDATE TINTO_UNINSTALL TINTO_BRANCH TINTO_RELEASE TINTO_MINIMAL
 
@@ -58,12 +58,26 @@ done
 mkdir -p "$TINTO_HOME/jobs/job-1"
 printf 'audio\n' > "$TINTO_HOME/jobs/job-1/audio.wav"
 printf 'text\n' > "$TINTO_HOME/jobs/job-1/transcript.md"
-# A live staged job prevents both replacement and uninstall. A stale PID must
-# not prevent either operation; the jobs view reports that worker as failed.
+# This stale worker PID belongs to the unrelated installer test process and
+# must not block maintenance. A real process of this installation uses another home.
 cat > "$TINTO_HOME/jobs/job-1/job.json" <<'EOF'
 {"version":1,"tinto_version":"0.3.0","id":"job-1","created":"2026-12-20T00:00:00Z","config":"{}","committed_frames":0,"models":{"transcription":"","diarization":""},"stages":{"record":{"state":"complete","percent":100,"checkpoint":"","error":""},"transcribe":{"state":"running","percent":25,"checkpoint":"","error":""},"diarize":{"state":"pending","percent":0,"checkpoint":"","error":""}}}
 EOF
 printf '%s\n' "$$" > "$TINTO_HOME/jobs/job-1/transcribe.pid"
+mkdir -p "$scratch/worker-home"
+coproc TINTO_WORKER {
+  export TINTO_HOME="$scratch/worker-home"
+  exec "$prefix/bin/tinto" serve
+}
+worker_pid=$TINTO_WORKER_PID
+stop_worker() {
+  kill "$worker_pid" 2>/dev/null || true
+  wait "$worker_pid" 2>/dev/null || true
+}
+trap stop_worker EXIT
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"protocol_version"}' >&"${TINTO_WORKER[1]}"
+IFS= read -r -t 10 response <&"${TINTO_WORKER[0]}" || fail 'the real tinto process did not start'
+[[ "$response" == *'"result"'* ]] || fail 'the real tinto process did not answer'
 active_data=$(cd "$TINTO_HOME" && find . -type f -exec sha256sum {} + | sort)
 if install_pkg new >"$scratch/active-replace.out" 2>&1; then fail 'replacement accepted a live job'; fi
 if bash "$installer" --uninstall --prefix "$prefix" >"$scratch/active-uninstall.out" 2>&1; then
@@ -76,7 +90,8 @@ done
   fail 'the active guard changed the installation'
 expect "$(cd "$TINTO_HOME" && find . -type f -exec sha256sum {} + | sort)" "$active_data" \
   'the active guard changed the data'
-printf '0\n' > "$TINTO_HOME/jobs/job-1/transcribe.pid"
+stop_worker
+trap - EXIT
 before=$(cd "$TINTO_HOME" && find . -type f -exec sha256sum {} + | sort)
 
 # Update: every file of the old version is gone, the new ones are there, data is untouched.
@@ -110,22 +125,24 @@ bash "$installer" --uninstall --prefix "$prefix" >"$scratch/uninstall-broken.out
 expect "$(cd "$TINTO_HOME" && find . -type f -exec sha256sum {} + | sort)" "$before" \
   'the data folder changed during the uninstall without tinto'
 
-# A pre-staged-jobs executable rejects jobs and uses the exit code of bare status.
+# A version with no jobs command still blocks removal while its binary is running.
 mkdir -p "$prefix/lib/tinto"
-cat > "$prefix/lib/tinto/tinto" <<'EOF'
-#!/usr/bin/env bash
-case "$*" in
-  'jobs --json') echo 'legacy usage' >&2; exit 2 ;;
-  status) [[ ${TINTO_TEST_LEGACY_ACTIVE:-0} == 1 ]] ;;
-  *) exit 2 ;;
-esac
-EOF
-chmod +x "$prefix/lib/tinto/tinto"
-if TINTO_TEST_LEGACY_ACTIVE=1 bash "$installer" --uninstall --prefix "$prefix" >"$scratch/legacy.out" 2>&1; then
-  fail 'uninstall accepted an active legacy worker'
+cp "$(command -v bash)" "$prefix/lib/tinto/tinto"
+coproc TINTO_LEGACY {
+  exec "$prefix/lib/tinto/tinto" -c 'read -r line'
+}
+worker_pid=$TINTO_LEGACY_PID
+trap stop_worker EXIT
+for ((attempt=0; attempt<100; attempt++)); do
+  [[ $(readlink "/proc/$worker_pid/exe" 2>/dev/null) == "$prefix/lib/tinto/tinto" ]] && break
+  sleep 0.01
+done
+if bash "$installer" --uninstall --prefix "$prefix" >"$scratch/legacy.out" 2>&1; then
+  fail 'uninstall accepted an active legacy process'
 fi
 grep -q 'active installation' "$scratch/legacy.out" || fail 'legacy guard did not explain the refusal'
-if grep -q 'legacy usage' "$scratch/legacy.out"; then fail 'legacy guard leaked usage output'; fi
+stop_worker
+trap - EXIT
 bash "$installer" --uninstall --prefix "$prefix"
 [[ ! -e "$prefix/lib/tinto" ]] || fail 'inactive legacy executable prevented uninstall'
 
