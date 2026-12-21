@@ -47,9 +47,10 @@ interactive setup belong to the follow-up release.
 
 [PR #4](https://github.com/mochapulse/tinto-transcribe-tool/pull/4) merged the original CUDA work.
 Its tag and main runs were canceled before publication when the maintainer revised the release
-scope. Validate the new CPU candidate from its own CI run before merging. Verify both package
-checksums and archive contents, the Linux upgrade from 0.3.0, and native Windows with Defender
-active. Keep the profile, model cache, and jobs during installation or recovery.
+scope. [PR #5](https://github.com/mochapulse/tinto-transcribe-tool/pull/5) shipped the CPU base in
+[stable v0.3.2](https://github.com/mochapulse/tinto-transcribe-tool/releases/tag/v0.3.2).
+The revised CUDA plan records the package checks, Linux upgrade, and Windows recovery with
+Defender active. The separate CUDA download remains the next release task.
 
 The official 0.3.0 Windows ZIP matched its published checksum, but Defender blocked its executable
 as `Trojan:Win32/Bearfoos.A!ml`. The detection classification is unconfirmed. Verify the CPU
