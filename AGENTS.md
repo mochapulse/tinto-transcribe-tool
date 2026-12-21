@@ -38,6 +38,39 @@ latest implementation plan and its revisions there before changing architecture,
 and update them when a decision changes. The staged-jobs redesign is recorded in
 [`plans/2026-12-19_staged-jobs-plan-revision.md`](plans/2026-12-19_staged-jobs-plan-revision.md).
 
+## Resume 0.3.1 publication
+
+Checkpoint on 2026-12-21. The maintainer paused after local verification and before publication.
+The [release PR](https://github.com/mochapulse/tinto-transcribe-tool/pull/4) targets `main` from
+`feat/cuda-autodetect-v031` at `145a86cf644650dbaf77a1a1e63310a414ea9351`. The candidate's
+`VERSION` is `0.3.1`. At the checkpoint `main` and the latest stable release were still `0.3.0`.
+Keep the candidate ref available until the current workflow runs finish.
+
+- **Backups.** Check out `origin/docs/v031-resume-2026-12-21` for this handoff and the local
+  verification notes. The Git bundle and selected CTest logs are in `~/tinto-v031-backup-2026-12-21/`.
+  The live validation workspace is `~/.cache/drbe-agents/tinto-v031-validation/`. Native Windows
+  scratch artifacts are in `%TEMP%\tinto-v031-native-prep`. The side-by-side Visual Studio 2022
+  Build Tools for CUDA 13.1 are at `C:\tinto-vs22`.
+- **Verified.** The [timestamp plan](plans/2026-12-21_031_human-timestamps-plan.md) and the
+  [CUDA plan](odd/inference/cuda/2026-12-20_11-28_cuda-autodetect-v031.md) carry the task evidence.
+  CTest passed 49/49 on Linux, 35/35 in the clean Ubuntu CUDA build, 45/45 on native Windows CPU,
+  and 34/34 on native Windows CUDA. The RTX 3050 and CPU fallback transcribed public audio on
+  both systems. Installer checks covered active workers, junctions, paths with spaces, and
+  data preservation. The Arch Linux check used a container. An Omarchy host was unavailable.
+- **Pending.** Check the [branch CI run](https://github.com/mochapulse/tinto-transcribe-tool/actions/runs/50884600661)
+  and the [PR CI run](https://github.com/mochapulse/tinto-transcribe-tool/actions/runs/50884615191).
+  The full Linux suite passed in both. Both CUDA package builds were still running. Verify that
+  `branch-feat-cuda-autodetect-v031` contains the current 0.3.1 assets for the exact candidate.
+  Check their SHA-256 values and CUDA archive contents. Verify the CI-built Windows package with
+  Defender enabled before merging or tagging. Defender quarantined the executable from the
+  official 0.3.0 Windows ZIP as `Trojan:Win32/Bearfoos.A!ml`. The 0.3.0 ZIP matched its published
+  checksum and the detection classification is unconfirmed. The local 0.3.1 Windows package
+  completed a custom scan with Defender active and no detection recorded.
+- **Finish T4.** After the candidate gates pass, merge PR #4 into `main`, tag the merged commit
+  `v0.3.1`, and wait for the release CI. Verify the published packages, the Linux upgrade from
+  the official 0.3.0 package, and the native Windows installation or recovery while preserving
+  jobs. Record the release and evidence in the CUDA checklist and stop before UI work.
+
 For the recorded Windows state, CPU-only Arch setup, and experiment results,
 start with the [platform handoff](docs/platform-handoff.md) (a historic v0.1.x and v0.2.0 page; its
 live-transcription commands no longer exist). Model selection data and tooling:
