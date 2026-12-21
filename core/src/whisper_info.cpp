@@ -22,11 +22,11 @@ void LoadModule(const char* name) {
   std::filesystem::path directory;
 #ifdef _WIN32
   HMODULE module = nullptr;
-  wchar_t path[32768];
+  wchar_t module_path[32768];
   if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                          reinterpret_cast<LPCWSTR>(&ggml_backend_load), &module)) {
-    const DWORD length = GetModuleFileNameW(module, path, 32768);
-    if (length && length < 32768) directory = std::filesystem::path(path).parent_path();
+    const DWORD length = GetModuleFileNameW(module, module_path, 32768);
+    if (length && length < 32768) directory = std::filesystem::path(module_path).parent_path();
   }
 #else
   Dl_info info{};
