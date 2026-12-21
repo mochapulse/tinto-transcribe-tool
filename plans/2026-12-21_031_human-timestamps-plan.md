@@ -55,10 +55,10 @@ time zone; do not change date ordering based on regional settings. Use filename-
 
 ## Checklist
 
-- [ ] TS1 — Shared local timestamp formatting, job and stage-run directory names, bounded
+- [x] TS1 — Shared local timestamp formatting, job and stage-run directory names, bounded
   reservation, compatibility with existing data, and chronological listing. Verify the exact
   format, concurrent creation, repeated local times, and both ID formats through the entry points.
-- [ ] TS2 — Consistent local presentation in CLI and Markdown, unambiguous metadata and relative
+- [x] TS2 — Consistent local presentation in CLI and Markdown, unambiguous metadata and relative
   offsets, and updated documentation. Verify UTC, America/Bogota, a daylight-saving transition,
   and the full applicable Windows and Linux checks.
 
@@ -67,4 +67,5 @@ time zone; do not change date ordering based on regional settings. Use filename-
 | Task | Round | Change | Verdict | Finding | Resolution |
 |---|---:|---|---|---|---|
 | TS1/TS2 | 1 | `d617519..03017d4` | FAIL | Linux passed cross-process reservations and legacy runs. Re-aligning after a time-zone change rendered a different wall time for the same segment. Native Windows was pending. | Corrected in `6e714d8` and confirmed in round 2. |
-| TS1/TS2 | 2 | `d617519..6e714d8` | FAIL | Resuming a run paused by 0.3.0 could mix historic UTC headings with new local headings in the rewritten transcript. | Correction underway. |
+| TS1/TS2 | 2 | `d617519..6e714d8` | FAIL | Resuming a run paused by 0.3.0 could mix historic UTC headings with new local headings in the rewritten transcript. | Corrected in `daf647c` and confirmed in round 3. |
+| TS1/TS2 | 3 | `d617519..daf647c` | PASS | Linux and native Windows verified legacy resume, cross-zone alignment, UTC/Bogota/DST formatting, and reservations by 24 separate Windows processes. The combined 0.3.1 build passed 49/49 Linux tests. | Completed. |
