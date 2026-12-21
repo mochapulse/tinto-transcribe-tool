@@ -1,7 +1,7 @@
 # tinto 0.3.1 — Human-readable local timestamps
 
 - **Created:** 2026-12-21
-- **Scope:** plan only; implementation and release are separate work.
+- **Implementation authorization:** approved by the maintainer on 2026-12-21.
 - **Related design:** [staged jobs](2026-12-19_staged-jobs-plan-revision.md).
 
 ## Goal and format
@@ -52,3 +52,12 @@ time zone; do not change date ordering based on regional settings. Use filename-
 - Verify transcript and aligned output agree on local wall time and retain correct relative offsets;
   check machine-readable timestamps still identify the original instant. Run relevant tests and ctest
   on supported platforms, reporting any platform not tested.
+
+## Checklist
+
+- [ ] TS1 — Shared local timestamp formatting, job and stage-run directory names, bounded
+  reservation, compatibility with existing data, and chronological listing. Verify the exact
+  format, concurrent creation, repeated local times, and both ID formats through the entry points.
+- [ ] TS2 — Consistent local presentation in CLI and Markdown, unambiguous metadata and relative
+  offsets, and updated documentation. Verify UTC, America/Bogota, a daylight-saving transition,
+  and the full applicable Windows and Linux checks.
