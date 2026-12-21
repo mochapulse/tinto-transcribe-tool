@@ -23,7 +23,7 @@ execute_process(COMMAND "${SANDBOX}" make-job "${TEST_DIR}/speech.wav" OUTPUT_VA
 if(NOT rc EQUAL 0)
   message(FATAL_ERROR "could not create job")
 endif()
-execute_process(COMMAND "${prefix}/tinto" start "${job}" --stage transcribe --foreground --model "${ASR_MODEL}"
+execute_process(COMMAND "${prefix}/tinto" start "${job}" --stage transcribe --foreground --threads 2 --model "${ASR_MODEL}"
   WORKING_DIRECTORY "${TEST_DIR}/hostile cwd" RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 120)
 if(NOT rc EQUAL 0 OR NOT out MATCHES "complete" OR NOT out MATCHES "backend=CPU")
   message(FATAL_ERROR "installed transcription failed (${rc}): ${out} ${err}")

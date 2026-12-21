@@ -128,6 +128,6 @@ elseif(MODE STREQUAL "record")
   if(NOT ASR_MODEL STREQUAL "" AND EXISTS "${ASR_MODEL}")
     # Real inference on file audio: the real whisper model transcribes the recorded speech.
     expect_command(0 "transcribe: job ${id} complete" --models real
-      start ${id} --stage transcribe --foreground --model "${ASR_MODEL}")
+      start ${id} --stage transcribe --foreground --threads 2 --model "${ASR_MODEL}")
   endif()
 endif()
