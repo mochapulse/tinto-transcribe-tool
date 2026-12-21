@@ -5,15 +5,15 @@ index a65cf009..28c8b0e9 100644
 @@ -7,7 +7,10 @@ dl_handle * dl_load_library(const fs::path & path) {
      DWORD old_mode = SetErrorMode(SEM_FAILCRITICALERRORS);
      SetErrorMode(old_mode | SEM_FAILCRITICALERRORS);
-
+ 
 -    HMODULE handle = LoadLibraryW(path.wstring().c_str());
 +    HMODULE handle = path.is_absolute()
 +        ? LoadLibraryExW(path.c_str(), nullptr,
 +                         LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)
 +        : LoadLibraryW(path.c_str());
-
+ 
      SetErrorMode(old_mode);
-
+ 
 diff --git a/include/whisper.h b/include/whisper.h
 index 545084ef..5ea33dea 100644
 --- a/include/whisper.h
@@ -21,7 +21,7 @@ index 545084ef..5ea33dea 100644
 @@ -625,6 +625,9 @@ extern "C" {
                                     int   n_samples,
                                     int   n_processors);
-
+ 
 +    // Name of the primary backend of the initialized default inference state.
 +    WHISPER_API const char * whisper_get_primary_backend(struct whisper_context * ctx);
 +
@@ -104,7 +104,7 @@ index c978b6e6..1442f7b3 100644
 @@ -8100,6 +8114,13 @@ int whisper_full_parallel(
      return ret;
  }
-
+ 
 +const char * whisper_get_primary_backend(struct whisper_context * ctx) {
 +    if (!ctx || !ctx->state || ctx->state->backends.empty()) {
 +        return nullptr;
