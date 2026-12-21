@@ -177,6 +177,7 @@ struct Segment {
   double wav_sec = 0.0;
   std::optional<double> session_sec;
   std::optional<std::int64_t> utc_ms;
+  std::string local_time;  // Preserve the rendered wall time when another process aligns the run.
   std::string text;
 };
 
@@ -186,6 +187,7 @@ json SegmentToJson(const Segment& s) {
               {"wav_sec", s.wav_sec},
               {"session_sec", s.session_sec ? json(*s.session_sec) : json(nullptr)},
               {"utc_ms", s.utc_ms ? json(*s.utc_ms) : json(nullptr)},
+              {"local_time", s.local_time},
               {"text", s.text}};
 }
 
@@ -204,6 +206,7 @@ std::vector<Segment> LoadSegments(const fs::path& file) {
     s.wav_sec = j.value("wav_sec", 0.0);
     if (j.contains("session_sec") && j["session_sec"].is_number()) s.session_sec = j["session_sec"].get<double>();
     if (j.contains("utc_ms") && j["utc_ms"].is_number_integer()) s.utc_ms = j["utc_ms"].get<std::int64_t>();
+    s.local_time = j.value("local_time", std::string());
     s.text = j.value("text", std::string());
     out.push_back(std::move(s));
   }
@@ -214,7 +217,7 @@ std::string MarkdownOf(const std::vector<Segment>& segments) {
   std::ostringstream md;
   md << "# Transcript\n";
   for (const auto& s : segments) {
-    md << "\n## " << time::TranscriptTime(s.wav_sec, s.session_sec, s.utc_ms);
+    md << "\n## " << time::TranscriptTime(s.wav_sec, s.session_sec, s.utc_ms, s.local_time);
     md << "\n\n" << s.text << "\n";
   }
   return md.str();
@@ -505,6 +508,7 @@ TranscribeResult RunTranscribeStage(ITranscriber& transcriber, const TranscribeO
         if (const auto map = TimeMapFromJson(Slurp(jobs::JobDir(id) / "timemap.json"))) {
           s.session_sec = map->SessionSecondsAtWavFrame(done);
           s.utc_ms = map->UtcMsAtWavFrame(done);
+          if (s.utc_ms) s.local_time = time::FormatLocal(*s.utc_ms);
         }
         s.text = text;
         run.segments.push_back(std::move(s));

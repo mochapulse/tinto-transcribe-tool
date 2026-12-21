@@ -123,8 +123,9 @@ AlignResult AlignJob(const std::string& job_id, const std::string& transcribe_ru
       session = s["session_sec"].get<double>();
     if (s.contains("utc_ms") && s["utc_ms"].is_number_integer())
       wall = s["utc_ms"].get<std::int64_t>();
+    const auto local = s.value("local_time", std::string());
     markdown += "\n**[" + Clock(start) + " — " + Clock(end) + "]**\n\n" +
-                time::TranscriptTime(start, session, wall) + "\n\n" +
+                time::TranscriptTime(start, session, wall, local) + "\n\n" +
                 s.value("text", std::string()) + "\n";
   }
   r = Merge(job_id, diarize_run_id, markdown,
