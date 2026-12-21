@@ -22,6 +22,8 @@
 
 - Mark inference errors as stage failures and preserve the last committed checkpoint so resuming
   retries the failed window.
+- Refuse to replace or uninstall tinto while an executable from that installation is running,
+  including workers using another data directory.
 
 ## [0.3.0](https://github.com/mochapulse/tinto-transcribe-tool/compare/v0.2.0...v0.3.0) - 2026-12-20
 
