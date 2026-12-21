@@ -58,6 +58,25 @@ done
 mkdir -p "$TINTO_HOME/jobs/job-1"
 printf 'audio\n' > "$TINTO_HOME/jobs/job-1/audio.wav"
 printf 'text\n' > "$TINTO_HOME/jobs/job-1/transcript.md"
+# A live staged job prevents both replacement and uninstall. A stale PID must
+# not prevent either operation; the jobs view reports that worker as failed.
+cat > "$TINTO_HOME/jobs/job-1/job.json" <<'EOF'
+{"version":1,"tinto_version":"0.3.0","id":"job-1","created":"2026-12-20T00:00:00Z","config":"{}","committed_frames":0,"models":{"transcription":"","diarization":""},"stages":{"record":{"state":"complete","percent":100,"checkpoint":"","error":""},"transcribe":{"state":"running","percent":25,"checkpoint":"","error":""},"diarize":{"state":"pending","percent":0,"checkpoint":"","error":""}}}
+EOF
+printf '%s\n' "$$" > "$TINTO_HOME/jobs/job-1/transcribe.pid"
+active_data=$(cd "$TINTO_HOME" && find . -type f -exec sha256sum {} + | sort)
+if install_pkg new >"$scratch/active-replace.out" 2>&1; then fail 'replacement accepted a live job'; fi
+if bash "$installer" --uninstall --prefix "$prefix" >"$scratch/active-uninstall.out" 2>&1; then
+  fail 'uninstall accepted a live job'
+fi
+for operation in active-replace active-uninstall; do
+  grep -q 'active installation' "$scratch/$operation.out" || fail "active guard did not explain $operation"
+done
+[[ -f "$prefix/lib/tinto/old-only.txt" && -L "$prefix/bin/tinto" ]] ||
+  fail 'the active guard changed the installation'
+expect "$(cd "$TINTO_HOME" && find . -type f -exec sha256sum {} + | sort)" "$active_data" \
+  'the active guard changed the data'
+printf '0\n' > "$TINTO_HOME/jobs/job-1/transcribe.pid"
 before=$(cd "$TINTO_HOME" && find . -type f -exec sha256sum {} + | sort)
 
 # Update: every file of the old version is gone, the new ones are there, data is untouched.
@@ -90,6 +109,25 @@ bash "$installer" --uninstall --prefix "$prefix" >"$scratch/uninstall-broken.out
 [[ ! -e "$prefix/lib/tinto" ]] || fail 'uninstall without tinto left the folder behind'
 expect "$(cd "$TINTO_HOME" && find . -type f -exec sha256sum {} + | sort)" "$before" \
   'the data folder changed during the uninstall without tinto'
+
+# A pre-staged-jobs executable rejects jobs and uses the exit code of bare status.
+mkdir -p "$prefix/lib/tinto"
+cat > "$prefix/lib/tinto/tinto" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in
+  'jobs --json') echo 'legacy usage' >&2; exit 2 ;;
+  status) [[ ${TINTO_TEST_LEGACY_ACTIVE:-0} == 1 ]] ;;
+  *) exit 2 ;;
+esac
+EOF
+chmod +x "$prefix/lib/tinto/tinto"
+if TINTO_TEST_LEGACY_ACTIVE=1 bash "$installer" --uninstall --prefix "$prefix" >"$scratch/legacy.out" 2>&1; then
+  fail 'uninstall accepted an active legacy worker'
+fi
+grep -q 'active installation' "$scratch/legacy.out" || fail 'legacy guard did not explain the refusal'
+if grep -q 'legacy usage' "$scratch/legacy.out"; then fail 'legacy guard leaked usage output'; fi
+bash "$installer" --uninstall --prefix "$prefix"
+[[ ! -e "$prefix/lib/tinto" ]] || fail 'inactive legacy executable prevented uninstall'
 
 # A TINTO_HOME inside the install folder is refused for install, update and uninstall.
 inner="$prefix/lib/tinto/data"
