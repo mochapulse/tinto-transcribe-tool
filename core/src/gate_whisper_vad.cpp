@@ -126,7 +126,7 @@ class WhisperVadGate final : public IGate {
  private:
   static whisper_vad_context* LoadContext(const std::string& vad_model_path) {
     if (vad_model_path.empty()) return nullptr;
-    LoadWhisperBackends();
+    LoadWhisperCpuBackend();
     const whisper_vad_context_params cparams = whisper_vad_default_context_params();
     return whisper_vad_init_from_file_with_params(vad_model_path.c_str(), cparams);
   }

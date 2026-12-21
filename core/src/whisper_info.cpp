@@ -18,43 +18,58 @@ namespace tinto {
 
 #ifdef TINTO_GGML_BACKEND_DL
 namespace {
-void LoadModules(bool use_cuda) {
-    std::filesystem::path directory;
+void LoadModule(const char* name) {
+  std::filesystem::path directory;
 #ifdef _WIN32
-    HMODULE module = nullptr;
-    wchar_t path[32768];
-    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                           reinterpret_cast<LPCWSTR>(&ggml_backend_load), &module)) {
-      const DWORD length = GetModuleFileNameW(module, path, 32768);
-      if (length && length < 32768) directory = std::filesystem::path(path).parent_path();
-    }
-    const char* cpu = "ggml-cpu.dll";
-    const char* cuda = "ggml-cuda.dll";
+  HMODULE module = nullptr;
+  wchar_t path[32768];
+  if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                         reinterpret_cast<LPCWSTR>(&ggml_backend_load), &module)) {
+    const DWORD length = GetModuleFileNameW(module, path, 32768);
+    if (length && length < 32768) directory = std::filesystem::path(path).parent_path();
+  }
 #else
-    Dl_info info{};
-    if (dladdr(reinterpret_cast<void*>(&ggml_backend_load), &info) && info.dli_fname)
-      directory = std::filesystem::path(info.dli_fname).parent_path();
-    const char* cpu = "libggml-cpu.so";
-    const char* cuda = "libggml-cuda.so";
+  Dl_info info{};
+  if (dladdr(reinterpret_cast<void*>(&ggml_backend_load), &info) && info.dli_fname)
+    directory = std::filesystem::path(info.dli_fname).parent_path();
 #endif
-    if (directory.empty()) return;
-    for (const char* name : {cpu, cuda}) {
-      if (name == cuda && !use_cuda) continue;
-      const auto path = directory / name;
-      if (std::filesystem::is_regular_file(path)) ggml_backend_load(path.string().c_str());
-    }
+  if (!directory.is_absolute()) return;
+  const auto path = directory / name;
+  std::error_code error;
+  if (std::filesystem::is_regular_file(path, error)) ggml_backend_load(path.string().c_str());
 }
-}
+
+#ifdef _WIN32
+constexpr char kCpuModule[] = "ggml-cpu.dll";
+constexpr char kCudaModule[] = "ggml-cuda.dll";
+#else
+constexpr char kCpuModule[] = "libggml-cpu.so";
+constexpr char kCudaModule[] = "libggml-cuda.so";
 #endif
-void LoadWhisperBackendsForProbe() {
-#ifdef TINTO_GGML_BACKEND_DL
-  LoadModules(true);
+}  // namespace
 #endif
-}
-void LoadWhisperBackends() {
+
+void LoadWhisperCpuBackend() {
 #ifdef TINTO_GGML_BACKEND_DL
   static std::once_flag loaded;
-  std::call_once(loaded, [] { LoadModules(ProbeWhisperCudaIsolated().available); });
+  std::call_once(loaded, [] { LoadModule(kCpuModule); });
+#endif
+}
+
+void LoadWhisperBackendsForProbe() {
+  LoadWhisperCpuBackend();
+#ifdef TINTO_GGML_BACKEND_DL
+  LoadModule(kCudaModule);
+#endif
+}
+
+void LoadWhisperBackends() {
+  LoadWhisperCpuBackend();
+#ifdef TINTO_GGML_BACKEND_DL
+  static std::once_flag checked;
+  std::call_once(checked, [] {
+    if (ProbeWhisperCudaIsolated().available) LoadModule(kCudaModule);
+  });
 #endif
 }
 

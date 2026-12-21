@@ -8,6 +8,7 @@
 #include <fstream>
 #include <sstream>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "json.hpp"
@@ -377,6 +378,7 @@ TranscribeResult RunTranscribeStage(ITranscriber& transcriber, const TranscribeO
   if (job->transcribe.state == JobState::kComplete) {
     result.state = JobState::kComplete;
     result.percent = 100.0;
+    result.backend = job->transcribe.backend;
     if (const auto cp = ParseCheckpoint(job->transcribe.checkpoint)) {
       result.run_id = cp->run;
       result.frames_done = cp->frames;
@@ -479,6 +481,7 @@ TranscribeResult RunTranscribeStage(ITranscriber& transcriber, const TranscribeO
   }
   result.run_id = run.id;
   result.frames_done = done;
+  if (resumed) result.backend = job->transcribe.backend;
   double percent = job->transcribe.percent;
   const auto publish = [&](double p) {
     percent = p;
@@ -488,6 +491,7 @@ TranscribeResult RunTranscribeStage(ITranscriber& transcriber, const TranscribeO
   publish(percent);
   if (!jobs::UpdateJob(id, [&](Job& j) {
         if (!opt.model_id.empty()) j.transcription_model = opt.model_id;
+        j.transcribe.backend = result.backend;
         j.transcribe.checkpoint = CheckpointText({done, run.id});
         return true;
       })) {
@@ -557,11 +561,13 @@ TranscribeResult RunTranscribeStage(ITranscriber& transcriber, const TranscribeO
       if (!jobs::UpdateJob(id, [&](Job& j) {
             j.transcribe.checkpoint = CheckpointText({done, run.id});
             j.transcribe.percent = next;
+            j.transcribe.backend = tx.backend;
             return true;
           })) {
         return failed("job.json cannot be updated");
       }
       result.frames_done = done;
+      result.backend = std::move(tx.backend);
       publish(next);
       continue;
     }

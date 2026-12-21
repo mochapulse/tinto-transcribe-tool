@@ -11,6 +11,7 @@
 #include <iostream>
 #include <mutex>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -62,8 +63,10 @@ class FakeTranscriber : public ITranscriber {
     if (on_call) on_call(first, last);
     Transcript t;
     t.text = "w" + std::to_string(first) + "-" + std::to_string(last);
+    t.backend = backend;
     return t;
   }
+  std::string backend = "CPU";
   std::mutex m;
   std::vector<long> starts;
   bool saw_sentinel = false;
@@ -319,6 +322,38 @@ void TestCorruptWav() {
   }
 }
 
+void TestInferenceFailureKeepsCheckpoint() {
+  const auto id = NewJob(kTotal, JobState::kComplete);
+  MakeAudio(id, kTotal);
+  FakeTranscriber failing;
+  failing.backend = "CUDA0";
+  failing.on_call = [](long first, long) {
+    if (first > 0) throw std::runtime_error("backend rejected the window");
+  };
+  const auto failed = RunTranscribeStage(failing, Opts(id));
+  Check(failed.state == JobState::kFailed &&
+            failed.error.find("backend rejected the window") != std::string::npos,
+        "inference failure is visible: " + failed.error);
+  Check(failed.frames_done == kWindow && failed.backend == "CUDA0",
+        "failed inference leaves the last completed window and backend intact");
+  const auto job = jobs::LoadJob(id);
+  Check(job && job->transcribe.state == JobState::kFailed &&
+            job->transcribe.backend == "CUDA0" && job->transcribe.error == failed.error,
+        "detached status can read the committed backend and error");
+  Check(SegmentsOf(id, failed.run_id).size() == 1, "failed window did not write any segments");
+
+  FakeTranscriber cpu;
+  const auto resumed = RunTranscribeStage(cpu, Opts(id));
+  Check(resumed.state == JobState::kComplete && resumed.run_id == failed.run_id &&
+            resumed.backend == "CPU",
+        "explicit retry completes the same run and reports the last backend");
+  Check(!cpu.starts.empty() && cpu.starts.front() == kWindow,
+        "retry transcribes the failed window without skipping frames");
+  const auto completed = jobs::LoadJob(id);
+  Check(completed && completed->transcribe.backend == "CPU",
+        "job status reports the backend that completed the last window");
+}
+
 void TestLockAndRecordFailure() {
   const auto id = NewJob(kTotal, JobState::kComplete);
   MakeAudio(id, kTotal);
@@ -357,6 +392,7 @@ int main(int argc, char** argv) {
   TestNeverPastWatermark();
   TestCorruptWav();
   TestLockAndRecordFailure();
+  TestInferenceFailureKeepsCheckpoint();
   if (failures == 0) std::cout << "transcribe-stage: all checks passed\n";
   return failures == 0 ? 0 : 1;
 }

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <exception>
 #include <iterator>
 #include <fstream>
 #include <ostream>
@@ -370,7 +371,9 @@ constexpr const char* kProbeLanguage = "es";
 class WhisperProbeRunner : public IProbeRunner {
  public:
   explicit WhisperProbeRunner(const Profile& hw) : device_(hw.accel == "cpu" ? "cpu" : "gpu") {}
-  bool Supports(const std::string& device) const override { return device == device_; }
+  bool Supports(const std::string& device) const override {
+    return device == "cpu" || device == device_;
+  }
   bool Measure(const fs::path& model, const fs::path& clip, const std::string& device, double& rtf,
                std::string& error) override {
     if (!Supports(device)) {
@@ -381,12 +384,22 @@ class WhisperProbeRunner : public IProbeRunner {
     if (!ReadClip(clip, samples, error)) return false;
     // The table's reference RTFs were measured with a fixed language (the benchmark runner uses "es");
     // "auto" adds a language-detection pass per window and inflated the probe RTF by about 1.8x.
-    auto transcriber = MakeWhisperTranscriber(model.string(), kProbeLanguage, 0);
-    const auto start = std::chrono::steady_clock::now();
-    const auto transcript =
-        transcriber->Transcribe(samples.data(), samples.size(), 16000, [] { return false; });
-    const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - start;
-    return ProbeRtf(transcript, elapsed.count(), samples.size() / 16000.0, rtf, error);
+    try {
+      const bool use_gpu = device == "gpu";
+      auto transcriber = MakeWhisperTranscriber(model.string(), kProbeLanguage, 0, use_gpu);
+      const auto start = std::chrono::steady_clock::now();
+      const auto transcript =
+          transcriber->Transcribe(samples.data(), samples.size(), 16000, [] { return false; });
+      const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - start;
+      if (use_gpu && (transcript.backend.empty() || transcript.backend == "CPU")) {
+        error = "the probe did not use a GPU backend";
+        return false;
+      }
+      return ProbeRtf(transcript, elapsed.count(), samples.size() / 16000.0, rtf, error);
+    } catch (const std::exception& e) {
+      error = e.what();
+      return false;
+    }
   }
 
  private:

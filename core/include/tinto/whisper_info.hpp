@@ -9,7 +9,8 @@ namespace tinto {
 // an empty string when built without whisper (TINTO_WITH_WHISPER off).
 std::string WhisperBuildInfo();
 
-// Load optional ggml backend modules once before creating Whisper contexts.
+// Load ggml backends once before creating Whisper contexts.
+void LoadWhisperCpuBackend();
 void LoadWhisperBackends();
 void LoadWhisperBackendsForProbe();
 

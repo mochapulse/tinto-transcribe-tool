@@ -149,6 +149,7 @@ int StartOrResume(tinto::app::App& app, const std::string& verb,
               << " run=" << result.run_id;
     if (args.request.stage == Stage::kTranscribe) {
       std::cout << " progress=" << Percent(result.percent, 1);
+      if (!result.backend.empty()) std::cout << " backend=" << result.backend;
     }
     std::cout << "\n";
   }
@@ -225,6 +226,7 @@ int Status(tinto::app::App& app, const std::vector<std::string>& args, bool json
     }
     if (v.pid > 0) std::cout << " (PID " << v.pid << ")";
     if (!v.model.empty()) std::cout << " model=" << v.model;
+    if (!v.backend.empty()) std::cout << " backend=" << v.backend;
     if (!v.error.empty()) std::cout << " - " << v.error;
     if ((v.state == "failed" || v.state == "paused") && stage != Stage::kRecord) {
       std::cout << " (resume: tinto resume " << job.id << " --stage "

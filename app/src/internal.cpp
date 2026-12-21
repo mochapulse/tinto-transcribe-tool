@@ -84,6 +84,7 @@ StageView ViewOf(const tinto::Job& job, tinto::Stage stage) {
   v.state = tinto::ToString(s.state);
   v.percent = s.percent;
   v.error = s.error;
+  v.backend = s.backend;
   if (s.state == tinto::JobState::kRunning) {
     if (tinto::jobs::IsStageWorkerAlive(job.id, stage)) {
       v.pid = tinto::jobs::ReadStagePid(job.id, stage);

@@ -53,6 +53,7 @@ struct StageView {
   bool interrupted = false;  // job.json says running but the worker process is gone
   std::int32_t pid = 0;      // live worker, else 0
   std::string model;         // model the stage ran with; empty when none
+  std::string backend;       // transcribe: primary backend of the last committed window
 };
 
 struct JobSummary {
@@ -122,6 +123,7 @@ struct StageResult {
   bool ran = false;
   std::string state;   // state after the run
   std::string run_id;  // run produced or resumed
+  std::string backend; // transcribe: primary backend of the last committed window
   double percent = 0.0;
   bool recorded = false;  // record stage: the recording ended
   std::string job_id;

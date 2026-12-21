@@ -34,7 +34,8 @@ json Out(const Outcome& v) {
 
 json Out(const StageView& v) {
   return {{"state", v.state}, {"percent", v.percent}, {"error", v.error},
-          {"interrupted", v.interrupted}, {"pid", v.pid}, {"model", v.model}};
+          {"interrupted", v.interrupted}, {"pid", v.pid}, {"model", v.model},
+          {"backend", v.backend}};
 }
 
 json Out(const JobSummary& v) {
@@ -147,6 +148,7 @@ std::string ToJson(const StageResult& v) {
   return Dump({{"outcome", Out(v.outcome)}, {"job_id", v.job_id}, {"launch", LaunchName(v.launch)},
                {"worker_pid", v.worker_pid}, {"log_path", v.log_path}, {"ran", v.ran},
                {"state", v.state}, {"run_id", v.run_id}, {"percent", v.percent},
+               {"backend", v.backend},
                {"recorded", v.recorded}});
 }
 

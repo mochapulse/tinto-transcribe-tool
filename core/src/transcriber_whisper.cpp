@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <utility>
@@ -32,11 +33,20 @@ struct Cancellation {
 
 class WhisperTranscriber final : public ITranscriber {
  public:
-  WhisperTranscriber(const std::string& model_path, std::string lang, int threads)
+  WhisperTranscriber(const std::string& model_path, std::string lang, int threads, bool use_gpu)
       : lang_(std::move(lang)), threads_(ResolveThreads(threads)) {
-    LoadWhisperBackends();
-    ctx_ = whisper_init_from_file_with_params(model_path.c_str(),
-                                              whisper_context_default_params());
+    try {
+      if (use_gpu) {
+        LoadWhisperBackends();
+      } else {
+        LoadWhisperCpuBackend();
+      }
+      auto params = whisper_context_default_params();
+      params.use_gpu = use_gpu;
+      ctx_ = whisper_init_from_file_with_params(model_path.c_str(), params);
+    } catch (const std::exception& e) {
+      init_error_ = e.what();
+    }
   }
 
   ~WhisperTranscriber() override {
@@ -55,7 +65,11 @@ class WhisperTranscriber final : public ITranscriber {
     (void)sample_rate;
 
     Transcript result;
-    if (ctx_ == nullptr || samples == nullptr || count == 0) {
+    if (ctx_ == nullptr) {
+      throw std::runtime_error(init_error_.empty() ? "could not initialize the Whisper model"
+                                                   : init_error_);
+    }
+    if (samples == nullptr || count == 0) {
       return result;
     }
     Cancellation cancellation{should_cancel};
@@ -79,7 +93,10 @@ class WhisperTranscriber final : public ITranscriber {
 
     const int status = whisper_full(ctx_, params, samples, static_cast<int>(count));
     result.interrupted = cancellation.interrupted.load(std::memory_order_relaxed);
-    if (status != 0 && !result.interrupted) return result;
+    if (status != 0 && !result.interrupted) {
+      throw std::runtime_error("Whisper inference failed (code " + std::to_string(status) + ")");
+    }
+    if (const char* backend = whisper_get_primary_backend(ctx_)) result.backend = backend;
 
     // On cancellation Whisper can still have complete segments from this call.
     const int n_segments = whisper_full_n_segments(ctx_);
@@ -113,6 +130,7 @@ class WhisperTranscriber final : public ITranscriber {
 
   whisper_context* ctx_ = nullptr;
   std::string lang_;
+  std::string init_error_;
   int threads_;
 };
 
@@ -120,8 +138,8 @@ class WhisperTranscriber final : public ITranscriber {
 
 std::unique_ptr<ITranscriber> MakeWhisperTranscriber(const std::string& model_path,
                                                      const std::string& lang,
-                                                     int threads) {
-  return std::make_unique<WhisperTranscriber>(model_path, lang, threads);
+                                                     int threads, bool use_gpu) {
+  return std::make_unique<WhisperTranscriber>(model_path, lang, threads, use_gpu);
 }
 
 }  // namespace tinto
