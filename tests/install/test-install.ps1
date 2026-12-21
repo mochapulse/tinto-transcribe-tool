@@ -235,20 +235,27 @@ class LegacyTintoFixture {
         Fail "inactive legacy executable prevented uninstall: $($r.Output)"
     }
 
-    # A TINTO_HOME inside the install folder is refused for install, update and uninstall.
+    # Refuse data inside the install directory, including paths through a junction
+    # and an as-yet-uncreated data home whose ancestor resolves there.
     $inner = Join-Path $installDir 'data'
     New-Item -ItemType Directory -Path $inner -Force | Out-Null
-    Set-Content -LiteralPath (Join-Path $inner 'keep.txt') -Value 'keep'
+    $sentinel = Join-Path $inner 'keep.txt'
+    Set-Content -LiteralPath $sentinel -Value 'keep'
+    $aliasInner = Join-Path $aliasPrefix 'tinto\data'
     $savedHome = $env:TINTO_HOME
     try {
-        $env:TINTO_HOME = $inner
-        foreach ($arguments in @(@('-Minimal', '-Package', $newZip), @('-Uninstall'))) {
-            $r = Invoke-Installer (@('-Prefix', $prefix) + $arguments)
-            if ($r.Code -eq 0) { Fail "installer accepted a TINTO_HOME inside the install folder ($arguments)" }
-            if ($r.Output -notmatch 'TINTO_HOME' -or $r.Output -notmatch [regex]::Escape($installDir)) {
-                Fail "the refusal does not name TINTO_HOME and the install folder: $($r.Output)"
+        foreach ($candidateHome in $inner, $aliasInner, (Join-Path $aliasInner 'not yet created\home')) {
+            $env:TINTO_HOME = $candidateHome
+            foreach ($arguments in @(@('-Minimal', '-Package', $newZip), @('-Uninstall'))) {
+                $r = Invoke-Installer (@('-Prefix', $prefix) + $arguments)
+                if ($r.Code -eq 0 -or $r.Output -notmatch 'TINTO_HOME' -or
+                    $r.Output -notmatch [regex]::Escape($installDir)) {
+                    Fail "installer accepted or misreported a TINTO_HOME inside the install folder: $($r.Output)"
+                }
+                if (-not (Test-Path -LiteralPath $sentinel)) {
+                    Fail "data was removed through $candidateHome"
+                }
             }
-            if (-not (Test-Path -LiteralPath (Join-Path $inner 'keep.txt'))) { Fail "data was removed ($arguments)" }
         }
     } finally { $env:TINTO_HOME = $savedHome }
     Remove-Item -LiteralPath $installDir -Recurse -Force
