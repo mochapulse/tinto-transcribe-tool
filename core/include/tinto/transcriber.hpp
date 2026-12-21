@@ -20,6 +20,7 @@ struct Transcript {
   std::string text;            // full text of this window
   std::vector<Token> tokens;   // optional word-level timing
   bool interrupted = false;   // cancellation left part of the window unfinished
+  std::string backend;        // initialized inference backend, when known
 };
 
 using CancelTranscription = std::function<bool()>;
@@ -29,6 +30,7 @@ class ITranscriber {
   virtual ~ITranscriber() = default;
 
   // Transcribe a window of mono audio. Poll cancellation at backend checkpoints.
+  // Throw on an inference error so callers do not commit an unfinished window.
   virtual Transcript Transcribe(const float* samples, std::size_t count,
                                 std::uint32_t sample_rate,
                                 const CancelTranscription& should_cancel) = 0;

@@ -77,6 +77,7 @@ SetupResult App::Setup(const SetupRequest& request, const Progress& progress) {
   std::ostream& log = progress.log ? *progress.log : discarded;
   tinto::paths::ensure_layout();
   tinto::Profile p = tinto::DetectAndDecide();
+  if (services_.cuda_probe) result.cuda = services_.cuda_probe();
   if (!request.skip_models) {
     tinto::CalibrateOptions options;
     options.lazy = request.lazy;

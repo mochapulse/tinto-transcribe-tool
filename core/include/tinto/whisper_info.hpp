@@ -9,4 +9,19 @@ namespace tinto {
 // an empty string when built without whisper (TINTO_WITH_WHISPER off).
 std::string WhisperBuildInfo();
 
+// Load ggml backends once before creating Whisper contexts.
+void LoadWhisperCpuBackend();
+void LoadWhisperBackends();
+void LoadWhisperBackendsForProbe();
+
 }  // namespace tinto
+
+namespace tinto {
+struct CudaProbeResult {
+  bool available = false;
+  std::string reason;
+};
+CudaProbeResult ProbeWhisperCudaIsolated();
+// Called only by the isolated probe helper.
+bool ProbeWhisperCudaInProcess();
+}

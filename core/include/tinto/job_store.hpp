@@ -1,7 +1,8 @@
 #pragma once
 
-#include <chrono>
+#include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -10,17 +11,21 @@
 #include "tinto/job.hpp"
 
 // On-disk job store under <TINTO_HOME or ~/.tinto>/jobs/<id>/: atomic job.json
-// writes, unique sortable job IDs, and a cross-process advisory lock per stage.
+// writes, unique job IDs, and a cross-process advisory lock per stage.
 namespace tinto::jobs {
 
 std::filesystem::path JobsDir();                          // <home>/jobs
 std::filesystem::path JobDir(const std::string& id);      // <home>/jobs/<id>
 std::filesystem::path JobFile(const std::string& id);     // <home>/jobs/<id>/job.json
 
-// "<UTC YYYYMMDDTHHMMSSZ>-<8 hex random>": unique and sorts by creation time
-// (lexicographic order == chronological order, ties broken randomly).
-std::string NewJobId(std::chrono::system_clock::time_point now =
-                         std::chrono::system_clock::now());
+// Atomically reserve a directory named after its actual local creation time.
+struct Reservation {
+  std::string id;
+  std::int64_t utc_ms;
+};
+std::optional<Reservation> ReserveTimestampDirectory(
+    const std::filesystem::path& parent, const std::function<std::int64_t()>& now);
+std::optional<Reservation> ReserveTimestampDirectory(const std::filesystem::path& parent);
 
 // Write `content` to `path` atomically: write and flush `TempPathFor(path)`,
 // then rename over `path`. On any failure returns false and leaves the previous

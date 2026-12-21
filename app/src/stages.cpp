@@ -98,6 +98,7 @@ StageResult RunTranscribeWorker(IModelFactory& models, const StageRequest& reque
   result.state = tinto::ToString(run.state);
   result.run_id = run.run_id;
   result.percent = run.percent;
+  result.backend = run.backend;
   if (run.state == tinto::JobState::kFailed) {
     result.outcome = Failure("transcribe: " + run.error);
   }

@@ -41,6 +41,7 @@ struct StageStatus {
   double percent = 0.0;       // 0..100
   std::string checkpoint;     // opaque, stage-specific resume marker
   std::string error;          // last failure message; empty when none
+  std::string backend;        // transcribe: primary backend of the last committed window
 };
 
 struct Job {

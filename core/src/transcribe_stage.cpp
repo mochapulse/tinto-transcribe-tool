@@ -4,10 +4,10 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
-#include <ctime>
 #include <fstream>
 #include <sstream>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "json.hpp"
@@ -15,6 +15,7 @@
 #include "tinto/job_store.hpp"
 #include "tinto/job_update.hpp"
 #include "tinto/timemap.hpp"
+#include "tinto/timestamp.hpp"
 #include "tinto/version.hpp"
 
 namespace tinto {
@@ -177,41 +178,9 @@ struct Segment {
   double wav_sec = 0.0;
   std::optional<double> session_sec;
   std::optional<std::int64_t> utc_ms;
+  std::string local_time;  // Preserve the rendered wall time when another process aligns the run.
   std::string text;
 };
-
-std::string UtcNow() {
-  const std::time_t t = std::time(nullptr);
-  std::tm tm{};
-#ifdef _WIN32
-  gmtime_s(&tm, &t);
-#else
-  gmtime_r(&t, &tm);
-#endif
-  char buf[32];
-  std::strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%SZ", &tm);
-  return buf;
-}
-
-std::string FormatClock(std::int64_t utc_ms) {
-  const std::time_t t = static_cast<std::time_t>(utc_ms / 1000);
-  std::tm tm{};
-#ifdef _WIN32
-  gmtime_s(&tm, &t);
-#else
-  gmtime_r(&t, &tm);
-#endif
-  char buf[16];
-  std::strftime(buf, sizeof(buf), "%H:%M:%S", &tm);
-  return buf;
-}
-
-std::string FormatOffset(double seconds) {
-  const long total = std::lround(seconds);
-  char buf[32];
-  std::snprintf(buf, sizeof(buf), "%02ld:%02ld", total / 60, total % 60);
-  return buf;
-}
 
 json SegmentToJson(const Segment& s) {
   return json{{"start_frame", s.start_frame},
@@ -219,6 +188,7 @@ json SegmentToJson(const Segment& s) {
               {"wav_sec", s.wav_sec},
               {"session_sec", s.session_sec ? json(*s.session_sec) : json(nullptr)},
               {"utc_ms", s.utc_ms ? json(*s.utc_ms) : json(nullptr)},
+              {"local_time", s.local_time},
               {"text", s.text}};
 }
 
@@ -237,6 +207,7 @@ std::vector<Segment> LoadSegments(const fs::path& file) {
     s.wav_sec = j.value("wav_sec", 0.0);
     if (j.contains("session_sec") && j["session_sec"].is_number()) s.session_sec = j["session_sec"].get<double>();
     if (j.contains("utc_ms") && j["utc_ms"].is_number_integer()) s.utc_ms = j["utc_ms"].get<std::int64_t>();
+    s.local_time = j.value("local_time", std::string());
     s.text = j.value("text", std::string());
     out.push_back(std::move(s));
   }
@@ -247,13 +218,7 @@ std::string MarkdownOf(const std::vector<Segment>& segments) {
   std::ostringstream md;
   md << "# Transcript\n";
   for (const auto& s : segments) {
-    md << "\n## ";
-    if (s.session_sec) {
-      md << FormatOffset(*s.session_sec) << " into the meeting";
-    } else {
-      md << FormatOffset(s.wav_sec) << " of audio";
-    }
-    if (s.utc_ms) md << " (" << FormatClock(*s.utc_ms) << " UTC)";
+    md << "\n## " << time::TranscriptTime(s.wav_sec, s.session_sec, s.utc_ms, s.local_time);
     md << "\n\n" << s.text << "\n";
   }
   return md.str();
@@ -377,6 +342,7 @@ TranscribeResult RunTranscribeStage(ITranscriber& transcriber, const TranscribeO
   if (job->transcribe.state == JobState::kComplete) {
     result.state = JobState::kComplete;
     result.percent = 100.0;
+    result.backend = job->transcribe.backend;
     if (const auto cp = ParseCheckpoint(job->transcribe.checkpoint)) {
       result.run_id = cp->run;
       result.frames_done = cp->frames;
@@ -441,23 +407,28 @@ TranscribeResult RunTranscribeStage(ITranscriber& transcriber, const TranscribeO
                                           return s.start_frame >= checkpoint->frames;
                                         }),
                          run.segments.end());
+      // A resumed legacy run is still mutable. Localize its committed UTC-only
+      // headings before publishing the rebuilt transcript with its new windows.
+      for (auto& segment : run.segments) {
+        if (segment.local_time.empty() && segment.utc_ms)
+          segment.local_time = time::FormatLocal(*segment.utc_ms);
+      }
       done = checkpoint->frames;
       resumed = true;
     }
   }
   if (!resumed) {
-    run.id = jobs::NewJobId();
+    const auto reservation = jobs::ReserveTimestampDirectory(transcribe_dir);
+    if (!reservation) return failed("cannot reserve a new run under " + transcribe_dir.string());
+    run.id = reservation->id;
     run.dir = transcribe_dir / run.id;
-    std::error_code ec;
-    fs::create_directories(run.dir, ec);
-    if (ec) return failed("cannot create " + run.dir.string());
     run.meta = json{{"version", kRunFormatVersion},
                     {"run_id", run.id},
                     {"job_id", id},
                     {"model", opt.model_id},
                     {"settings", opt.settings},
                     {"tinto_version", kVersion},
-                    {"started", UtcNow()},
+                    {"started", time::FormatUtc(reservation->utc_ms)},
                     {"finished", nullptr},
                     {"state", "running"},
                     {"audio_sha256", nullptr},
@@ -479,6 +450,7 @@ TranscribeResult RunTranscribeStage(ITranscriber& transcriber, const TranscribeO
   }
   result.run_id = run.id;
   result.frames_done = done;
+  if (resumed) result.backend = job->transcribe.backend;
   double percent = job->transcribe.percent;
   const auto publish = [&](double p) {
     percent = p;
@@ -488,6 +460,7 @@ TranscribeResult RunTranscribeStage(ITranscriber& transcriber, const TranscribeO
   publish(percent);
   if (!jobs::UpdateJob(id, [&](Job& j) {
         if (!opt.model_id.empty()) j.transcription_model = opt.model_id;
+        j.transcribe.backend = result.backend;
         j.transcribe.checkpoint = CheckpointText({done, run.id});
         return true;
       })) {
@@ -545,6 +518,7 @@ TranscribeResult RunTranscribeStage(ITranscriber& transcriber, const TranscribeO
         if (const auto map = TimeMapFromJson(Slurp(jobs::JobDir(id) / "timemap.json"))) {
           s.session_sec = map->SessionSecondsAtWavFrame(done);
           s.utc_ms = map->UtcMsAtWavFrame(done);
+          if (s.utc_ms) s.local_time = time::FormatLocal(*s.utc_ms);
         }
         s.text = text;
         run.segments.push_back(std::move(s));
@@ -557,11 +531,13 @@ TranscribeResult RunTranscribeStage(ITranscriber& transcriber, const TranscribeO
       if (!jobs::UpdateJob(id, [&](Job& j) {
             j.transcribe.checkpoint = CheckpointText({done, run.id});
             j.transcribe.percent = next;
+            j.transcribe.backend = tx.backend;
             return true;
           })) {
         return failed("job.json cannot be updated");
       }
       result.frames_done = done;
+      result.backend = std::move(tx.backend);
       publish(next);
       continue;
     }
@@ -581,7 +557,7 @@ TranscribeResult RunTranscribeStage(ITranscriber& transcriber, const TranscribeO
   run.meta["audio_sha256"] = final_sha;
   run.meta["audio_frames"] = done;
   run.meta["state"] = "complete";
-  run.meta["finished"] = UtcNow();
+  run.meta["finished"] = time::FormatUtc(time::NowMs());
   if (!run.WriteOutputs() || !run.WriteMeta()) {
     return failed("cannot write the run files in " + run.dir.string());
   }

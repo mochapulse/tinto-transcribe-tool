@@ -6,7 +6,10 @@ cmake_minimum_required(VERSION 3.19)
 # Inputs: BUILD_DIR, CONFIG, TEST_DIR, SHARED_LIBS (a shared build leaves its libraries in the build
 # tree, so the installed executable is only run for the static packaged configuration).
 file(REMOVE_RECURSE "${TEST_DIR}")
-set(prefix "${TEST_DIR}/prefix")
+set(prefix "${TEST_DIR}/prefix with spaces")
+if(WIN32 AND BACKEND_DL)
+  set(prefix "${prefix}-日本ñ")
+endif()
 execute_process(COMMAND "${CMAKE_COMMAND}" --install "${BUILD_DIR}" --config "${CONFIG}"
   --prefix "${prefix}" --component TintoRuntime
   RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE out)
@@ -17,7 +20,28 @@ if(NOT EXISTS "${prefix}/bench-table.json")
   message(FATAL_ERROR "the TintoRuntime component does not install bench-table.json")
 endif()
 
-if(SHARED_LIBS)
+if(BACKEND_DL)
+  if(WIN32)
+    set(cpu_module "${prefix}/ggml-cpu.dll")
+  else()
+    set(cpu_module "${prefix}/lib/libggml-cpu.so")
+  endif()
+  if(NOT EXISTS "${cpu_module}")
+    message(FATAL_ERROR "the TintoRuntime component does not install the CPU backend module")
+  endif()
+  if(WIN32)
+    # The helper must load ggml from this prefix even when CUDA is unavailable.
+    execute_process(COMMAND "${prefix}/tinto-cuda-probe.exe"
+      RESULT_VARIABLE probe_result OUTPUT_VARIABLE probe_log ERROR_VARIABLE probe_log
+      ENCODING UTF-8 TIMEOUT 20)
+    if((NOT probe_result STREQUAL "0" AND NOT probe_result STREQUAL "1")
+        OR NOT probe_log MATCHES "loaded CPU backend from")
+      message(FATAL_ERROR "installed probe failed in a Unicode prefix (${probe_result}): ${probe_log}")
+    endif()
+  endif()
+endif()
+
+if(SHARED_LIBS AND NOT BACKEND_DL)
   message(STATUS "shared build: the bench table is installed; running the installed tinto is skipped")
   file(REMOVE_RECURSE "${TEST_DIR}")
   return()

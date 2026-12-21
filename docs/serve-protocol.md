@@ -26,8 +26,8 @@ There is no compatibility layer. A client built for another `tinto` version must
 Call `protocol_version` first:
 
 ```json
-{"jsonrpc":"2.0","id":1,"method":"protocol_version","params":{"version":"0.3.0","schema_version":1}}
-{"jsonrpc":"2.0","id":1,"result":{"schema_version":1,"version":"0.3.0"}}
+{"jsonrpc":"2.0","id":1,"method":"protocol_version","params":{"version":"0.3.1","schema_version":1}}
+{"jsonrpc":"2.0","id":1,"result":{"schema_version":1,"version":"0.3.1"}}
 ```
 
 `version` is the content of the `VERSION` file the server was built from and `schema_version` is
@@ -36,7 +36,7 @@ given and different from the server's, the response is the `version_mismatch` er
 with the server's `version` and `schema_version` in `error.data`:
 
 ```json
-{"jsonrpc":"2.0","id":1,"error":{"code":-32010,"message":"this client was built for another tinto version (server: tinto 0.3.0, schema 1); there is no compatibility layer, install the matching version","data":{"name":"version_mismatch","version":"0.3.0","schema_version":1}}}
+{"jsonrpc":"2.0","id":1,"error":{"code":-32010,"message":"this client was built for another tinto version (server: tinto 0.3.1, schema 1); there is no compatibility layer, install the matching version","data":{"name":"version_mismatch","version":"0.3.1","schema_version":1}}}
 ```
 
 ## Methods
@@ -53,6 +53,12 @@ with the server's `version` and `schema_version` in `error.data`:
 | `calibrate` | optional `lazy`, `verify`, `clip` | `tinto calibrate --json` (see the note below) |
 | `health` | optional `detailed` (verify checksums, like `doctor`) | `tinto health --json` |
 
+Job and run IDs are opaque strings. New directories use the machine's local date and time with
+millisecond precision, for example `2026-12-21_08-19-34.123`. Existing UTC IDs with a random suffix
+remain valid. The `jobs` result is ordered by the stored creation instant, oldest first. Its `created`
+field and the corresponding `status` field retain UTC ISO 8601 timestamps, with milliseconds for new
+jobs. The human-readable CLI displays the local creation time with an explicit offset.
+
 `start`, `resume` and `record` always launch a detached worker and return at once with `launch`
 (`started` or `starting`), `worker_pid` and `log_path`; `foreground: true` is rejected with
 `invalid_params`. Poll `status` for the stage `state`, `percent` and `pid`. `stop` waits for the
@@ -65,6 +71,27 @@ the large model before it measures; pass `lazy: true` to skip that download.
 
 The request fields are listed in `app/include/tinto/app/types.hpp` and the result fields in
 `app/src/serialization.cpp`; both are the single definition shared with the CLI.
+
+## CUDA status
+
+- `health` and `calibrate` expose `cuda.available` (boolean) and `cuda.reason` (diagnostic string).
+  The same object appears in CLI `health --json`, `calibrate --json` and `init --json`. It reports
+  whether the packaged probe could initialize the default CUDA device.
+- In `status`, `job.stages.transcribe.backend` is the primary backend from the last committed
+  transcription window, such as `"CPU"` or `"CUDA0"`. In `jobs`, the same field is present on each
+  job under `jobs[].stages.transcribe.backend`. An empty string means no backend has been recorded,
+  for example before the first window or for a run created by an earlier version. A resumed run
+  can update the value when its first new window is committed.
+- The CLI's foreground `start` or `resume` result also carries `backend`. A detached launch
+  returns an empty `backend` because the worker has not reported a result. Poll `status` for the
+  worker's progress and persisted backend.
+- If inference fails, the worker sets `job.stages.transcribe.state` to `"failed"` and records
+  the message in `job.stages.transcribe.error`. The checkpoint stays at the last committed
+  window, and `resume` retries the uncommitted window. A successful `status` call can report
+  a failed stage, so inspect the stage state as well as `outcome.ok`.
+
+These are additive fields in schema 1. The `profile.backend` field still names the configured
+engine and `profile.accel` remains a hardware hint.
 
 ## Errors
 
@@ -93,10 +120,10 @@ The codes and names are stable. After any error the server keeps reading the nex
 ```text
 > {"jsonrpc":"2.0","id":1,"method":"jobs"}
 < {"id":1,"jsonrpc":"2.0","result":{"jobs":[],"outcome":{"error_kind":"none","message":"","ok":true},"schema_version":1}}
-> {"jsonrpc":"2.0","id":2,"method":"start","params":{"job_id":"20261219T120000Z-ab12cd","stage":"transcribe"}}
-< {"id":2,"jsonrpc":"2.0","result":{"job_id":"","launch":"started","log_path":"...","outcome":{...},"percent":0.0,"ran":false,"recorded":false,"run_id":"","state":"","worker_pid":4242,"schema_version":1}}
-> {"jsonrpc":"2.0","id":3,"method":"status","params":{"job_id":"20261219T120000Z-ab12cd"}}
-> {"jsonrpc":"2.0","id":4,"method":"stop","params":{"job_id":"20261219T120000Z-ab12cd","stage":"transcribe"}}
+> {"jsonrpc":"2.0","id":2,"method":"start","params":{"job_id":"2026-12-21_08-19-34.123","stage":"transcribe"}}
+< {"id":2,"jsonrpc":"2.0","result":{"backend":"","job_id":"2026-12-21_08-19-34.123","launch":"started","log_path":"...","outcome":{"error_kind":"none","message":"","ok":true},"percent":0.0,"ran":false,"recorded":false,"run_id":"","state":"","worker_pid":4242,"schema_version":1}}
+> {"jsonrpc":"2.0","id":3,"method":"status","params":{"job_id":"2026-12-21_08-19-34.123"}}
+> {"jsonrpc":"2.0","id":4,"method":"stop","params":{"job_id":"2026-12-21_08-19-34.123","stage":"transcribe"}}
 ```
 
 Object keys are sorted alphabetically; do not rely on key order.

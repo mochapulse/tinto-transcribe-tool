@@ -1,6 +1,38 @@
+diff --git a/ggml/src/ggml-backend-dl.cpp b/ggml/src/ggml-backend-dl.cpp
+index a65cf009..28c8b0e9 100644
+--- a/ggml/src/ggml-backend-dl.cpp
++++ b/ggml/src/ggml-backend-dl.cpp
+@@ -7,7 +7,10 @@ dl_handle * dl_load_library(const fs::path & path) {
+     DWORD old_mode = SetErrorMode(SEM_FAILCRITICALERRORS);
+     SetErrorMode(old_mode | SEM_FAILCRITICALERRORS);
+ 
+-    HMODULE handle = LoadLibraryW(path.wstring().c_str());
++    HMODULE handle = path.is_absolute()
++        ? LoadLibraryExW(path.c_str(), nullptr,
++                         LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)
++        : LoadLibraryW(path.c_str());
+ 
+     SetErrorMode(old_mode);
+ 
+diff --git a/include/whisper.h b/include/whisper.h
+index 545084ef..5ea33dea 100644
+--- a/include/whisper.h
++++ b/include/whisper.h
+@@ -625,6 +625,9 @@ extern "C" {
+                                    int   n_samples,
+                                    int   n_processors);
+ 
++    // Name of the primary backend of the initialized default inference state.
++    WHISPER_API const char * whisper_get_primary_backend(struct whisper_context * ctx);
++
+     // Number of generated text segments
+     // A segment can be a few words, a sentence, or even a paragraph.
+     WHISPER_API int whisper_full_n_segments           (struct whisper_context * ctx);
+diff --git a/src/whisper.cpp b/src/whisper.cpp
+index c978b6e6..1442f7b3 100644
 --- a/src/whisper.cpp
 +++ b/src/whisper.cpp
-@@ -173,7 +173,10 @@
+@@ -173,7 +173,10 @@ static bool ggml_graph_compute_helper(
        ggml_backend_sched_t   sched,
          struct ggml_cgraph * graph,
                         int   n_threads,
@@ -12,7 +44,7 @@
      for (int i = 0; i < ggml_backend_sched_get_n_backends(sched); ++i) {
          ggml_backend_t backend = ggml_backend_sched_get_backend(sched, i);
          ggml_backend_dev_t dev = ggml_backend_get_device(backend);
-@@ -183,9 +186,20 @@
+@@ -183,9 +186,20 @@ static bool ggml_graph_compute_helper(
          if (fn_set_n_threads) {
              fn_set_n_threads(backend, n_threads);
          }
@@ -33,7 +65,7 @@
  
      if (!t || sched_reset) {
          ggml_backend_sched_reset(sched);
-@@ -2448,7 +2462,7 @@
+@@ -2448,7 +2462,7 @@ static bool whisper_encode_internal(
          }
  
          if (!whisper_encode_external(wstate)) {
@@ -42,7 +74,7 @@
                  return false;
              }
          } else {
-@@ -2492,7 +2506,7 @@
+@@ -2492,7 +2506,7 @@ static bool whisper_encode_internal(
              return false;
          }
  
@@ -51,7 +83,7 @@
              return false;
          }
      }
-@@ -2508,7 +2522,7 @@
+@@ -2508,7 +2522,7 @@ static bool whisper_encode_internal(
              return false;
          }
  
@@ -60,7 +92,7 @@
              return false;
          }
      }
-@@ -3005,7 +3019,7 @@
+@@ -3005,7 +3019,7 @@ static bool whisper_decode_internal(
  
          logits = ggml_graph_node(gf, -1);
  
@@ -69,3 +101,17 @@
              return false;
          }
      }
+@@ -8100,6 +8114,13 @@ int whisper_full_parallel(
+     return ret;
+ }
+ 
++const char * whisper_get_primary_backend(struct whisper_context * ctx) {
++    if (!ctx || !ctx->state || ctx->state->backends.empty()) {
++        return nullptr;
++    }
++    return ggml_backend_dev_name(ggml_backend_get_device(ctx->state->backends.front()));
++}
++
+ int whisper_full_n_segments_from_state(struct whisper_state * state) {
+     return state->result_all.size();
+ }
