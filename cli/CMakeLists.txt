@@ -26,12 +26,17 @@ else()
 endif()
 install(TARGETS tinto RUNTIME DESTINATION . COMPONENT TintoRuntime)
 if(TINTO_WITH_WHISPER AND GGML_BACKEND_DL)
+  set(ggml_library_dir lib)
+  if(WIN32)
+    # Install Windows MODULE DLLs beside tinto using the LIBRARY artifact kind.
+    set(ggml_library_dir .)
+  endif()
   install(TARGETS whisper ggml ggml-base ggml-cpu
     RUNTIME DESTINATION . COMPONENT TintoRuntime
-    LIBRARY DESTINATION lib COMPONENT TintoRuntime)
+    LIBRARY DESTINATION "${ggml_library_dir}" COMPONENT TintoRuntime)
   if(TARGET ggml-cuda)
     install(TARGETS ggml-cuda RUNTIME DESTINATION . COMPONENT TintoRuntime
-      LIBRARY DESTINATION lib COMPONENT TintoRuntime)
+      LIBRARY DESTINATION "${ggml_library_dir}" COMPONENT TintoRuntime)
     if(UNIX)
       set_target_properties(ggml-cuda PROPERTIES INSTALL_RPATH "$ORIGIN")
     endif()
