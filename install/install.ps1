@@ -123,39 +123,13 @@ if ($dataDir.TrimEnd('\') -eq $destinationFull -or
 }
 
 function Assert-NotRunning {
-    if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { return }
-
-    # Older versions reject the jobs command. Hide probe diagnostics and allow
-    # repairing an installation whose executable fails to launch.
-    $savedPreference = $ErrorActionPreference
-    $savedExitCode = $global:LASTEXITCODE
-    $ErrorActionPreference = 'SilentlyContinue'
-    $PSNativeCommandUseErrorActionPreference = $false
-    $refusal = $null
-    try {
-        $global:LASTEXITCODE = 1
-        $report = & $exe jobs --json 2>$null
-        if ($global:LASTEXITCODE -eq 0) {
-            $listing = $report | ConvertFrom-Json
-            foreach ($job in $listing.jobs) {
-                foreach ($stage in 'record', 'transcribe', 'diarize') {
-                    if ($job.stages.$stage.state -eq 'running') {
-                        $refusal = 'Stop the running stages with tinto stop <job-id> --stage <stage> before changing an active installation.'
-                    }
-                }
-            }
-        } else {
-            $global:LASTEXITCODE = 1
-            & $exe status 2>$null | Out-Null
-            if ($global:LASTEXITCODE -eq 0) { $refusal = 'Run tinto stop before changing an active installation.' }
+    # Match the installed executable regardless of its data home or CLI version.
+    foreach ($process in (Get-Process -Name tinto -ErrorAction SilentlyContinue)) {
+        try { $processPath = $process.Path } catch { continue }
+        if ($processPath -eq $exe) {
+            throw 'Stop running tinto processes before changing an active installation.'
         }
-    } catch [System.Management.Automation.ApplicationFailedException], [System.Management.Automation.CommandNotFoundException] {
-        # The existing installation is broken or disappeared during the check.
-    } finally {
-        $ErrorActionPreference = $savedPreference
-        $global:LASTEXITCODE = $savedExitCode
     }
-    if ($refusal) { throw $refusal }
 }
 
 function Remove-UserPath {
