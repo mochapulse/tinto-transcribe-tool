@@ -39,7 +39,8 @@ function New-TestPackage($name, $extras) {
     New-Item -ItemType Directory -Path $dir | Out-Null
     Copy-Item -LiteralPath $Tinto -Destination (Join-Path $dir 'tinto.exe')
     # A diarization build needs its runtime DLLs next to tinto.exe (they are in the same folder).
-    Get-ChildItem -LiteralPath (Split-Path $Tinto) -Filter *.dll | Copy-Item -Destination $dir
+    Get-ChildItem -LiteralPath (Split-Path $Tinto) -File |
+        Where-Object { $_.Extension -in '.dll', '.manifest' } | Copy-Item -Destination $dir
     foreach ($extra in $extras) {
         $target = Join-Path $dir $extra
         New-Item -ItemType Directory -Path (Split-Path $target) -Force | Out-Null
@@ -152,7 +153,8 @@ try {
     $installedExe = Join-Path $installDir 'tinto.exe'
     $nestedExe = Join-Path $nestedInstall 'tinto.exe'
     New-Item -ItemType HardLink -Path $nestedExe -Target $installedExe | Out-Null
-    Get-ChildItem -LiteralPath $installDir -Filter *.dll | Copy-Item -Destination $nestedInstall
+    Get-ChildItem -LiteralPath $installDir -File |
+        Where-Object { $_.Extension -in '.dll', '.manifest' } | Copy-Item -Destination $nestedInstall
     $powershell32 = Join-Path $env:WINDIR 'SysWOW64\WindowsPowerShell\v1.0\powershell.exe'
     foreach ($workerExe in $installedExe, $nestedExe) {
         # The nested case exercises a 32-bit installer inspecting a 64-bit worker.
@@ -194,7 +196,7 @@ try {
         if (Test-Path -LiteralPath (Join-Path $installDir $f)) { Fail "update left $f of the old version behind" }
     }
     $files = (Get-ChildItem -LiteralPath $installDir -Recurse -File | ForEach-Object { $_.FullName.Substring($installDir.Length + 1) } | Sort-Object) -join ' '
-    $expected = (@('bench-table.json', 'licenses\NEW-LICENSE', 'tinto.exe') + @(Get-ChildItem -LiteralPath (Split-Path $Tinto) -Filter *.dll | ForEach-Object Name) | Sort-Object) -join ' '
+    $expected = (@('bench-table.json', 'licenses\NEW-LICENSE', 'tinto.exe') + @(Get-ChildItem -LiteralPath (Split-Path $Tinto) -File | Where-Object { $_.Extension -in '.dll', '.manifest' } | ForEach-Object Name) | Sort-Object) -join ' '
     if ($files -ne $expected) { Fail "the install does not hold exactly the new package: $files (expected $expected)" }
     if ((Get-Content -LiteralPath (Join-Path $installDir 'bench-table.json') -Raw).Trim() -ne 'new') { Fail 'the update did not replace the bench table' }
     if ((Get-DataHash) -ne $before) { Fail 'the data folder changed during the update' }

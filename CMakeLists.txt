@@ -50,10 +50,15 @@ endif()
 # rpath, so the DLLs must sit next to it. Without them the loader stops the process before main
 # (a modal error dialog on a runner with no desktop, which hangs the test until its timeout).
 function(tinto_copy_diarization_dlls target)
-  if(TINTO_DIARIZATION_DLLS)
+  if(TINTO_DIARIZATION_RUNTIME)
+    if(MSVC)
+      # Windows can supply its own older onnxruntime.dll ahead of the application directory.
+      # Bind the process to the private assembly containing the packaged runtime.
+      target_sources(${target} PRIVATE "${PROJECT_SOURCE_DIR}/cmake/onnx-runtime-dependency.manifest")
+    endif()
     add_custom_command(TARGET ${target} POST_BUILD
       COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${TINTO_DIARIZATION_DLLS} "$<TARGET_FILE_DIR:${target}>"
+        ${TINTO_DIARIZATION_RUNTIME} "$<TARGET_FILE_DIR:${target}>"
       VERBATIM)
   endif()
 endfunction()

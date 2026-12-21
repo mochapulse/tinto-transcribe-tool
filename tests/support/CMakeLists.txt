@@ -11,12 +11,7 @@ target_link_libraries(tinto_test_support PUBLIC tinto_app)
 
 add_executable(tinto-fake fake_main.cpp)
 target_link_libraries(tinto-fake PRIVATE tinto_test_support tinto_cli)
-if(TINTO_DIARIZATION_DLLS)
-  add_custom_command(TARGET tinto-fake POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-      ${TINTO_DIARIZATION_DLLS} "$<TARGET_FILE_DIR:tinto-fake>"
-    VERBATIM)
-endif()
+tinto_copy_diarization_dlls(tinto-fake)
 if(MSVC)
   # UTF-8 process code page, like the shipped tinto (see cli/tinto.manifest).
   target_sources(tinto-fake PRIVATE ${PROJECT_SOURCE_DIR}/cli/tinto.manifest)

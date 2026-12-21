@@ -38,10 +38,11 @@ if(WIN32)
   set_target_properties(tinto_sherpa PROPERTIES
     IMPORTED_IMPLIB "${sherpa_lib}/sherpa-onnx-c-api.lib"
     IMPORTED_LOCATION "${sherpa_lib}/sherpa-onnx-c-api.dll")
-  set(TINTO_DIARIZATION_DLLS
+  set(TINTO_DIARIZATION_RUNTIME
     "${sherpa_lib}/sherpa-onnx-c-api.dll"
     "${sherpa_lib}/onnxruntime.dll"
-    "${sherpa_lib}/onnxruntime_providers_shared.dll")
+    "${sherpa_lib}/onnxruntime_providers_shared.dll"
+    "${CMAKE_CURRENT_LIST_DIR}/Tinto.OnnxRuntime.manifest")
 else()
   set_target_properties(tinto_sherpa PROPERTIES
     IMPORTED_LOCATION "${sherpa_lib}/libsherpa-onnx-c-api.so")
