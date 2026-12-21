@@ -21,6 +21,7 @@
 #include "tinto/job_process.hpp"
 #include "tinto/job_store.hpp"
 #include "tinto/profile.hpp"
+#include "tinto/timestamp.hpp"
 
 namespace tinto::app::internal {
 
@@ -36,6 +37,14 @@ tinto::Stage ToCore(Stage stage) {
 }
 
 bool ValidId(const std::string& id) {
+  constexpr char kTimestampPattern[] = "dddd-dd-dd_dd-dd-dd.ddd";
+  if (id.size() == sizeof kTimestampPattern - 1 && id[19] == '.') {
+    for (std::size_t i = 0; i < id.size(); ++i) {
+      const char expected = kTimestampPattern[i];
+      if (expected == 'd' ? id[i] < '0' || id[i] > '9' : id[i] != expected) return false;
+    }
+    return true;
+  }
   return !id.empty() && id.size() <= 64 &&
          std::all_of(id.begin(), id.end(), [](unsigned char c) {
            return std::isalnum(c) || c == '-' || c == '_';
@@ -102,6 +111,8 @@ JobSummary SummaryOf(const tinto::Job& job) {
   JobSummary summary;
   summary.id = job.id;
   summary.created = job.created;
+  if (const auto instant = tinto::time::ParseUtc(job.created))
+    summary.created_local = tinto::time::FormatLocal(*instant);
   for (const auto stage : tinto::kAllStages) {
     summary.stages[static_cast<std::size_t>(stage)] = ViewOf(job, stage);
   }

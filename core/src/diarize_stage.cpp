@@ -2,11 +2,9 @@
 
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
-#include <ctime>
 #include <fstream>
 #include <stdexcept>
 #include <system_error>
@@ -16,6 +14,7 @@
 #include "tinto/job_store.hpp"
 #include "tinto/job_update.hpp"
 #include "tinto/storage.hpp"
+#include "tinto/timestamp.hpp"
 #include "tinto/version.hpp"
 
 namespace tinto {
@@ -107,19 +106,6 @@ class Sha256 {
 };
 
 // ---- helpers -------------------------------------------------------------
-
-std::string NowUtc() {
-  const auto t = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
-  std::tm tm{};
-#ifdef _WIN32
-  gmtime_s(&tm, &t);
-#else
-  gmtime_r(&t, &tm);
-#endif
-  char buf[32];
-  std::strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%SZ", &tm);
-  return buf;
-}
 
 std::optional<std::string> ReadText(const fs::path& path) {
   std::ifstream in(path, std::ios::binary);
@@ -415,18 +401,19 @@ DiarizeResult RunDiarizeStage(const std::string& job_id, IDiarizer& diarizer,
   }
   if (!resumed) {
     cp = Checkpoint{};
-    cp.run = jobs::NewJobId();
+    const auto parent = DiarizeDir(job_id);
+    const auto reservation = jobs::ReserveTimestampDirectory(parent);
+    if (!reservation) return Fail(job_id, "cannot reserve a new run under " + parent.string());
+    cp.run = reservation->id;
     cp.model = diarizer.ModelId();
     cp.settings = diarizer.Settings();
-    cp.started = NowUtc();
+    cp.started = time::FormatUtc(reservation->utc_ms);
   }
   cp.audio_sha256 = audio_sha.empty() ? cp.audio_sha256 : audio_sha;
   result.run_id = cp.run;
 
   const auto run_dir = RunDir(job_id, cp.run);
   std::error_code ec;
-  fs::create_directories(run_dir, ec);
-  if (ec) return Fail(job_id, "cannot create " + run_dir.string(), cp.run);
 
   const std::string marker = json{{"run", cp.run}}.dump();
   const bool prepared = jobs::UpdateJob(job_id, [&](Job& j) {
@@ -512,7 +499,7 @@ DiarizeResult RunDiarizeStage(const std::string& job_id, IDiarizer& diarizer,
   // Publish the immutable run: turns, then metadata, then the latest pointer.
   std::sort(cp.turns.begin(), cp.turns.end(),
             [](const SpeakerTurn& a, const SpeakerTurn& b) { return a.start_sec < b.start_sec; });
-  const auto finished = NowUtc();
+  const auto finished = time::FormatUtc(time::NowMs());
   json speakers = json::array();
   {
     std::vector<int> ids;

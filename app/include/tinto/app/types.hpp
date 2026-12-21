@@ -60,6 +60,7 @@ struct JobSummary {
   std::string created;
   bool valid = true;  // false when job.json cannot be read
   std::array<StageView, 3> stages;
+  std::string created_local;  // Human presentation; JSON keeps the stored UTC instant.
   const StageView& stage(Stage s) const { return stages[static_cast<std::size_t>(s)]; }
   StageView& stage(Stage s) { return stages[static_cast<std::size_t>(s)]; }
 };

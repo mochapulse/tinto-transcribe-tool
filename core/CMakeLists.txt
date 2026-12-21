@@ -17,6 +17,7 @@ add_library(tinto_core STATIC
   src/whisper_info.cpp
   src/job.cpp
   src/job_store.cpp
+  src/timestamp.cpp
   src/timemap.cpp
   src/job_recorder.cpp
   src/diarize_stage.cpp

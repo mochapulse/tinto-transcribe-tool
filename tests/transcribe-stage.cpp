@@ -17,6 +17,7 @@
 
 #include "json.hpp"
 #include "tinto/job_store.hpp"
+#include "tinto/timestamp.hpp"
 #include "tinto/job_update.hpp"
 #include "tinto/storage.hpp"
 #include "tinto/timemap.hpp"
@@ -169,8 +170,11 @@ void TestUninterruptedAndResume() {
         "run.json audio sha256");
   Check(meta.contains("tinto_version") && !meta["started"].is_null() && !meta["finished"].is_null(),
         "run.json version and timestamps");
+  const auto started = time::ParseUtc(meta["started"].get<std::string>());
+  Check(started && time::DirectoryName(*started) == ref.run_id,
+        "transcribe run name is the local form of its UTC creation instant");
   const auto md = Slurp(jobs::JobDir(ref_id) / "transcribe" / ref.run_id / "transcript.md");
-  Check(md.find("## 00:13 into the meeting (22:13:33 UTC)") != std::string::npos,
+  Check(md.find("## 00:13 into the meeting (" + time::FormatLocal(1'700'000'013'000) + ")") != std::string::npos,
         "markdown heading uses the time map: " + md);
 
   // Interrupted run: stop after four windows, then resume.

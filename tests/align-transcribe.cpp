@@ -14,6 +14,7 @@
 #include "tinto/job_update.hpp"
 #include "tinto/storage.hpp"
 #include "tinto/timemap.hpp"
+#include "tinto/timestamp.hpp"
 #include "tinto/transcribe_stage.hpp"
 
 namespace fs = std::filesystem;
@@ -105,6 +106,10 @@ int main(int argc, char** argv) {
   Check(a.ok && a.changed, "align real transcribe output: " + a.error);
   Check(a.speakers == 2 && a.labeled_segments == 4, "four segments, two speakers");
   const auto md = Slurp(a.aligned_path);
+  const auto transcript = Slurp(jobs::JobDir(job.id) / "transcribe" / tr.run_id / "transcript.md");
+  const auto rendered = "00:10 into the meeting (" + time::FormatLocal(1'700'000'010'000) + ")";
+  Check(md.find(rendered) != std::string::npos && transcript.find(rendered) != std::string::npos,
+        "transcript and aligned output show the same local instant and meeting offset");
   auto line_of = [&](const std::string& text) {
     const auto at = md.find(text);
     if (at == std::string::npos) return std::string();
