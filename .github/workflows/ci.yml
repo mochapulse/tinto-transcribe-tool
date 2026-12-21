@@ -75,10 +75,19 @@ jobs:
           -DTINTO_WITH_WHISPER=ON -DTINTO_WITH_DIARIZATION=ON
       - run: cmake --build build --config Release --parallel 2
       # A test that hangs fails after 5 minutes instead of consuming the job (tests with their own TIMEOUT keep it).
-      - run: ctest --test-dir build -C Release --output-on-failure --timeout 300
+      - name: Test Linux build
+        if: matrix.platform == 'linux'
+        run: ctest --test-dir build -C Release --output-on-failure --timeout 300
+      - name: Test Windows build
+        if: matrix.platform == 'windows'
+        shell: pwsh
         env:
           # The Windows runner is Windows Server, not Windows 11: install-ps1 skips the installer OS check there.
           TINTO_SKIP_OS_CHECK: "1"
+        run: |
+          # Build-tree executables live in several directories. Keep this DLL path local to CTest.
+          $env:PATH = "$(Join-Path $PWD 'build\bin');$env:PATH"
+          ctest --test-dir build -C Release --output-on-failure --timeout 300
       - name: Show the worker and test logs of a failure
         if: failure()
         shell: bash
