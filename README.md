@@ -167,6 +167,7 @@ recording is a **job** with three independent stages, `record`, `transcribe` and
 New job and stage-run IDs use the local date and time with three millisecond digits
 (`2026-12-21_08-19-34.123`). Existing IDs continue to work. The CLI and generated
 Markdown show local wall times with explicit offsets, while stored metadata retains UTC.
+Aligning a run preserves the transcript's wall times even after a change to the machine's time zone.
 
 Exit codes: `0` success, `1` the operation failed (unknown job, stage in the wrong
 state, runtime error), `2` usage error. The old live options (`record --mode`,

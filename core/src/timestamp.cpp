@@ -126,14 +126,17 @@ std::optional<std::int64_t> ParseUtc(const std::string& timestamp) {
 }
 
 std::string TranscriptTime(double wav_seconds, std::optional<double> session_seconds,
-                           std::optional<std::int64_t> utc_ms) {
+                           std::optional<std::int64_t> utc_ms, const std::string& local_time) {
   const long total = std::lround(session_seconds.value_or(wav_seconds));
   char offset[32];
   std::snprintf(offset, sizeof offset, "%02ld:%02ld", total / 60, total % 60);
   std::string result = std::string(offset) + (session_seconds ? " into the meeting" : " of audio");
-  if (utc_ms) {
-    const auto local = FormatLocal(*utc_ms);
-    if (!local.empty()) result += " (" + local + ")";
+  if (!local_time.empty()) {
+    result += " (" + local_time + ")";
+  } else if (utc_ms) {
+    // Legacy segments only stored UTC. Preserve their original transcript heading.
+    const auto utc = FormatUtc(*utc_ms);
+    if (!utc.empty()) result += " (" + utc.substr(11, 8) + " UTC)";
   }
   return result;
 }
