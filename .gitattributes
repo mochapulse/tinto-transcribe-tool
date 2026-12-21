@@ -1,2 +1,5 @@
 *.patch text eol=lf
 *.sh text eol=lf
+
+# Unified diff context uses a leading space, including empty context lines.
+cmake/whisper-cancel.patch whitespace=-blank-at-eol
