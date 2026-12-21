@@ -18,8 +18,22 @@ require_members() {
   done
 }
 
-linux_members=$(tar -tvzf "$1" | awk '$1 ~ /^-/ && $3 > 0 { print $NF }')
-windows_members=$(unzip -Z -l "$2" | awk '$1 ~ /^-/ && $4 > 0 { print $NF }')
+# Strip only the listing metadata. A filename containing spaces must never
+# impersonate a different member through its last word.
+linux_members=$(tar --quoting-style=escape -tvzf "$1" | awk '
+  $1 ~ /^-/ && $3 > 0 {
+    for (i = 0; i < 4; i++) sub(/^[^[:space:]]+[[:space:]]+/, "")
+    sub(/^[^[:space:]]+[[:space:]]/, "")
+    print
+  }')
+windows_members=$(unzip -Z -l "$2" | awk '
+  $1 ~ /^-/ && $4 > 0 {
+    for (i = 0; i < 8; i++) sub(/^[^[:space:]]+[[:space:]]+/, "")
+    sub(/^[^[:space:]]+[[:space:]]/, "")
+    # Compress-Archive on Windows can write backslashes into the central directory.
+    gsub(/\\/, "/")
+    print
+  }')
 
 require_members "$linux_members" "$1" \
   ./tinto-cuda-probe \

@@ -24,7 +24,7 @@ jobs:
           - platform: linux
             runner: ubuntu-22.04
           - platform: windows
-            runner: windows-2025
+            runner: windows-2022
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 180
     steps:
@@ -39,6 +39,7 @@ jobs:
           fi
       - name: Configure MSVC environment
         if: matrix.platform == 'windows'
+        # CUDA 13.1 supports VS 2022. The windows-2025 image ships VS 2026.
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756
         with:
           vsversion: '2022'
@@ -268,11 +269,12 @@ jobs:
           set -euo pipefail
           git merge-base --is-ancestor "$GITHUB_REF_NAME^{commit}" origin/main
           cd dist
-          sha256sum -c ./*.sha256
-          test -f "tinto-$GITHUB_REF_NAME-linux-x86_64.tar.gz"
-          test -f "tinto-$GITHUB_REF_NAME-windows-x86_64.zip"
-          bash ../install/verify-cuda-packages.sh "tinto-$GITHUB_REF_NAME-linux-x86_64.tar.gz" \
-            "tinto-$GITHUB_REF_NAME-windows-x86_64.zip"
+          linux="tinto-$GITHUB_REF_NAME-linux-x86_64.tar.gz"
+          windows="tinto-$GITHUB_REF_NAME-windows-x86_64.zip"
+          for package in "$linux" "$windows"; do
+            sha256sum "$package" | cmp - "$package.sha256"
+          done
+          bash ../install/verify-cuda-packages.sh "$linux" "$windows"
           if draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null); then
             if [[ "$draft" == false ]]; then exit 0; fi
             gh release upload "$GITHUB_REF_NAME" ./* --clobber
@@ -308,9 +310,12 @@ jobs:
           tag="branch-$(printf '%s' "$BRANCH" | sed 's/[^A-Za-z0-9._-]/-/g')"
           version=$(tr -d '\r\n' < VERSION)
           cd dist
-          sha256sum -c ./*.sha256
-          bash ../install/verify-cuda-packages.sh "tinto-v$version-linux-x86_64.tar.gz" \
-            "tinto-v$version-windows-x86_64.zip"
+          linux="tinto-v$version-linux-x86_64.tar.gz"
+          windows="tinto-v$version-windows-x86_64.zip"
+          for package in "$linux" "$windows"; do
+            sha256sum "$package" | cmp - "$package.sha256"
+          done
+          bash ../install/verify-cuda-packages.sh "$linux" "$windows"
           gh release delete "$tag" --cleanup-tag --yes --repo "$GITHUB_REPOSITORY" || true
           gh release create "$tag" ./* --repo "$GITHUB_REPOSITORY" --target "$COMMIT" --prerelease \
             --title "tinto branch $BRANCH" --notes "Commit ${COMMIT:0:12} of branch $BRANCH"

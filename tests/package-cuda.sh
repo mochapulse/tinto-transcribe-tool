@@ -34,6 +34,27 @@ tar -czf "$linux_package" -C "$stage" .
 (cd "$windows" && zip -qr "$windows_package" .)
 bash "$root/install/verify-cuda-packages.sh" "$linux_package" "$windows_package"
 
+# Native Compress-Archive can use backslash separators for nested ZIP members.
+cp "$windows_package" "$tmp/backslash.zip"
+zipnote "$tmp/backslash.zip" |
+  awk '/^@ licenses\// && $0 !~ /\/$/ {
+    print
+    sub(/^@ licenses\//, "@=licenses\\")
+    print
+    next
+  }
+  { print }' | zipnote -w "$tmp/backslash.zip"
+bash "$root/install/verify-cuda-packages.sh" "$linux_package" "$tmp/backslash.zip"
+
+# A word at the end of another filename must not match the required basename.
+mv "$windows/ggml-cuda.dll" "$windows/wrong ggml-cuda.dll"
+(cd "$windows" && zip -qr "$tmp/suffixed.zip" .)
+if bash "$root/install/verify-cuda-packages.sh" "$linux_package" "$tmp/suffixed.zip" 2>/dev/null; then
+  echo 'A Windows filename ending in the required name was accepted' >&2
+  exit 1
+fi
+mv "$windows/wrong ggml-cuda.dll" "$windows/ggml-cuda.dll"
+
 mv "$windows/ggml-cuda.dll" "$windows/licenses/ggml-cuda.dll"
 (cd "$windows" && zip -qr "$tmp/misplaced.zip" .)
 if bash "$root/install/verify-cuda-packages.sh" "$linux_package" "$tmp/misplaced.zip" 2>/dev/null; then
