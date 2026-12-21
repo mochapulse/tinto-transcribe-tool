@@ -192,17 +192,20 @@ function Assert-DataOutsideInstall {
 Assert-DataOutsideInstall
 
 function Assert-NotRunning {
-    # Match the installed executable regardless of its data home or CLI version.
-    $installedPath = $null
-    foreach ($process in (Get-Process -Name tinto -ErrorAction SilentlyContinue)) {
+    # Check image paths anywhere in this physical installation, regardless
+    # of the process name, data home or CLI version.
+    if (-not (Test-Path -LiteralPath $destination -PathType Container)) { return }
+    $installedPath = Get-FinalInstallPath $destination
+    foreach ($process in (Get-Process -ErrorAction SilentlyContinue)) {
         try { $processPath = $process.Path } catch { continue }
         if (-not $processPath) { continue }
-        if ($processPath -ne $exe) {
-            # A junction, symlink or short name can refer to the same file.
-            if (-not $installedPath) { $installedPath = Get-FinalInstallPath $exe }
-            if (-not $installedPath -or (Get-FinalInstallPath $processPath) -ne $installedPath) { continue }
+        $physicalPath = if ($installedPath) { Get-FinalInstallPath $processPath }
+        $inside = if ($physicalPath) {
+            Test-InsideInstall $physicalPath $installedPath
+        } else {
+            Test-InsideInstall $processPath $destination
         }
-        throw 'Stop running tinto processes before changing an active installation.'
+        if ($inside) { throw 'Stop running tinto processes before changing an active installation.' }
     }
 }
 
