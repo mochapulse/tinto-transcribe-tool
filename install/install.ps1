@@ -123,10 +123,39 @@ if ($dataDir.TrimEnd('\') -eq $destinationFull -or
 }
 
 function Assert-NotRunning {
-    if (Test-Path -LiteralPath $exe) {
-        & $exe status | Out-Null
-        if ($LASTEXITCODE -eq 0) { throw 'Run tinto stop before changing an active installation.' }
+    if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { return }
+
+    # Older versions reject the jobs command. Hide probe diagnostics and allow
+    # repairing an installation whose executable fails to launch.
+    $savedPreference = $ErrorActionPreference
+    $savedExitCode = $global:LASTEXITCODE
+    $ErrorActionPreference = 'SilentlyContinue'
+    $PSNativeCommandUseErrorActionPreference = $false
+    $refusal = $null
+    try {
+        $global:LASTEXITCODE = 1
+        $report = & $exe jobs --json 2>$null
+        if ($global:LASTEXITCODE -eq 0) {
+            $listing = $report | ConvertFrom-Json
+            foreach ($job in $listing.jobs) {
+                foreach ($stage in 'record', 'transcribe', 'diarize') {
+                    if ($job.stages.$stage.state -eq 'running') {
+                        $refusal = 'Stop the running stages with tinto stop <job-id> --stage <stage> before changing an active installation.'
+                    }
+                }
+            }
+        } else {
+            $global:LASTEXITCODE = 1
+            & $exe status 2>$null | Out-Null
+            if ($global:LASTEXITCODE -eq 0) { $refusal = 'Run tinto stop before changing an active installation.' }
+        }
+    } catch [System.Management.Automation.ApplicationFailedException], [System.Management.Automation.CommandNotFoundException] {
+        # The existing installation is broken or disappeared during the check.
+    } finally {
+        $ErrorActionPreference = $savedPreference
+        $global:LASTEXITCODE = $savedExitCode
     }
+    if ($refusal) { throw $refusal }
 }
 
 function Remove-UserPath {
@@ -245,6 +274,7 @@ try {
     # An update replaces the installation: every file of the previous version is removed first
     # (the folder is only used by tinto); %USERPROFILE%\.tinto is never touched.
     if (Test-Path -LiteralPath $destination) {
+        Assert-NotRunning
         Remove-Item -LiteralPath $destination -Recurse -Force
         Write-Output 'install: replaced the previous installation'
     }

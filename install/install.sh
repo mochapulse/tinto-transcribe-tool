@@ -111,8 +111,17 @@ file_op() {
 # every file of the installed version, whatever version it was. The data folder (~/.tinto or
 # $TINTO_HOME: jobs, audio, transcripts, profile) is never touched.
 remove_installation() {
-  if [[ -e "$app_dir/tinto" ]]; then
-    if "$app_dir/tinto" status >/dev/null 2>&1; then fail 'run tinto stop before changing an active installation'; fi
+  if [[ -x "$app_dir/tinto" ]]; then
+    local jobs
+    if jobs=$("$app_dir/tinto" jobs --json 2>/dev/null); then
+      # The staged jobs view reports interrupted workers as failed.
+      if grep -Eq '"state"[[:space:]]*:[[:space:]]*"running"' <<< "$jobs"; then
+        fail 'stop the running stages with tinto stop <job-id> --stage <stage> before changing an active installation'
+      fi
+    elif "$app_dir/tinto" status >/dev/null 2>&1; then
+      # Versions before staged jobs reported a live recording through bare status.
+      fail 'run tinto stop before changing an active installation'
+    fi
   fi
   if [[ -L "$bin_dir/tinto" && "$(readlink "$bin_dir/tinto")" == "$app_dir/tinto" ]]; then
     file_op rm -f "$bin_dir/tinto"

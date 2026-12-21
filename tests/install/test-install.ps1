@@ -110,6 +110,49 @@ try {
         (Get-ChildItem -LiteralPath $env:TINTO_HOME -Recurse -File | Sort-Object FullName |
             ForEach-Object { (Get-FileHash $_.FullName -Algorithm SHA256).Hash + ' ' + $_.FullName.Substring($env:TINTO_HOME.Length) }) -join "`n"
     }
+    # A live staged job prevents replacement and uninstall; a stale PID does not.
+    $job = @{
+        version = 1; tinto_version = '0.3.0'; id = 'job-1'; created = '2026-12-20T00:00:00Z'
+        config = '{}'; committed_frames = 0; models = @{ transcription = ''; diarization = '' }
+        stages = @{
+            record = @{ state = 'complete'; percent = 100; checkpoint = ''; error = '' }
+            transcribe = @{ state = 'running'; percent = 25; checkpoint = ''; error = '' }
+            diarize = @{ state = 'pending'; percent = 0; checkpoint = ''; error = '' }
+        }
+    }
+    Set-Content -LiteralPath (Join-Path $jobDir 'job.json') -Value ($job | ConvertTo-Json -Depth 5) -Encoding ASCII
+    $workerPid = Join-Path $jobDir 'transcribe.pid'
+    Set-Content -LiteralPath $workerPid -Value $PID -Encoding ASCII
+    # Windows recognizes its own worker control pipes, not arbitrary live PIDs.
+    Add-Type -TypeDefinition @'
+using System.Globalization;
+public static class TintoWorkerFixture {
+    public static string PipeName(string stateDir, int pid) {
+        ulong hash = 14695981039346656037UL;
+        foreach (char c in stateDir.ToLowerInvariant())
+            hash = unchecked((hash ^ c) * 1099511628211UL);
+        return "tinto-" + hash.ToString(CultureInfo.InvariantCulture) + "-" + pid;
+    }
+}
+'@
+    $pipeName = [TintoWorkerFixture]::PipeName((Join-Path $env:TINTO_HOME 'state'), $PID)
+    $workerPipe = [IO.Pipes.NamedPipeServerStream]::new(
+        $pipeName, [IO.Pipes.PipeDirection]::In, 1, [IO.Pipes.PipeTransmissionMode]::Byte,
+        [IO.Pipes.PipeOptions]::Asynchronous)
+    try {
+        $workerPipe.BeginWaitForConnection($null, $null) | Out-Null
+        $activeData = Get-DataHash
+        foreach ($arguments in @(@('-Minimal', '-Package', $newZip), @('-Uninstall'))) {
+            $r = Invoke-Installer (@('-Prefix', $prefix) + $arguments)
+            if ($r.Code -eq 0 -or $r.Output -notmatch 'active\s+installation') {
+                Fail "operation accepted a live job: $($r.Output)"
+            }
+        }
+    } finally { $workerPipe.Dispose() }
+    if (-not (Test-Path -LiteralPath (Join-Path $installDir 'old-only.txt')) -or (Get-DataHash) -ne $activeData) {
+        Fail 'the active guard changed the installation or job data'
+    }
+    Set-Content -LiteralPath $workerPid -Value 0 -Encoding ASCII
     $before = Get-DataHash
 
     # Update: every file of the old version is gone, the new ones are there, data is untouched.
@@ -140,6 +183,34 @@ try {
     if ($r.Code -ne 0) { Fail "uninstall without tinto.exe failed: $($r.Output)" }
     if (Test-Path -LiteralPath $installDir) { Fail 'uninstall without tinto.exe left the folder behind' }
     if ((Get-DataHash) -ne $before) { Fail 'the data folder changed during the uninstall without tinto.exe' }
+
+    # Pre-staged-jobs tinto rejects jobs and uses the exit code of bare status.
+    New-Item -ItemType Directory -Path $installDir -Force | Out-Null
+    $legacySource = @'
+using System;
+class LegacyTintoFixture {
+    static int Main(string[] args) {
+        if (args.Length == 1 && args[0] == "status")
+            return Environment.GetEnvironmentVariable("TINTO_TEST_LEGACY_ACTIVE") == "1" ? 0 : 1;
+        Console.Error.WriteLine("legacy usage");
+        return 2;
+    }
+}
+'@
+    $legacyExe = Join-Path $Scratch 'legacy-tinto.exe'
+    Add-Type -TypeDefinition $legacySource -OutputAssembly $legacyExe -OutputType ConsoleApplication
+    Copy-Item -LiteralPath $legacyExe -Destination (Join-Path $installDir 'tinto.exe')
+    $env:TINTO_TEST_LEGACY_ACTIVE = '1'
+    try {
+        $r = Invoke-Installer @('-Uninstall', '-Prefix', $prefix)
+        if ($r.Code -eq 0 -or $r.Output -notmatch 'active\s+installation' -or $r.Output -match 'legacy usage') {
+            Fail "legacy active guard did not quietly refuse uninstall: $($r.Output)"
+        }
+    } finally { Remove-Item Env:TINTO_TEST_LEGACY_ACTIVE }
+    $r = Invoke-Installer @('-Uninstall', '-Prefix', $prefix)
+    if ($r.Code -ne 0 -or (Test-Path -LiteralPath $installDir)) {
+        Fail "inactive legacy executable prevented uninstall: $($r.Output)"
+    }
 
     # A TINTO_HOME inside the install folder is refused for install, update and uninstall.
     $inner = Join-Path $installDir 'data'
