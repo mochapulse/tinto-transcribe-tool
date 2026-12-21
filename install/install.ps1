@@ -122,13 +122,60 @@ if ($dataDir.TrimEnd('\') -eq $destinationFull -or
     throw "ERROR: TINTO_HOME ($dataDir) is inside the install folder ($destination); nothing was changed. Choose another TINTO_HOME or -Prefix."
 }
 
+function Get-FinalExecutablePath([string]$path) {
+    if (-not ('TintoInstaller.ExecutablePath' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+using Microsoft.Win32.SafeHandles;
+
+namespace TintoInstaller {
+    public static class ExecutablePath {
+        const uint ShareAll = 7;
+        const uint OpenExisting = 3;
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        static extern SafeFileHandle CreateFileW(string path, uint access, uint share,
+            IntPtr security, uint disposition, uint flags, IntPtr template);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        static extern uint GetFinalPathNameByHandleW(SafeFileHandle file, StringBuilder path,
+            uint length, uint flags);
+
+        public static string Resolve(string path) {
+            // A metadata-only handle follows junctions and symlinks, and does not
+            // load or lock the installed executable for the duration of the update.
+            using (var file = CreateFileW(path, 0, ShareAll, IntPtr.Zero, OpenExisting, 0, IntPtr.Zero)) {
+                if (file.IsInvalid) return null;
+                var finalPath = new StringBuilder(512);
+                uint count = GetFinalPathNameByHandleW(file, finalPath, (uint)finalPath.Capacity, 0);
+                if (count >= finalPath.Capacity) {
+                    finalPath.Capacity = (int)count;
+                    count = GetFinalPathNameByHandleW(file, finalPath, (uint)finalPath.Capacity, 0);
+                }
+                return count > 0 && count < finalPath.Capacity ? finalPath.ToString() : null;
+            }
+        }
+    }
+}
+'@
+    }
+    return [TintoInstaller.ExecutablePath]::Resolve($path)
+}
+
 function Assert-NotRunning {
     # Match the installed executable regardless of its data home or CLI version.
+    $installedPath = $null
     foreach ($process in (Get-Process -Name tinto -ErrorAction SilentlyContinue)) {
         try { $processPath = $process.Path } catch { continue }
-        if ($processPath -eq $exe) {
-            throw 'Stop running tinto processes before changing an active installation.'
+        if (-not $processPath) { continue }
+        if ($processPath -ne $exe) {
+            # A junction, symlink or short name can refer to the same file.
+            if (-not $installedPath) { $installedPath = Get-FinalExecutablePath $exe }
+            if (-not $installedPath -or (Get-FinalExecutablePath $processPath) -ne $installedPath) { continue }
         }
+        throw 'Stop running tinto processes before changing an active installation.'
     }
 }
 

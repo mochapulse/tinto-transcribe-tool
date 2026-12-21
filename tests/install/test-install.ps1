@@ -24,6 +24,7 @@ $env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'Us
     [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')) | Where-Object { $_ }) -join ';'
 
 $prefix = Join-Path $Scratch 'prefix'
+$aliasPrefix = Join-Path $Scratch 'prefix junction'
 $env:TINTO_HOME = Join-Path $Scratch 'home'
 $savedSkip = $env:TINTO_SKIP_OS_CHECK
 Remove-Item Env:TINTO_SKIP_OS_CHECK -ErrorAction SilentlyContinue
@@ -142,6 +143,7 @@ try {
     Set-Content -LiteralPath (Join-Path $jobDir 'job.json') -Value ($job | ConvertTo-Json -Depth 5) -Encoding ASCII
     $workerPid = Join-Path $jobDir 'transcribe.pid'
     Set-Content -LiteralPath $workerPid -Value $PID -Encoding ASCII
+    New-Item -ItemType Junction -Path $aliasPrefix -Target $prefix | Out-Null
     # Hold a real process of this installation under a different data home.
     $workerHome = Join-Path $Scratch 'worker home'
     New-Item -ItemType Directory -Path $workerHome | Out-Null
@@ -153,10 +155,15 @@ try {
             Fail 'the real tinto process did not answer'
         }
         $activeData = Get-DataHash
-        foreach ($arguments in @(@('-Minimal', '-Package', $newZip), @('-Uninstall'))) {
-            $r = Invoke-Installer (@('-Prefix', $prefix) + $arguments)
-            if ($r.Code -eq 0 -or $r.Output -notmatch 'active\s+installation') {
-                Fail "operation accepted a live process: $($r.Output)"
+        foreach ($testedPrefix in $prefix, $aliasPrefix) {
+            foreach ($arguments in @(@('-Minimal', '-Package', $newZip), @('-Uninstall'))) {
+                $r = Invoke-Installer (@('-Prefix', $testedPrefix) + $arguments)
+                if ($r.Code -eq 0 -or $r.Output -notmatch 'active\s+installation') {
+                    Fail "operation accepted a live process at $testedPrefix, or failed after starting removal: $($r.Output)"
+                }
+                if (-not (Test-Path -LiteralPath (Join-Path $installDir 'old-only.txt'))) {
+                    Fail "the active guard removed an installation file through $testedPrefix"
+                }
             }
         }
     } finally { Stop-FixtureProcess $worker }
@@ -165,9 +172,10 @@ try {
     }
     $before = Get-DataHash
 
-    # Update: every file of the old version is gone, the new ones are there, data is untouched.
-    $r = Invoke-Installer @('-Minimal', '-Prefix', $prefix, '-Package', $newZip)
-    if ($r.Code -ne 0) { Fail "update failed: $($r.Output)" }
+    # An inactive, damaged executable can be replaced through the junction.
+    Set-Content -LiteralPath (Join-Path $installDir 'tinto.exe') -Value 'invalid executable fixture' -Encoding ASCII
+    $r = Invoke-Installer @('-Minimal', '-Prefix', $aliasPrefix, '-Package', $newZip)
+    if ($r.Code -ne 0) { Fail "update through inactive junction failed: $($r.Output)" }
     if ($r.Output -notmatch 'replaced the previous installation') { Fail 'update did not report the replacement' }
     foreach ($f in 'licenses\OLD-LICENSE', 'lib', 'old-only.txt') {
         if (Test-Path -LiteralPath (Join-Path $installDir $f)) { Fail "update left $f of the old version behind" }
@@ -179,7 +187,7 @@ try {
     if ((Get-DataHash) -ne $before) { Fail 'the data folder changed during the update' }
 
     # Uninstall removes the installation and keeps the data.
-    $r = Invoke-Installer @('-Uninstall', '-Prefix', $prefix)
+    $r = Invoke-Installer @('-Uninstall', '-Prefix', $aliasPrefix)
     if ($r.Code -ne 0) { Fail "uninstall failed: $($r.Output)" }
     if (Test-Path -LiteralPath $installDir) { Fail 'uninstall left files behind' }
     if ((Get-DataHash) -ne $before) { Fail 'the data folder changed during the uninstall' }
@@ -248,5 +256,8 @@ class LegacyTintoFixture {
 } finally {
     # Always drop the PATH entry the installer added for the temporary prefix.
     $ErrorActionPreference = 'Continue'  # a cleanup error must not hide the failure that got us here
+    if (Test-Path -LiteralPath $aliasPrefix) {
+        & $ps -NoProfile -ExecutionPolicy Bypass -File $Installer -Uninstall -Prefix $aliasPrefix *> $null
+    }
     & $ps -NoProfile -ExecutionPolicy Bypass -File $Installer -Uninstall -Prefix $prefix *> $null
 }
