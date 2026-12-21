@@ -40,6 +40,8 @@ jobs:
       - name: Configure MSVC environment
         if: matrix.platform == 'windows'
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756
+        with:
+          vsversion: '2022'
       - name: Fetch verified CUDA toolkit (Linux)
         if: matrix.platform == 'linux'
         shell: bash
@@ -152,7 +154,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $zip = (Get-ChildItem dist\*.zip | Select-Object -First 1).FullName
-          $prefix = Join-Path $env:RUNNER_TEMP 'tinto-prefix'
+          $prefix = Join-Path $env:RUNNER_TEMP 'tinto prefix'
           $env:TINTO_HOME = Join-Path $env:RUNNER_TEMP 'tinto-data'
           $installDir = Join-Path $prefix 'tinto'
           $profile = Join-Path $env:TINTO_HOME 'profile.json'
@@ -245,7 +247,7 @@ jobs:
   release:
     name: Publish GitHub release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, linux-install]
+    needs: [build, linux-install, linux-full]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -269,17 +271,8 @@ jobs:
           sha256sum -c ./*.sha256
           test -f "tinto-$GITHUB_REF_NAME-linux-x86_64.tar.gz"
           test -f "tinto-$GITHUB_REF_NAME-windows-x86_64.zip"
-          # v0.3.1 promises optional CUDA. Refuse publication of the CPU-only build.
-          if [[ "$GITHUB_REF_NAME" == v0.3.1 ]]; then
-            linux="tinto-$GITHUB_REF_NAME-linux-x86_64.tar.gz"
-            windows="tinto-$GITHUB_REF_NAME-windows-x86_64.zip"
-            for name in tinto-cuda-probe libggml-cuda.so libcudart.so.13 libcublas.so.13 libcublasLt.so.13 NVIDIA-CUDA-LICENSE.txt; do
-              tar -tzf "$linux" | grep -F "$name" >/dev/null || { echo "Missing Linux CUDA file: $name" >&2; exit 1; }
-            done
-            for name in tinto-cuda-probe.exe ggml-cuda.dll cudart64_13.dll cublas64_13.dll cublasLt64_13.dll NVIDIA-CUDA-LICENSE.txt; do
-              unzip -Z1 "$windows" | grep -F "$name" >/dev/null || { echo "Missing Windows CUDA file: $name" >&2; exit 1; }
-            done
-          fi
+          bash ../install/verify-cuda-packages.sh "tinto-$GITHUB_REF_NAME-linux-x86_64.tar.gz" \
+            "tinto-$GITHUB_REF_NAME-windows-x86_64.zip"
           if draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null); then
             if [[ "$draft" == false ]]; then exit 0; fi
             gh release upload "$GITHUB_REF_NAME" ./* --clobber
@@ -292,11 +285,12 @@ jobs:
   branch-prerelease:
     name: Publish branch pre-release
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')
-    needs: [build, linux-install]
+    needs: [build, linux-install, linux-full]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           pattern: package-*
@@ -312,8 +306,11 @@ jobs:
           set -euo pipefail
           # The installers derive the same tag from the branch name: install -Branch / --branch.
           tag="branch-$(printf '%s' "$BRANCH" | sed 's/[^A-Za-z0-9._-]/-/g')"
+          version=$(tr -d '\r\n' < VERSION)
           cd dist
           sha256sum -c ./*.sha256
+          bash ../install/verify-cuda-packages.sh "tinto-v$version-linux-x86_64.tar.gz" \
+            "tinto-v$version-windows-x86_64.zip"
           gh release delete "$tag" --cleanup-tag --yes --repo "$GITHUB_REPOSITORY" || true
           gh release create "$tag" ./* --repo "$GITHUB_REPOSITORY" --target "$COMMIT" --prerelease \
             --title "tinto branch $BRANCH" --notes "Commit ${COMMIT:0:12} of branch $BRANCH"

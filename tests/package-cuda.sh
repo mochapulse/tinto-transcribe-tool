@@ -5,8 +5,12 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 stage="$tmp/stage with spaces"
 cuda="$tmp/cuda with spaces"
-mkdir -p "$stage/lib" "$cuda/lib"
-touch "$stage/lib/libggml-cuda.so" "$stage/tinto-cuda-probe" "$cuda/LICENSE"
+mkdir -p "$stage/lib" "$cuda/lib" "$cuda/licenses"
+printf 'backend' > "$stage/lib/libggml-cuda.so"
+printf 'probe' > "$stage/tinto-cuda-probe"
+for notice in NVIDIA-CUDA-RUNTIME-LICENSE.txt NVIDIA-CUBLAS-LICENSE.txt; do
+  printf '%s' "$notice" > "$cuda/licenses/$notice"
+done
 for name in libcudart.so.13 libcublas.so.13 libcublasLt.so.13; do
   printf '%s' "$name" > "$cuda/lib/$name"
 done
@@ -14,7 +18,36 @@ done
 for name in libcudart.so.13 libcublas.so.13 libcublasLt.so.13; do
   cmp "$stage/lib/$name" "$cuda/lib/$name"
 done
-cmp "$stage/licenses/NVIDIA-CUDA-LICENSE.txt" "$cuda/LICENSE"
+for notice in NVIDIA-CUDA-RUNTIME-LICENSE.txt NVIDIA-CUBLAS-LICENSE.txt; do
+  cmp "$stage/licenses/$notice" "$cuda/licenses/$notice"
+done
+
+windows="$tmp/windows stage"
+mkdir -p "$windows/licenses"
+for name in tinto-cuda-probe.exe ggml-cuda.dll cudart64_13.dll cublas64_13.dll cublasLt64_13.dll; do
+  printf '%s' "$name" > "$windows/$name"
+done
+cp "$stage"/licenses/*.txt "$windows/licenses/"
+linux_package="$tmp/linux.tar.gz"
+windows_package="$tmp/windows.zip"
+tar -czf "$linux_package" -C "$stage" .
+(cd "$windows" && zip -qr "$windows_package" .)
+bash "$root/install/verify-cuda-packages.sh" "$linux_package" "$windows_package"
+
+mv "$windows/ggml-cuda.dll" "$windows/licenses/ggml-cuda.dll"
+(cd "$windows" && zip -qr "$tmp/misplaced.zip" .)
+if bash "$root/install/verify-cuda-packages.sh" "$linux_package" "$tmp/misplaced.zip" 2>/dev/null; then
+  echo 'A misplaced Windows CUDA library was accepted' >&2
+  exit 1
+fi
+mv "$stage/lib/libggml-cuda.so" "$stage/lib/libggml-cuda.so.bak"
+ln -s libggml-cuda.so.bak "$stage/lib/libggml-cuda.so"
+tar -czf "$tmp/renamed.tar.gz" -C "$stage" .
+if bash "$root/install/verify-cuda-packages.sh" "$tmp/renamed.tar.gz" "$windows_package" 2>/dev/null; then
+  echo 'A Linux archive without the CUDA module was accepted' >&2
+  exit 1
+fi
+mv "$stage/lib/libggml-cuda.so.bak" "$stage/lib/libggml-cuda.so"
 rm "$cuda/lib/libcublas.so.13"
 if "$root/install/package-cuda.sh" "$stage" "$cuda" 2>/dev/null; then
   echo 'Missing CUDA library was accepted' >&2
