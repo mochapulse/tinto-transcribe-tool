@@ -38,6 +38,24 @@ latest implementation plan and its revisions there before changing architecture,
 and update them when a decision changes. The staged-jobs redesign is recorded in
 [`plans/2026-12-19_staged-jobs-plan-revision.md`](plans/2026-12-19_staged-jobs-plan-revision.md).
 
+## CPU release and CUDA follow-up
+
+The [revised CUDA plan](odd/inference/cuda/2026-12-20_11-28_cuda-autodetect-v031.md#revision-2--cpu-first-release-and-optional-cuda-download)
+sets the current release gates. The base packages ship Whisper, Silero, diarization, and the local
+timestamp changes. The CUDA probe and loader stay in the codebase. A separate CUDA package and
+interactive setup belong to the follow-up release.
+
+[PR #4](https://github.com/mochapulse/tinto-transcribe-tool/pull/4) merged the original CUDA work.
+Its tag and main runs were canceled before publication when the maintainer revised the release
+scope. Validate the new CPU candidate from its own CI run before merging. Verify both package
+checksums and archive contents, the Linux upgrade from 0.3.0, and native Windows with Defender
+active. Keep the profile, model cache, and jobs during installation or recovery.
+
+The official 0.3.0 Windows ZIP matched its published checksum, but Defender blocked its executable
+as `Trojan:Win32/Bearfoos.A!ml`. The detection classification is unconfirmed. Verify the CPU
+candidate independently and test recovery with a legacy job fixture if that executable remains
+blocked.
+
 For the recorded Windows state, CPU-only Arch setup, and experiment results,
 start with the [platform handoff](docs/platform-handoff.md) (a historic v0.1.x and v0.2.0 page; its
 live-transcription commands no longer exist). Model selection data and tooling:
