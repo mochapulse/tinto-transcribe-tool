@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -17,6 +18,8 @@
 #include <vector>
 
 #include "json.hpp"
+#include "tinto/align.hpp"
+#include "tinto/diarize_stage.hpp"
 #include "tinto/job_store.hpp"
 #include "tinto/timestamp.hpp"
 #include "tinto/job_update.hpp"
@@ -211,6 +214,65 @@ void TestUninterruptedAndResume() {
   Check(done.state == JobState::kComplete && again.starts.empty(), "complete stage is not rerun");
 }
 
+void TestResumeLegacyWallTimes() {
+  const auto id = NewJob(kTotal, JobState::kComplete);
+  MakeAudio(id, kTotal);
+  FakeTranscriber first_tx;
+  auto opt = Opts(id);
+  opt.cancel = [&] { return first_tx.starts.size() >= 1; };
+  const auto first = RunTranscribeStage(first_tx, opt);
+  Check(first.state == JobState::kPaused && first.frames_done == kWindow,
+        "legacy fixture pauses after one committed window");
+  const auto job_dir = jobs::JobDir(id);
+  const auto run_dir = job_dir / "transcribe" / first.run_id;
+  const auto segments_path = run_dir / "segments.json";
+  auto legacy = json::parse(Slurp(segments_path));
+  legacy["segments"][0].erase("local_time");
+  Check(jobs::WriteFileAtomic(segments_path, legacy.dump()), "write legacy segment fixture");
+  Check(jobs::WriteFileAtomic(run_dir / "transcript.md",
+                             "# Transcript\n\n## 00:10 into the meeting (22:13:30 UTC)\n"),
+        "write legacy transcript fixture");
+  const auto checkpoint = jobs::LoadJob(id)->transcribe.checkpoint;
+
+#ifdef _WIN32
+  _putenv_s("TZ", "COT5");
+  _tzset();
+#else
+  setenv("TZ", "America/Bogota", 1);
+  tzset();
+#endif
+  opt.cancel = nullptr;
+  FakeTranscriber broken;
+  broken.on_call = [](long, long) { throw std::runtime_error("test inference failure"); };
+  const auto failed = RunTranscribeStage(broken, opt);
+  Check(failed.state == JobState::kFailed && failed.frames_done == kWindow,
+        "inference failure does not consume the resumed window");
+  Check(jobs::LoadJob(id)->transcribe.checkpoint == checkpoint &&
+            SegmentsOf(id, first.run_id).size() == 1,
+        "checkpoint and committed segment survive a failed resume");
+
+  FakeTranscriber tx;
+  const auto complete = RunTranscribeStage(tx, opt);
+  Check(complete.state == JobState::kComplete && complete.run_id == first.run_id &&
+            !tx.starts.empty() && tx.starts.front() == static_cast<long>(kWindow),
+        "successfully resume the original run from its saved checkpoint");
+  const auto transcript = Slurp(run_dir / "transcript.md");
+  const std::string old_heading = "00:10 into the meeting (2023-11-14T17:13:30.000-05:00)";
+  const std::string new_heading = "00:11 into the meeting (2023-11-14T17:13:31.000-05:00)";
+  Check(transcript.find(old_heading) != std::string::npos &&
+            transcript.find(new_heading) != std::string::npos,
+        "the resumed transcript shows both legacy and new windows in local time");
+  const auto diarize_run = job_dir / "diarize" / "speaker-fixture";
+  fs::create_directories(diarize_run);
+  Check(jobs::WriteFileAtomic(diarize_run / "turns.json", TurnsToJson({{0, 6, 0}})),
+        "write speaker turns for alignment");
+  const auto aligned = AlignJob(id, first.run_id, "speaker-fixture");
+  const auto aligned_text = Slurp(aligned.aligned_path);
+  Check(aligned.ok && aligned_text.find(old_heading) != std::string::npos &&
+            aligned_text.find(new_heading) != std::string::npos,
+        "alignment preserves the localized headings from the resumed run");
+}
+
 void TestCrashBetweenWriteAndCheckpoint() {
   // A window whose segment reached segments.json but whose checkpoint did not
   // must be redone exactly once (no duplicate).
@@ -397,6 +459,7 @@ int main(int argc, char** argv) {
   TestCorruptWav();
   TestLockAndRecordFailure();
   TestInferenceFailureKeepsCheckpoint();
+  TestResumeLegacyWallTimes();
   if (failures == 0) std::cout << "transcribe-stage: all checks passed\n";
   return failures == 0 ? 0 : 1;
 }

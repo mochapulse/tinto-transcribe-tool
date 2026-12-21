@@ -407,6 +407,12 @@ TranscribeResult RunTranscribeStage(ITranscriber& transcriber, const TranscribeO
                                           return s.start_frame >= checkpoint->frames;
                                         }),
                          run.segments.end());
+      // A resumed legacy run is still mutable. Localize its committed UTC-only
+      // headings before publishing the rebuilt transcript with its new windows.
+      for (auto& segment : run.segments) {
+        if (segment.local_time.empty() && segment.utc_ms)
+          segment.local_time = time::FormatLocal(*segment.utc_ms);
+      }
       done = checkpoint->frames;
       resumed = true;
     }
