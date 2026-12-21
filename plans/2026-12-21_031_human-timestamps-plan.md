@@ -66,4 +66,5 @@ time zone; do not change date ordering based on regional settings. Use filename-
 
 | Task | Round | Change | Verdict | Finding | Resolution |
 |---|---:|---|---|---|---|
-| TS1/TS2 | 1 | `d617519..03017d4` | FAIL | Linux passed cross-process reservations and legacy runs. Re-aligning after a time-zone change rendered a different wall time for the same segment. Native Windows was pending. | Open, correction underway. |
+| TS1/TS2 | 1 | `d617519..03017d4` | FAIL | Linux passed cross-process reservations and legacy runs. Re-aligning after a time-zone change rendered a different wall time for the same segment. Native Windows was pending. | Corrected in `6e714d8` and confirmed in round 2. |
+| TS1/TS2 | 2 | `d617519..6e714d8` | FAIL | Resuming a run paused by 0.3.0 could mix historic UTC headings with new local headings in the rewritten transcript. | Correction underway. |
