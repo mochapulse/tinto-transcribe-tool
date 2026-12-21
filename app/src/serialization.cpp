@@ -34,7 +34,8 @@ json Out(const Outcome& v) {
 
 json Out(const StageView& v) {
   return {{"state", v.state}, {"percent", v.percent}, {"error", v.error},
-          {"interrupted", v.interrupted}, {"pid", v.pid}, {"model", v.model}};
+          {"interrupted", v.interrupted}, {"pid", v.pid}, {"model", v.model},
+          {"backend", v.backend}};
 }
 
 json Out(const JobSummary& v) {
@@ -147,6 +148,7 @@ std::string ToJson(const StageResult& v) {
   return Dump({{"outcome", Out(v.outcome)}, {"job_id", v.job_id}, {"launch", LaunchName(v.launch)},
                {"worker_pid", v.worker_pid}, {"log_path", v.log_path}, {"ran", v.ran},
                {"state", v.state}, {"run_id", v.run_id}, {"percent", v.percent},
+               {"backend", v.backend},
                {"recorded", v.recorded}});
 }
 
@@ -161,7 +163,7 @@ std::string ToJson(const AlignResult& v) {
 }
 
 std::string ToJson(const SetupResult& v) {
-  return Dump({{"outcome", Out(v.outcome)}, {"profile", Out(v.profile)}, {"warnings", v.warnings}});
+  return Dump({{"outcome", Out(v.outcome)}, {"profile", Out(v.profile)}, {"cuda", {{"available", v.cuda.available}, {"reason", v.cuda.reason}}}, {"warnings", v.warnings}});
 }
 
 std::string ToJson(const HealthResult& v) {
@@ -169,7 +171,7 @@ std::string ToJson(const HealthResult& v) {
   for (const auto& a : v.assets) {
     assets.push_back({{"name", a.name}, {"label", a.label}, {"shown", a.shown}});
   }
-  return Dump({{"outcome", Out(v.outcome)}, {"ready", v.ready}, {"version", v.version},
+  return Dump({{"outcome", Out(v.outcome)}, {"cuda", {{"available", v.cuda.available}, {"reason", v.cuda.reason}}}, {"ready", v.ready}, {"version", v.version},
                {"data_dir", v.data_dir}, {"profile_path", v.profile_path},
                {"has_profile", v.has_profile}, {"os", v.os}, {"distro", v.distro},
                {"cores_physical", v.cores_physical}, {"ram_gb", v.ram_gb},

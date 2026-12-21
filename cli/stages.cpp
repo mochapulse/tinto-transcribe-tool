@@ -149,6 +149,7 @@ int StartOrResume(tinto::app::App& app, const std::string& verb,
               << " run=" << result.run_id;
     if (args.request.stage == Stage::kTranscribe) {
       std::cout << " progress=" << Percent(result.percent, 1);
+      if (!result.backend.empty()) std::cout << " backend=" << result.backend;
     }
     std::cout << "\n";
   }
@@ -178,7 +179,8 @@ int Jobs(tinto::app::App& app, const std::vector<std::string>& args, bool json) 
       rows.push_back({job.id, "?", "invalid job.json", "", ""});
       continue;
     }
-    rows.push_back({job.id, job.created, Cell(job.stage(Stage::kRecord), Stage::kRecord),
+    rows.push_back({job.id, job.created_local.empty() ? job.created : job.created_local,
+                    Cell(job.stage(Stage::kRecord), Stage::kRecord),
                     Cell(job.stage(Stage::kTranscribe), Stage::kTranscribe),
                     Cell(job.stage(Stage::kDiarize), Stage::kDiarize)});
   }
@@ -213,7 +215,7 @@ int Status(tinto::app::App& app, const std::vector<std::string>& args, bool json
   char seconds[32];
   std::snprintf(seconds, sizeof seconds, "%.1f", result.committed_seconds);
   std::cout << "job " << job.id << "\n"
-            << "  created   : " << job.created << "\n"
+            << "  created   : " << (job.created_local.empty() ? job.created : job.created_local) << "\n"
             << "  audio     : " << seconds << " s of speech committed\n";
   for (const Stage stage : tinto::app::kAllStages) {
     const auto& v = job.stage(stage);
@@ -225,6 +227,7 @@ int Status(tinto::app::App& app, const std::vector<std::string>& args, bool json
     }
     if (v.pid > 0) std::cout << " (PID " << v.pid << ")";
     if (!v.model.empty()) std::cout << " model=" << v.model;
+    if (!v.backend.empty()) std::cout << " backend=" << v.backend;
     if (!v.error.empty()) std::cout << " - " << v.error;
     if ((v.state == "failed" || v.state == "paused") && stage != Stage::kRecord) {
       std::cout << " (resume: tinto resume " << job.id << " --stage "

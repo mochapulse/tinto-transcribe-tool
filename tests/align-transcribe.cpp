@@ -2,6 +2,7 @@
 // stage (fake diarizer) over one synthetic WAV, then AlignJob on the transcribe
 // run. Speaker labels must land on the segments the known turns cover.
 #include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -14,6 +15,7 @@
 #include "tinto/job_update.hpp"
 #include "tinto/storage.hpp"
 #include "tinto/timemap.hpp"
+#include "tinto/timestamp.hpp"
 #include "tinto/transcribe_stage.hpp"
 
 namespace fs = std::filesystem;
@@ -30,6 +32,16 @@ void Check(bool ok, const std::string& what) {
 std::string Slurp(const fs::path& p) {
   std::ifstream in(p, std::ios::binary);
   return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+
+void SetZone(const char* zone) {
+#ifdef _WIN32
+  _putenv_s("TZ", zone);
+  _tzset();
+#else
+  setenv("TZ", zone, 1);
+  tzset();
+#endif
 }
 
 constexpr std::uint64_t kRate = 16000;
@@ -92,6 +104,7 @@ int main(int argc, char** argv) {
   to.model_id = "fake-model";
   to.window_frames = 10 * kRate;  // one segment per 10 s window
   to.poll_interval = std::chrono::milliseconds(2);
+  SetZone("UTC0");
   const auto tr = RunTranscribeStage(tx, to);
   Check(tr.state == JobState::kComplete, "transcribe completes: " + tr.error);
 
@@ -101,10 +114,17 @@ int main(int argc, char** argv) {
   FakeDiarizer fd;
   Check(RunDiarizeStage(job.id, fd).ok, "diarize completes");
 
+  SetZone("COT5");
+  Check(time::FormatLocal(1'700'000'010'000) == "2023-11-14T17:13:30.000-05:00",
+        "alignment process uses a different time zone");
   const auto a = AlignJob(job.id);  // latest transcribe run, latest diarize run
   Check(a.ok && a.changed, "align real transcribe output: " + a.error);
   Check(a.speakers == 2 && a.labeled_segments == 4, "four segments, two speakers");
   const auto md = Slurp(a.aligned_path);
+  const auto transcript = Slurp(jobs::JobDir(job.id) / "transcribe" / tr.run_id / "transcript.md");
+  const auto rendered = "00:10 into the meeting (2023-11-14T22:13:30.000+00:00)";
+  Check(md.find(rendered) != std::string::npos && transcript.find(rendered) != std::string::npos,
+        "transcript and aligned output show the same local instant and meeting offset");
   auto line_of = [&](const std::string& text) {
     const auto at = md.find(text);
     if (at == std::string::npos) return std::string();
@@ -128,15 +148,19 @@ int main(int argc, char** argv) {
   // way a later transcribe run would: a new run dir and the `latest` pointer.
   const auto tdir = jobs::JobDir(job.id) / "transcribe";
   fs::copy(tdir / tr.run_id, tdir / "run-2", fs::copy_options::recursive);
-  auto seg = Slurp(tdir / "run-2" / "segments.json");
-  const auto at = seg.find("words number 1\"");
-  Check(at != std::string::npos, "segment text found");
-  seg.replace(at, 14, "words changed 1");
-  jobs::WriteFileAtomic(tdir / "run-2" / "segments.json", seg);
+  const auto legacy_segments = tdir / "run-2" / "segments.json";
+  const std::string legacy = R"json({"segments":[
+    {"start_frame":0,"end_frame":160000,"wav_sec":0.0,"session_sec":0.0,"utc_ms":1700000000000,"text":"words changed 1"},
+    {"start_frame":160000,"end_frame":320000,"wav_sec":10.0,"session_sec":10.0,"utc_ms":1700000010000,"text":"words number 2"}
+  ]})json";
+  jobs::WriteFileAtomic(legacy_segments, legacy);
   jobs::WriteFileAtomic(tdir / "latest", "run-2\n");
   const auto b = AlignJob(job.id);
   Check(b.ok && b.changed && Slurp(b.aligned_path).find("words changed 1") != std::string::npos,
         "alignment follows the newest transcript");
+  Check(Slurp(b.aligned_path).find("00:10 into the meeting (22:13:30 UTC)") != std::string::npos,
+        "legacy segment preserves the original UTC heading");
+  Check(Slurp(legacy_segments) == legacy, "legacy segment data is untouched");
   Check(LatestDiarizeRun(job.id) == a.run_id, "diarize run untouched");
 
   if (failures == 0) std::cout << "align-transcribe: all checks passed\n";

@@ -114,18 +114,122 @@ $root = if ($Prefix) { [IO.Path]::GetFullPath($Prefix) } else { Join-Path $env:L
 $destination = Join-Path $root 'tinto'
 $exe = Join-Path $destination 'tinto.exe'
 
-# Removing the install folder must never remove the data folder: refuse when it is inside.
+# Removing the install folder must never remove the data folder.
 $dataDir = [IO.Path]::GetFullPath($(if ($env:TINTO_HOME) { $env:TINTO_HOME } else { Join-Path $env:USERPROFILE '.tinto' }))
-$destinationFull = [IO.Path]::GetFullPath($destination).TrimEnd('\')
-if ($dataDir.TrimEnd('\') -eq $destinationFull -or
-    $dataDir.StartsWith($destinationFull + '\', [StringComparison]::OrdinalIgnoreCase)) {
-    throw "ERROR: TINTO_HOME ($dataDir) is inside the install folder ($destination); nothing was changed. Choose another TINTO_HOME or -Prefix."
+
+function Get-FinalInstallPath([string]$path) {
+    if (-not ('TintoInstaller.InstallPath' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+using Microsoft.Win32.SafeHandles;
+
+namespace TintoInstaller {
+    public static class InstallPath {
+        const uint ShareAll = 7;
+        const uint OpenExisting = 3;
+        const uint BackupSemantics = 0x02000000;
+        const uint ProcessQueryLimitedInformation = 0x1000;
+        const int InsufficientBuffer = 122;
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        static extern SafeFileHandle CreateFileW(string path, uint access, uint share,
+            IntPtr security, uint disposition, uint flags, IntPtr template);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        static extern uint GetFinalPathNameByHandleW(SafeFileHandle file, StringBuilder path,
+            uint length, uint flags);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern SafeProcessHandle OpenProcess(uint access, bool inherit, uint processId);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+        static extern bool QueryFullProcessImageNameW(SafeProcessHandle process, uint flags,
+            StringBuilder path, ref uint length);
+
+        public static string ProcessImage(uint processId) {
+            // Query the process image directly. Process.MainModule cannot report
+            // a 64-bit executable from a 32-bit PowerShell host.
+            using (var process = OpenProcess(ProcessQueryLimitedInformation, false, processId)) {
+                if (process.IsInvalid) return null;
+                var path = new StringBuilder(512);
+                uint size = (uint)path.Capacity;
+                if (QueryFullProcessImageNameW(process, 0, path, ref size)) return path.ToString();
+                if (Marshal.GetLastWin32Error() != InsufficientBuffer) return null;
+                path.Capacity = 32768;
+                size = (uint)path.Capacity;
+                return QueryFullProcessImageNameW(process, 0, path, ref size) ? path.ToString() : null;
+            }
+        }
+
+        public static string Resolve(string path) {
+            // Metadata-only access follows junctions and symlinks. Backup semantics
+            // also lets CreateFileW open existing directories.
+            using (var file = CreateFileW(path, 0, ShareAll, IntPtr.Zero, OpenExisting, BackupSemantics, IntPtr.Zero)) {
+                if (file.IsInvalid) return null;
+                var finalPath = new StringBuilder(512);
+                uint count = GetFinalPathNameByHandleW(file, finalPath, (uint)finalPath.Capacity, 0);
+                if (count >= finalPath.Capacity) {
+                    finalPath.Capacity = (int)count;
+                    count = GetFinalPathNameByHandleW(file, finalPath, (uint)finalPath.Capacity, 0);
+                }
+                return count > 0 && count < finalPath.Capacity ? finalPath.ToString() : null;
+            }
+        }
+    }
+}
+'@
+    }
+    return [TintoInstaller.InstallPath]::Resolve($path)
 }
 
+function Resolve-InstallPath([string]$path) {
+    $absolute = [IO.Path]::GetFullPath($path)
+    $current = if ($absolute -eq [IO.Path]::GetPathRoot($absolute)) { $absolute } else { $absolute.TrimEnd('\') }
+    $suffix = [System.Collections.Generic.Stack[string]]::new()
+    while ($current) {
+        $resolved = Get-FinalInstallPath $current
+        if ($resolved) {
+            foreach ($part in $suffix) { $resolved = $resolved.TrimEnd('\') + '\' + $part }
+            return $resolved.TrimEnd('\')
+        }
+        $parent = [IO.Path]::GetDirectoryName($current)
+        if (-not $parent) { break }
+        $suffix.Push([IO.Path]::GetFileName($current))
+        $current = $parent
+    }
+    return $absolute.TrimEnd('\')
+}
+
+function Test-InsideInstall([string]$data, [string]$install) {
+    return $data -eq $install -or $data.StartsWith($install + '\', [StringComparison]::OrdinalIgnoreCase)
+}
+
+function Assert-DataOutsideInstall {
+    if ((Test-InsideInstall ($dataDir.TrimEnd('\')) ($destination.TrimEnd('\'))) -or
+        (Test-InsideInstall (Resolve-InstallPath $dataDir) (Resolve-InstallPath $destination))) {
+        throw "ERROR: TINTO_HOME ($dataDir) is inside the install folder ($destination); nothing was changed. Choose another TINTO_HOME or -Prefix."
+    }
+}
+
+Assert-DataOutsideInstall
+
 function Assert-NotRunning {
-    if (Test-Path -LiteralPath $exe) {
-        & $exe status | Out-Null
-        if ($LASTEXITCODE -eq 0) { throw 'Run tinto stop before changing an active installation.' }
+    # Check image paths anywhere in this physical installation, regardless
+    # of the process name, data home or CLI version.
+    if (-not (Test-Path -LiteralPath $destination -PathType Container)) { return }
+    $installedPath = Get-FinalInstallPath $destination
+    foreach ($process in (Get-Process -ErrorAction SilentlyContinue)) {
+        $processPath = [TintoInstaller.InstallPath]::ProcessImage($process.Id)
+        if (-not $processPath) { continue }
+        $physicalPath = if ($installedPath) { Get-FinalInstallPath $processPath }
+        $inside = if ($physicalPath) {
+            Test-InsideInstall $physicalPath $installedPath
+        } else {
+            Test-InsideInstall $processPath $destination
+        }
+        if ($inside) { throw 'Stop running tinto processes before changing an active installation.' }
     }
 }
 
@@ -245,6 +349,8 @@ try {
     # An update replaces the installation: every file of the previous version is removed first
     # (the folder is only used by tinto); %USERPROFILE%\.tinto is never touched.
     if (Test-Path -LiteralPath $destination) {
+        Assert-DataOutsideInstall
+        Assert-NotRunning
         Remove-Item -LiteralPath $destination -Recurse -Force
         Write-Output 'install: replaced the previous installation'
     }

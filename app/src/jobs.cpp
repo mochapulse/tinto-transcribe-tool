@@ -89,6 +89,11 @@ AlignResult App::Align(const AlignRequest& request) {
     result.outcome = Failure(error);
     return result;
   }
+  if ((!request.transcribe_run.empty() && !internal::ValidId(request.transcribe_run)) ||
+      (!request.diarize_run.empty() && !internal::ValidId(request.diarize_run))) {
+    result.outcome = Failure("align: invalid run ID");
+    return result;
+  }
   const auto aligned =
       tinto::AlignJob(request.job_id, request.transcribe_run, request.diarize_run);
   if (!aligned.ok) {

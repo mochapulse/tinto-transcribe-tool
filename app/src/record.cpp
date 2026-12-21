@@ -59,7 +59,7 @@ RecordResult App::RecordJob(const RecordRequest& request, const Progress& progre
                                                      : std::string();
   bool adopted = false;
   if (!adopt_id.empty()) {
-    if (auto existing = tinto::jobs::LoadJob(adopt_id);
+    if (auto existing = internal::ValidId(adopt_id) ? tinto::jobs::LoadJob(adopt_id) : std::nullopt;
         existing && existing->record.state == tinto::JobState::kPending) {
       job = *existing;
       adopted = true;

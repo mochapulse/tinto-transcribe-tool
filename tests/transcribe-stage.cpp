@@ -6,17 +6,22 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <mutex>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "json.hpp"
+#include "tinto/align.hpp"
+#include "tinto/diarize_stage.hpp"
 #include "tinto/job_store.hpp"
+#include "tinto/timestamp.hpp"
 #include "tinto/job_update.hpp"
 #include "tinto/storage.hpp"
 #include "tinto/timemap.hpp"
@@ -62,8 +67,10 @@ class FakeTranscriber : public ITranscriber {
     if (on_call) on_call(first, last);
     Transcript t;
     t.text = "w" + std::to_string(first) + "-" + std::to_string(last);
+    t.backend = backend;
     return t;
   }
+  std::string backend = "CPU";
   std::mutex m;
   std::vector<long> starts;
   bool saw_sentinel = false;
@@ -169,8 +176,11 @@ void TestUninterruptedAndResume() {
         "run.json audio sha256");
   Check(meta.contains("tinto_version") && !meta["started"].is_null() && !meta["finished"].is_null(),
         "run.json version and timestamps");
+  const auto started = time::ParseUtc(meta["started"].get<std::string>());
+  Check(started && time::DirectoryName(*started) == ref.run_id,
+        "transcribe run name is the local form of its UTC creation instant");
   const auto md = Slurp(jobs::JobDir(ref_id) / "transcribe" / ref.run_id / "transcript.md");
-  Check(md.find("## 00:13 into the meeting (22:13:33 UTC)") != std::string::npos,
+  Check(md.find("## 00:13 into the meeting (" + time::FormatLocal(1'700'000'013'000) + ")") != std::string::npos,
         "markdown heading uses the time map: " + md);
 
   // Interrupted run: stop after four windows, then resume.
@@ -202,6 +212,65 @@ void TestUninterruptedAndResume() {
   FakeTranscriber again;
   const auto done = RunTranscribeStage(again, Opts(id));
   Check(done.state == JobState::kComplete && again.starts.empty(), "complete stage is not rerun");
+}
+
+void TestResumeLegacyWallTimes() {
+  const auto id = NewJob(kTotal, JobState::kComplete);
+  MakeAudio(id, kTotal);
+  FakeTranscriber first_tx;
+  auto opt = Opts(id);
+  opt.cancel = [&] { return first_tx.starts.size() >= 1; };
+  const auto first = RunTranscribeStage(first_tx, opt);
+  Check(first.state == JobState::kPaused && first.frames_done == kWindow,
+        "legacy fixture pauses after one committed window");
+  const auto job_dir = jobs::JobDir(id);
+  const auto run_dir = job_dir / "transcribe" / first.run_id;
+  const auto segments_path = run_dir / "segments.json";
+  auto legacy = json::parse(Slurp(segments_path));
+  legacy["segments"][0].erase("local_time");
+  Check(jobs::WriteFileAtomic(segments_path, legacy.dump()), "write legacy segment fixture");
+  Check(jobs::WriteFileAtomic(run_dir / "transcript.md",
+                             "# Transcript\n\n## 00:10 into the meeting (22:13:30 UTC)\n"),
+        "write legacy transcript fixture");
+  const auto checkpoint = jobs::LoadJob(id)->transcribe.checkpoint;
+
+#ifdef _WIN32
+  _putenv_s("TZ", "COT5");
+  _tzset();
+#else
+  setenv("TZ", "America/Bogota", 1);
+  tzset();
+#endif
+  opt.cancel = nullptr;
+  FakeTranscriber broken;
+  broken.on_call = [](long, long) { throw std::runtime_error("test inference failure"); };
+  const auto failed = RunTranscribeStage(broken, opt);
+  Check(failed.state == JobState::kFailed && failed.frames_done == kWindow,
+        "inference failure does not consume the resumed window");
+  Check(jobs::LoadJob(id)->transcribe.checkpoint == checkpoint &&
+            SegmentsOf(id, first.run_id).size() == 1,
+        "checkpoint and committed segment survive a failed resume");
+
+  FakeTranscriber tx;
+  const auto complete = RunTranscribeStage(tx, opt);
+  Check(complete.state == JobState::kComplete && complete.run_id == first.run_id &&
+            !tx.starts.empty() && tx.starts.front() == static_cast<long>(kWindow),
+        "successfully resume the original run from its saved checkpoint");
+  const auto transcript = Slurp(run_dir / "transcript.md");
+  const std::string old_heading = "00:10 into the meeting (2023-11-14T17:13:30.000-05:00)";
+  const std::string new_heading = "00:11 into the meeting (2023-11-14T17:13:31.000-05:00)";
+  Check(transcript.find(old_heading) != std::string::npos &&
+            transcript.find(new_heading) != std::string::npos,
+        "the resumed transcript shows both legacy and new windows in local time");
+  const auto diarize_run = job_dir / "diarize" / "speaker-fixture";
+  fs::create_directories(diarize_run);
+  Check(jobs::WriteFileAtomic(diarize_run / "turns.json", TurnsToJson({{0, 6, 0}})),
+        "write speaker turns for alignment");
+  const auto aligned = AlignJob(id, first.run_id, "speaker-fixture");
+  const auto aligned_text = Slurp(aligned.aligned_path);
+  Check(aligned.ok && aligned_text.find(old_heading) != std::string::npos &&
+            aligned_text.find(new_heading) != std::string::npos,
+        "alignment preserves the localized headings from the resumed run");
 }
 
 void TestCrashBetweenWriteAndCheckpoint() {
@@ -319,6 +388,38 @@ void TestCorruptWav() {
   }
 }
 
+void TestInferenceFailureKeepsCheckpoint() {
+  const auto id = NewJob(kTotal, JobState::kComplete);
+  MakeAudio(id, kTotal);
+  FakeTranscriber failing;
+  failing.backend = "CUDA0";
+  failing.on_call = [](long first, long) {
+    if (first > 0) throw std::runtime_error("backend rejected the window");
+  };
+  const auto failed = RunTranscribeStage(failing, Opts(id));
+  Check(failed.state == JobState::kFailed &&
+            failed.error.find("backend rejected the window") != std::string::npos,
+        "inference failure is visible: " + failed.error);
+  Check(failed.frames_done == kWindow && failed.backend == "CUDA0",
+        "failed inference leaves the last completed window and backend intact");
+  const auto job = jobs::LoadJob(id);
+  Check(job && job->transcribe.state == JobState::kFailed &&
+            job->transcribe.backend == "CUDA0" && job->transcribe.error == failed.error,
+        "detached status can read the committed backend and error");
+  Check(SegmentsOf(id, failed.run_id).size() == 1, "failed window did not write any segments");
+
+  FakeTranscriber cpu;
+  const auto resumed = RunTranscribeStage(cpu, Opts(id));
+  Check(resumed.state == JobState::kComplete && resumed.run_id == failed.run_id &&
+            resumed.backend == "CPU",
+        "explicit retry completes the same run and reports the last backend");
+  Check(!cpu.starts.empty() && cpu.starts.front() == kWindow,
+        "retry transcribes the failed window without skipping frames");
+  const auto completed = jobs::LoadJob(id);
+  Check(completed && completed->transcribe.backend == "CPU",
+        "job status reports the backend that completed the last window");
+}
+
 void TestLockAndRecordFailure() {
   const auto id = NewJob(kTotal, JobState::kComplete);
   MakeAudio(id, kTotal);
@@ -357,6 +458,8 @@ int main(int argc, char** argv) {
   TestNeverPastWatermark();
   TestCorruptWav();
   TestLockAndRecordFailure();
+  TestInferenceFailureKeepsCheckpoint();
+  TestResumeLegacyWallTimes();
   if (failures == 0) std::cout << "transcribe-stage: all checks passed\n";
   return failures == 0 ? 0 : 1;
 }

@@ -9,6 +9,13 @@
   (revision 6; decisions D1-D14, answers Q1-Q11). That file is the full record; this one is the
   design summary the rest of the repository points to.
 
+**0.3.1 follow-up:** [Local timestamp names and presentation](2026-12-21_031_human-timestamps-plan.md)
+use the system time zone and preserve the absolute creation timestamps used to order jobs.
+[Optional Whisper CUDA](../odd/inference/cuda/2026-12-20_11-28_cuda-autodetect-v031.md) is detected
+by an isolated helper and selected at engine initialization. The UI can read the capability through
+setup and health, and the last committed transcription backend through job status. The shipped
+CPU model table continues to drive model selection.
+
 ## Philosophy
 
 Quality over real time. tinto records now and processes later with the best model that fits the
@@ -21,7 +28,7 @@ benchmark.
 
 ## Job store layout
 
-Every recording is a job with a unique, sortable ID under `$TINTO_HOME/jobs/<id>/`
+Every recording is a job with a unique ID under `$TINTO_HOME/jobs/<id>/`
 (`~/.tinto/jobs/<id>/` by default):
 
 ```
@@ -108,22 +115,15 @@ the built-in default pick is used and the profile records the `decision_source` 
 
 ## Status and open items
 
-Implemented: T1-T9, T13-T15, T17, T21 (job model through the orchestrator CLI, the benchmark
-harness, runners, profile lookup and calibration), T24 (installers).
+The [0.3.0 release checklist](../odd/pipeline/staged-jobs/2026-12-18_17-58_staged-jobs.md) records
+the staged pipeline, the measured model table, the benchmark report, the installers, and the
+stdio JSON-RPC API shipped with 0.3.0. The chosen transcription model is Whisper, so the
+conditional ONNX transcription task did not apply.
 
-Open:
-
-- **Windows verification (T22), done 2026-12-19 except the real microphone.** Native Windows 11 is the
-  reference machine (Q7). Built and ran the full ctest there, the staged pipeline with real models
-  (stop/resume per stage, crash, align), `nvidia-smi` VRAM and GPU name, real download and probe, and
-  RTF prediction on two machines (see `docs/bench-table.md`). Still open: speech through a real microphone
-  and VAD (no one was speaking; mic and loopback capture start, run and stop cleanly), and a CUDA build to
-  validate the GPU factor.
-- **Real data tiers (T19, T16).** Corpus downloads and data-dependent checks; Bangor Miami licence
-  is unverified and not downloaded. Full benchmark runs and the selection on real audio (T16),
-  then the distributable `bench-table.json` and probe clip (T20).
-- **T23, core ONNX transcription backend.** Only needed if an ONNX model wins T16.
-- **T18.** Benchmark report in `docs/benchmarks/` and removal of the private test audio.
+Native Windows 11 remains the reference machine for hardware checks. Earlier tests opened and
+stopped the microphone and loopback successfully, with microphone speech through VAD still
+unverified. The 0.3.1 plans above track CUDA and local timestamp verification. UI work follows
+the release checkpoint.
 
 ## Risks
 

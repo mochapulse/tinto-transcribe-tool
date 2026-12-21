@@ -77,6 +77,8 @@ class IRecordBackend {
 };
 
 struct Services {
+  // Capability only: this does not report the device used by a transcription.
+  std::function<CudaCapability()> cuda_probe;
   std::shared_ptr<IModelFactory> models;
   std::shared_ptr<IRecordBackend> recorder;
   // Executable that runs detached stage workers. Empty: the `tinto` executable next to

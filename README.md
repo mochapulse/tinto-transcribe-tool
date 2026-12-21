@@ -63,6 +63,42 @@ the VAD, the diarization models and the profile's own transcription model (a mod
 `--lazy` is reported as pending, not as a failure).
 Use the installer’s `-n` option or `tinto init -n` to skip calibration and model downloads.
 
+### CUDA transcription
+
+The 0.3.1 x86_64 packages for Linux and Windows 11 include an optional CUDA backend for local
+Whisper transcription. When the packaged helper can initialize the default CUDA device, Whisper
+can use it automatically. If the helper cannot initialize the device or load its runtime, tinto
+uses the CPU. The installer needs no CUDA Toolkit. A compatible NVIDIA driver is required to use
+CUDA. Recording and speaker labeling run on CPU. Model selection still uses the shipped CPU
+rankings and CPU calibration.
+
+Use `tinto health` or `tinto init -n` to check **CUDA capability**. To see the primary backend used
+for the last committed transcription window, run `tinto status <id>`. It reports a backend such
+as `CUDA0` or `CPU` after the stage commits a window. The foreground stage command reports the
+same information when it returns. [CLI and JSON-RPC fields](docs/serve-protocol.md#cuda-status)
+
+If inference fails, `tinto status <id>` shows the error and the stage keeps its last checkpoint.
+After addressing the error, run `tinto resume <id> --stage transcribe` with the same model to
+process the uncommitted window. The CPU fallback happens before inference. A failure during inference requires an
+explicit resume.
+
+Use a current NVIDIA driver from the **R590 series or newer** for CUDA 13.1. On Linux, NVIDIA
+lists 590.48.01 as the companion driver for CUDA 13.1 Update 1. On Windows, install the driver
+separately. NVIDIA lists R580 as the CUDA 13.x minor-compatibility floor, with limits on newer
+features and PTX. Treat the capability probe as the check for your machine.
+[NVIDIA CUDA 13.1 Update 1 release notes](https://docs.nvidia.com/cuda/archive/13.1.1/cuda-toolkit-release-notes/index.html) ·
+[NVIDIA minor version compatibility](https://docs.nvidia.com/deploy/cuda-compatibility/latest/minor-version-compatibility.html)
+
+The package builds target compute capabilities **7.5, 8.0, 8.6, 8.9, 9.0, 10.0 and 12.0**.
+Check the compute capability of your GPU against the build targets.
+[NVIDIA GPU compute capabilities](https://developer.nvidia.com/cuda/gpus)
+
+The CUDA Runtime (`cudart`) and cuBLAS/cuBLASLt binaries are NVIDIA components with their
+own terms. The packages carry the original component notices as
+`licenses/NVIDIA-CUDA-RUNTIME-LICENSE.txt` and `licenses/NVIDIA-CUBLAS-LICENSE.txt`.
+Those terms are separate from the licensing of tinto's source code.
+[NVIDIA CUDA Toolkit license and redistribution terms](https://docs.nvidia.com/cuda/archive/13.1.1/eula/index.html#attachment-a)
+
 <details>
 <summary>Installer options (test a branch, update, uninstall)</summary>
 
@@ -109,6 +145,14 @@ cmake --install build --prefix stage --component TintoRuntime
 The staged directory contains the executable and any required runtime libraries.
 Run its `tinto init` to prepare the local profile and models. Omit the
 diarization option for a build without speaker labeling.
+
+For CUDA builds, CI adds `-DBUILD_SHARED_LIBS=ON -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON
+-DGGML_CUDA=ON` and points CMake at CUDA 13.1 Update 1. Use the Visual Studio 2022 C++ toolchain
+on Windows and a host compiler from NVIDIA's supported range on Linux. With C++17 enabled, the
+CI configuration sets `CMAKE_CUDA_ARCHITECTURES` to `75;80;86;89;90;100;120`.
+[Package build configurations](.github/workflows/ci.yml) ·
+[NVIDIA's Windows compiler guide](https://docs.nvidia.com/cuda/archive/13.1.1/cuda-installation-guide-microsoft-windows/index.html#system-requirements) ·
+[NVIDIA's Linux compiler guide](https://docs.nvidia.com/cuda/archive/13.1.1/cuda-installation-guide-linux/index.html#host-compiler-support-policy)
 
 Building needs CMake 3.16 or newer. The test suite needs CMake 3.19 or newer (its scripts use
 `string(JSON)`); with an older CMake configure with `-DBUILD_TESTING=OFF`.
@@ -164,6 +208,11 @@ recording is a **job** with three independent stages, `record`, `transcribe` and
   example with another `--model`) creates a new run and leaves the previous one
   untouched.
 
+New job and stage-run IDs use the local date and time with three millisecond digits
+(`2026-12-21_08-19-34.123`). Existing IDs continue to work. The CLI and generated
+Markdown show local wall times with explicit offsets, while stored metadata retains UTC.
+Aligning a run preserves the transcript's wall times even after a change to the machine's time zone.
+
 Exit codes: `0` success, `1` the operation failed (unknown job, stage in the wrong
 state, runtime error), `2` usage error. The old live options (`record --mode`,
 `--quality`, `--lang`, `--threads`, `--out`, `--diarize`) and the old `diarize`
@@ -210,8 +259,7 @@ to that job. A text segment can show two labels when it spans both voices, or
 
 ## Platforms
 
-Windows 11, Debian-based Linux, Arch-based Linux — one self-contained binary per
-platform.
+Windows 11, Debian-based Linux and Arch-based Linux, with one package per platform.
 
 ## Status
 

@@ -10,6 +10,7 @@
 #include "tinto/diarization.hpp"
 #include "tinto/diarize_stage.hpp"
 #include "tinto/job_store.hpp"
+#include "tinto/timestamp.hpp"
 
 namespace tinto {
 
@@ -116,7 +117,15 @@ AlignResult AlignJob(const std::string& job_id, const std::string& transcribe_ru
     const double start = static_cast<double>(s.value("start_frame", 0ull)) / kCaptureSampleRate;
     const double end = static_cast<double>(s.value("end_frame", 0ull)) / kCaptureSampleRate;
     if (!(end > start)) continue;
-    markdown += "\n**[" + Clock(start) + " — " + Clock(end) + "]**\n" +
+    std::optional<double> session;
+    std::optional<std::int64_t> wall;
+    if (s.contains("session_sec") && s["session_sec"].is_number())
+      session = s["session_sec"].get<double>();
+    if (s.contains("utc_ms") && s["utc_ms"].is_number_integer())
+      wall = s["utc_ms"].get<std::int64_t>();
+    const auto local = s.value("local_time", std::string());
+    markdown += "\n**[" + Clock(start) + " — " + Clock(end) + "]**\n\n" +
+                time::TranscriptTime(start, session, wall, local) + "\n\n" +
                 s.value("text", std::string()) + "\n";
   }
   r = Merge(job_id, diarize_run_id, markdown,

@@ -111,8 +111,23 @@ file_op() {
 # every file of the installed version, whatever version it was. The data folder (~/.tinto or
 # $TINTO_HOME: jobs, audio, transcripts, profile) is never touched.
 remove_installation() {
-  if [[ -e "$app_dir/tinto" ]]; then
-    if "$app_dir/tinto" status >/dev/null 2>&1; then fail 'run tinto stop before changing an active installation'; fi
+  local installation active
+  installation=$(realpath -m -- "$app_dir")
+  # Check executable paths inside this installation across data homes and
+  # versions. System prefixes can have workers owned by other users, so their
+  # process paths need the same privilege as removal.
+  active=$(file_op bash -c '
+    expected=$1
+    for entry in /proc/[0-9]*/exe; do
+      path=$(readlink -- "$entry" 2>/dev/null) || continue
+      if [[ "$path" == "$expected/"* ]]; then
+        printf "%s" "$path"
+        break
+      fi
+    done
+  ' bash "$installation") || fail "could not check for processes using $installation"
+  if [[ -n "$active" ]]; then
+    fail 'stop running tinto processes before changing an active installation'
   fi
   if [[ -L "$bin_dir/tinto" && "$(readlink "$bin_dir/tinto")" == "$app_dir/tinto" ]]; then
     file_op rm -f "$bin_dir/tinto"

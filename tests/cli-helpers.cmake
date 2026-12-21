@@ -34,6 +34,19 @@ function(job_dir var id)
   set(${var} "${TEST_HOME}/jobs/${id}" PARENT_SCOPE)
 endfunction()
 
+# Convert only this finished fixture's directory and metadata to the pre-0.3.1 representation.
+function(make_legacy_job var seconds)
+  make_job(current ${seconds})
+  set(legacy "20201219T120000Z-ab12cd90")
+  file(RENAME "${TEST_HOME}/jobs/${current}" "${TEST_HOME}/jobs/${legacy}")
+  set(meta "${TEST_HOME}/jobs/${legacy}/job.json")
+  file(READ "${meta}" doc)
+  string(JSON doc SET "${doc}" id "\"${legacy}\"")
+  string(JSON doc SET "${doc}" created "\"2020-12-19T12:00:00Z\"")
+  file(WRITE "${meta}" "${doc}")
+  set(${var} "${legacy}" PARENT_SCOPE)
+endfunction()
+
 # job.json is replaced atomically while workers run. On Windows a plain open can fail for a moment
 # during the replace, and file(READ) cannot recover from that, so read through `cmake -E cat` and retry.
 function(read_job_json var id)

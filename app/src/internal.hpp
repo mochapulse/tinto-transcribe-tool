@@ -18,7 +18,7 @@ tinto::Stage ToCore(Stage stage);
 // first so an old-format profile stops them with a nonzero exit instead of being half-read.
 Outcome ProfileGate(const std::string& command);
 
-// IDs name a directory under jobs/, so only the characters NewJobId produces are
+// IDs name a directory under jobs/, so only legacy-safe characters or the timestamp format are
 // accepted (no path separators or dots).
 bool ValidId(const std::string& id);
 

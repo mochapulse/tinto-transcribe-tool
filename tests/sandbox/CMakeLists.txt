@@ -36,3 +36,13 @@ set_tests_properties(sandbox-not-installed-mutation PROPERTIES WILL_FAIL TRUE)
 set_tests_properties(sandbox-fake-flow sandbox-scenarios PROPERTIES TIMEOUT 240)
 
 tinto_copy_diarization_dlls(make-test-wav)
+
+if(UNIX AND GGML_BACKEND_DL AND TINTO_TEST_ASR_MODEL AND NOT GGML_CUDA)
+  add_test(NAME sandbox-installed-dynamic-cpu COMMAND ${CMAKE_COMMAND}
+    -DBUILD_DIR=${PROJECT_BINARY_DIR} -DCONFIG=$<CONFIG>
+    -DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/dynamic-install-test
+    -DSANDBOX=$<TARGET_FILE:tinto-sandbox> -DMAKE_WAV=$<TARGET_FILE:make-test-wav>
+    -DASR_MODEL=${TINTO_TEST_ASR_MODEL} -DC_COMPILER=${CMAKE_C_COMPILER}
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/dynamic-install.cmake)
+  set_tests_properties(sandbox-installed-dynamic-cpu PROPERTIES TIMEOUT 180)
+endif()
