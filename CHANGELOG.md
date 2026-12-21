@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+## 0.3.1
+
+### Added
+
+- Automatically use the optional CUDA backend for local Whisper transcription when its default
+  device initializes. Packages for Linux x86_64 and Windows 11 x64 carry the runtime and component
+  notices. CPU transcription remains available on hosts without a usable CUDA backend.
+- Report CUDA capability in setup and health checks and the backend of the last committed
+  transcription window in stage results and job status.
+
+### Changed
+
+- Use local date and time with millisecond precision for new job and stage-run directory names.
+  Show local wall times with explicit offsets in the CLI and generated Markdown, and keep stored
+  timestamps in UTC. Existing IDs and runs remain accessible.
+
+### Fixed
+
+- Mark inference errors as stage failures and preserve the last committed checkpoint so resuming
+  retries the failed window.
+
 ## [0.3.0](https://github.com/mochapulse/tinto-transcribe-tool/compare/v0.2.0...v0.3.0) - 2026-12-20
 
 The staged-jobs release: tinto records speech first and transcribes and labels speakers afterwards, with quality before speed. There is no migration from earlier versions: install it over the old one and start new recordings (jobs).
