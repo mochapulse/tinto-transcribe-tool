@@ -9,6 +9,10 @@
   (revision 6; decisions D1-D14, answers Q1-Q11). That file is the full record; this one is the
   design summary the rest of the repository points to.
 
+**0.3.1 follow-up:** Human-readable local timestamp names and local-time presentation are planned
+in [the timestamp revision](2026-12-21_031_human-timestamps-plan.md), using the logger date
+order and the system time zone.
+
 ## Philosophy
 
 Quality over real time. tinto records now and processes later with the best model that fits the
