@@ -1,3 +1,4 @@
+#include "tinto/whisper_info.hpp"
 #include "tinto/transcriber_factory.hpp"
 
 #include <algorithm>
@@ -33,6 +34,7 @@ class WhisperTranscriber final : public ITranscriber {
  public:
   WhisperTranscriber(const std::string& model_path, std::string lang, int threads)
       : lang_(std::move(lang)), threads_(ResolveThreads(threads)) {
+    LoadWhisperBackends();
     ctx_ = whisper_init_from_file_with_params(model_path.c_str(),
                                               whisper_context_default_params());
   }

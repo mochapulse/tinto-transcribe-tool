@@ -85,10 +85,23 @@ if(BUILD_TESTING)
   add_test(NAME speech-window COMMAND speech-window-test)
   if(TINTO_WITH_WHISPER)
     # Exercise the actual buffer with a deterministic VAD in place of inference.
-    add_executable(vad-buffer-test tests/vad-buffer.cpp core/src/gate_whisper_vad.cpp)
+    add_executable(vad-buffer-test tests/vad-buffer.cpp core/src/gate_whisper_vad.cpp core/src/whisper_info.cpp)
     target_include_directories(vad-buffer-test PRIVATE core/include
       "${whisper_SOURCE_DIR}/include" "${whisper_SOURCE_DIR}/ggml/include")
     add_test(NAME vad-buffer COMMAND vad-buffer-test)
+  endif()
+  add_executable(cuda-probe-test tests/cuda-probe.cpp)
+  target_link_libraries(cuda-probe-test PRIVATE tinto_core)
+  set_target_properties(cuda-probe-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/cli")
+  add_dependencies(cuda-probe-test tinto-cuda-probe)
+  if(NOT GGML_CUDA)
+    add_test(NAME cuda-probe-cpu COMMAND cuda-probe-test)
+  endif()
+  if(UNIX)
+    add_executable(cuda-probe-isolation-test tests/cuda-probe-isolation.cpp)
+    target_link_libraries(cuda-probe-isolation-test PRIVATE tinto_core)
+    add_test(NAME cuda-probe-isolation COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/cuda-probe-isolation.sh"
+      "$<TARGET_FILE:cuda-probe-isolation-test>" "${CMAKE_CURRENT_BINARY_DIR}/probe isolation")
   endif()
   add_executable(bench-table-test tests/bench-table.cpp)
   target_link_libraries(bench-table-test PRIVATE tinto_core)
@@ -197,7 +210,7 @@ if(BUILD_TESTING)
   # T29a: the packaged layout (install of TintoRuntime) carries the bench table and tinto init uses it.
   add_test(NAME install-layout COMMAND ${CMAKE_COMMAND}
     -DBUILD_DIR=${CMAKE_CURRENT_BINARY_DIR} -DCONFIG=$<CONFIG> -DSHARED_LIBS=${BUILD_SHARED_LIBS}
-    -DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-install-layout
+    -DBACKEND_DL=${GGML_BACKEND_DL} -DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-install-layout
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/install-layout.cmake)
   set_tests_properties(install-layout PROPERTIES TIMEOUT 120)
   # T27: the installers, run against local packages with a temporary prefix and TINTO_HOME.

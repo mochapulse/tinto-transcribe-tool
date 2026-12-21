@@ -183,9 +183,15 @@ struct SetupRequest {
   std::string clip;  // local calibration clip instead of the table's
 };
 
+struct CudaCapability {
+  bool available = false;
+  std::string reason = "CUDA capability has not been checked";
+};
+
 struct SetupResult {
   Outcome outcome;
   ProfileInfo profile;
+  CudaCapability cuda;
   std::vector<std::string> warnings;
 };
 
@@ -207,6 +213,7 @@ struct HealthRequest {
 };
 
 struct HealthResult {
+  CudaCapability cuda;
   Outcome outcome;  // failed with the error text when the report could not be built
   bool ready = false;
   std::string version;
