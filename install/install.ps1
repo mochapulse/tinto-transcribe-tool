@@ -130,6 +130,8 @@ namespace TintoInstaller {
         const uint ShareAll = 7;
         const uint OpenExisting = 3;
         const uint BackupSemantics = 0x02000000;
+        const uint ProcessQueryLimitedInformation = 0x1000;
+        const int InsufficientBuffer = 122;
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
         static extern SafeFileHandle CreateFileW(string path, uint access, uint share,
@@ -138,6 +140,28 @@ namespace TintoInstaller {
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
         static extern uint GetFinalPathNameByHandleW(SafeFileHandle file, StringBuilder path,
             uint length, uint flags);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern SafeProcessHandle OpenProcess(uint access, bool inherit, uint processId);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+        static extern bool QueryFullProcessImageNameW(SafeProcessHandle process, uint flags,
+            StringBuilder path, ref uint length);
+
+        public static string ProcessImage(uint processId) {
+            // Query the process image directly. Process.MainModule cannot report
+            // a 64-bit executable from a 32-bit PowerShell host.
+            using (var process = OpenProcess(ProcessQueryLimitedInformation, false, processId)) {
+                if (process.IsInvalid) return null;
+                var path = new StringBuilder(512);
+                uint size = (uint)path.Capacity;
+                if (QueryFullProcessImageNameW(process, 0, path, ref size)) return path.ToString();
+                if (Marshal.GetLastWin32Error() != InsufficientBuffer) return null;
+                path.Capacity = 32768;
+                size = (uint)path.Capacity;
+                return QueryFullProcessImageNameW(process, 0, path, ref size) ? path.ToString() : null;
+            }
+        }
 
         public static string Resolve(string path) {
             // Metadata-only access follows junctions and symlinks. Backup semantics
@@ -192,17 +216,20 @@ function Assert-DataOutsideInstall {
 Assert-DataOutsideInstall
 
 function Assert-NotRunning {
-    # Match the installed executable regardless of its data home or CLI version.
-    $installedPath = $null
-    foreach ($process in (Get-Process -Name tinto -ErrorAction SilentlyContinue)) {
-        try { $processPath = $process.Path } catch { continue }
+    # Check image paths anywhere in this physical installation, regardless
+    # of the process name, data home or CLI version.
+    if (-not (Test-Path -LiteralPath $destination -PathType Container)) { return }
+    $installedPath = Get-FinalInstallPath $destination
+    foreach ($process in (Get-Process -ErrorAction SilentlyContinue)) {
+        $processPath = [TintoInstaller.InstallPath]::ProcessImage($process.Id)
         if (-not $processPath) { continue }
-        if ($processPath -ne $exe) {
-            # A junction, symlink or short name can refer to the same file.
-            if (-not $installedPath) { $installedPath = Get-FinalInstallPath $exe }
-            if (-not $installedPath -or (Get-FinalInstallPath $processPath) -ne $installedPath) { continue }
+        $physicalPath = if ($installedPath) { Get-FinalInstallPath $processPath }
+        $inside = if ($physicalPath) {
+            Test-InsideInstall $physicalPath $installedPath
+        } else {
+            Test-InsideInstall $processPath $destination
         }
-        throw 'Stop running tinto processes before changing an active installation.'
+        if ($inside) { throw 'Stop running tinto processes before changing an active installation.' }
     }
 }
 

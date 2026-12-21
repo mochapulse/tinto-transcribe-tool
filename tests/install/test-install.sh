@@ -64,34 +64,38 @@ cat > "$TINTO_HOME/jobs/job-1/job.json" <<'EOF'
 {"version":1,"tinto_version":"0.3.0","id":"job-1","created":"2026-12-20T00:00:00Z","config":"{}","committed_frames":0,"models":{"transcription":"","diarization":""},"stages":{"record":{"state":"complete","percent":100,"checkpoint":"","error":""},"transcribe":{"state":"running","percent":25,"checkpoint":"","error":""},"diarize":{"state":"pending","percent":0,"checkpoint":"","error":""}}}
 EOF
 printf '%s\n' "$$" > "$TINTO_HOME/jobs/job-1/transcribe.pid"
-mkdir -p "$scratch/worker-home"
-coproc TINTO_WORKER {
-  export TINTO_HOME="$scratch/worker-home"
-  exec "$prefix/bin/tinto" serve
-}
-worker_pid=$TINTO_WORKER_PID
+nested="$prefix/lib/tinto/nested"
+mkdir -p "$scratch/worker-home" "$nested"
+ln "$prefix/lib/tinto/tinto" "$nested/tinto"
 stop_worker() {
   kill "$worker_pid" 2>/dev/null || true
   wait "$worker_pid" 2>/dev/null || true
 }
-trap stop_worker EXIT
-printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"protocol_version"}' >&"${TINTO_WORKER[1]}"
-IFS= read -r -t 10 response <&"${TINTO_WORKER[0]}" || fail 'the real tinto process did not start'
-[[ "$response" == *'"result"'* ]] || fail 'the real tinto process did not answer'
 active_data=$(cd "$TINTO_HOME" && find . -type f -exec sha256sum {} + | sort)
-if install_pkg new >"$scratch/active-replace.out" 2>&1; then fail 'replacement accepted a live job'; fi
-if bash "$installer" --uninstall --prefix "$prefix" >"$scratch/active-uninstall.out" 2>&1; then
-  fail 'uninstall accepted a live job'
-fi
-for operation in active-replace active-uninstall; do
-  grep -q 'active installation' "$scratch/$operation.out" || fail "active guard did not explain $operation"
+for worker in "$prefix/bin/tinto" "$nested/tinto"; do
+  coproc TINTO_WORKER {
+    export TINTO_HOME="$scratch/worker-home"
+    exec "$worker" serve
+  }
+  worker_pid=$TINTO_WORKER_PID
+  trap stop_worker EXIT
+  printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"protocol_version"}' >&"${TINTO_WORKER[1]}"
+  IFS= read -r -t 10 response <&"${TINTO_WORKER[0]}" || fail 'the real tinto process did not start'
+  [[ "$response" == *'"result"'* ]] || fail 'the real tinto process did not answer'
+  if install_pkg new >"$scratch/active-replace.out" 2>&1; then fail "replacement accepted $worker"; fi
+  if bash "$installer" --uninstall --prefix "$prefix" >"$scratch/active-uninstall.out" 2>&1; then
+    fail "uninstall accepted $worker"
+  fi
+  for operation in active-replace active-uninstall; do
+    grep -q 'active installation' "$scratch/$operation.out" || fail "active guard did not explain $operation"
+  done
+  [[ -f "$prefix/lib/tinto/old-only.txt" && -L "$prefix/bin/tinto" ]] ||
+    fail 'the active guard changed the installation'
+  expect "$(cd "$TINTO_HOME" && find . -type f -exec sha256sum {} + | sort)" "$active_data" \
+    'the active guard changed the data'
+  stop_worker
+  trap - EXIT
 done
-[[ -f "$prefix/lib/tinto/old-only.txt" && -L "$prefix/bin/tinto" ]] ||
-  fail 'the active guard changed the installation'
-expect "$(cd "$TINTO_HOME" && find . -type f -exec sha256sum {} + | sort)" "$active_data" \
-  'the active guard changed the data'
-stop_worker
-trap - EXIT
 before=$(cd "$TINTO_HOME" && find . -type f -exec sha256sum {} + | sort)
 
 # Update: every file of the old version is gone, the new ones are there, data is untouched.

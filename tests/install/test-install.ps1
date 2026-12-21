@@ -52,9 +52,9 @@ function New-TestPackage($name, $extras) {
     return $zip
 }
 
-function Invoke-Installer([string[]]$arguments) {
+function Invoke-Installer([string[]]$arguments, [string]$hostPath = $ps) {
     $ErrorActionPreference = 'Continue'  # a rejected option writes to stderr; that is the result
-    $output = & $ps -NoProfile -ExecutionPolicy Bypass -File $Installer @arguments 2>&1 | Out-String
+    $output = & $hostPath -NoProfile -ExecutionPolicy Bypass -File $Installer @arguments 2>&1 | Out-String
     return @{ Code = $LASTEXITCODE; Output = $output }
 }
 
@@ -147,26 +147,39 @@ try {
     # Hold a real process of this installation under a different data home.
     $workerHome = Join-Path $Scratch 'worker home'
     New-Item -ItemType Directory -Path $workerHome | Out-Null
-    $worker = Start-FixtureProcess (Join-Path $installDir 'tinto.exe') 'serve' $workerHome
-    try {
-        $worker.StandardInput.WriteLine('{"jsonrpc":"2.0","id":1,"method":"protocol_version"}')
-        $ready = $worker.StandardOutput.ReadLineAsync()
-        if (-not $ready.Wait(10000) -or $ready.Result -notmatch '"result"') {
-            Fail 'the real tinto process did not answer'
-        }
-        $activeData = Get-DataHash
-        foreach ($testedPrefix in $prefix, $aliasPrefix) {
-            foreach ($arguments in @(@('-Minimal', '-Package', $newZip), @('-Uninstall'))) {
-                $r = Invoke-Installer (@('-Prefix', $testedPrefix) + $arguments)
-                if ($r.Code -eq 0 -or $r.Output -notmatch 'active\s+installation') {
-                    Fail "operation accepted a live process at $testedPrefix, or failed after starting removal: $($r.Output)"
-                }
-                if (-not (Test-Path -LiteralPath (Join-Path $installDir 'old-only.txt'))) {
-                    Fail "the active guard removed an installation file through $testedPrefix"
+    $nestedInstall = Join-Path $installDir 'nested'
+    New-Item -ItemType Directory -Path $nestedInstall | Out-Null
+    $installedExe = Join-Path $installDir 'tinto.exe'
+    $nestedExe = Join-Path $nestedInstall 'tinto.exe'
+    New-Item -ItemType HardLink -Path $nestedExe -Target $installedExe | Out-Null
+    Get-ChildItem -LiteralPath $installDir -Filter *.dll | Copy-Item -Destination $nestedInstall
+    $powershell32 = Join-Path $env:WINDIR 'SysWOW64\WindowsPowerShell\v1.0\powershell.exe'
+    foreach ($workerExe in $installedExe, $nestedExe) {
+        # The nested case exercises a 32-bit installer inspecting a 64-bit worker.
+        $installerHost = if ($workerExe -eq $nestedExe -and (Test-Path -LiteralPath $powershell32)) {
+            $powershell32
+        } else { $ps }
+        $worker = Start-FixtureProcess $workerExe 'serve' $workerHome
+        try {
+            $worker.StandardInput.WriteLine('{"jsonrpc":"2.0","id":1,"method":"protocol_version"}')
+            $ready = $worker.StandardOutput.ReadLineAsync()
+            if (-not $ready.Wait(10000) -or $ready.Result -notmatch '"result"') {
+                Fail 'the real tinto process did not answer'
+            }
+            $activeData = Get-DataHash
+            foreach ($testedPrefix in $prefix, $aliasPrefix) {
+                foreach ($arguments in @(@('-Minimal', '-Package', $newZip), @('-Uninstall'))) {
+                    $r = Invoke-Installer (@('-Prefix', $testedPrefix) + $arguments) $installerHost
+                    if ($r.Code -eq 0 -or $r.Output -notmatch 'active\s+installation') {
+                        Fail "operation accepted a live process at $testedPrefix, or failed after starting removal: $($r.Output)"
+                    }
+                    if (-not (Test-Path -LiteralPath (Join-Path $installDir 'old-only.txt'))) {
+                        Fail "the active guard removed an installation file through $testedPrefix"
+                    }
                 }
             }
-        }
-    } finally { Stop-FixtureProcess $worker }
+        } finally { Stop-FixtureProcess $worker }
+    }
     if (-not (Test-Path -LiteralPath (Join-Path $installDir 'old-only.txt')) -or (Get-DataHash) -ne $activeData) {
         Fail 'the active guard changed the installation or job data'
     }
