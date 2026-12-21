@@ -26,7 +26,7 @@ jobs:
           - platform: windows
             runner: windows-2022
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 180
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Verify version and tag
@@ -43,35 +43,10 @@ jobs:
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756
         with:
           vsversion: '2022'
-      - name: Fetch verified CUDA toolkit (Linux)
-        if: matrix.platform == 'linux'
-        shell: bash
-        env:
-          TINTO_CUDA_BUILD_TOOLKIT: '1'
-        run: bash install/fetch-cuda-runtime.sh "$RUNNER_TEMP/cuda"
-      - name: Fetch verified CUDA toolkit (Windows)
-        if: matrix.platform == 'windows'
-        shell: pwsh
-        env:
-          TINTO_CUDA_BUILD_TOOLKIT: '1'
-        run: ./install/fetch-cuda-runtime.ps1 -Destination "$env:RUNNER_TEMP/cuda"
-      - name: Configure Linux
-        if: matrix.platform == 'linux'
-        run: >
+      - name: Configure CPU package
+        run: >-
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          -DBUILD_SHARED_LIBS=ON -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON -DGGML_CUDA=ON
-          -DCUDAToolkit_ROOT=${{ runner.temp }}/cuda
-          -DCMAKE_CUDA_COMPILER=${{ runner.temp }}/cuda/bin/nvcc
-          -DCMAKE_CUDA_ARCHITECTURES="75;80;86;89;90;100;120"
-          -DTINTO_WITH_WHISPER=ON -DTINTO_WITH_DIARIZATION=ON
-      - name: Configure Windows
-        if: matrix.platform == 'windows'
-        run: >
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          -DBUILD_SHARED_LIBS=ON -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON -DGGML_CUDA=ON
-          -DCUDAToolkit_ROOT=${{ runner.temp }}/cuda
-          -DCMAKE_CUDA_COMPILER=${{ runner.temp }}/cuda/bin/nvcc.exe
-          -DCMAKE_CUDA_ARCHITECTURES="75;80;86;89;90;100;120"
+          -DBUILD_SHARED_LIBS=ON -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON -DGGML_CUDA=OFF
           -DTINTO_WITH_WHISPER=ON -DTINTO_WITH_DIARIZATION=ON
       - run: cmake --build build --config Release --parallel 2
       # A test that hangs fails after 5 minutes instead of consuming the job (tests with their own TIMEOUT keep it).
@@ -94,21 +69,7 @@ jobs:
         run: |
           find build -type f \( -path "*/logs/*" -o -name "*.log" \) -not -path "*/_deps/*" -not -path "*/CMakeFiles/*" -print0 \
             | while IFS= read -r -d "" file; do echo "::group::$file"; tail -n 200 "$file" || true; echo "::endgroup::"; done
-      - name: Test CUDA staging script (Linux)
-        if: matrix.platform == 'linux'
-        run: bash tests/package-cuda.sh
-      - name: Test CUDA staging script (Windows)
-        if: matrix.platform == 'windows'
-        shell: pwsh
-        run: ./tests/package-cuda.ps1
       - run: cmake --install build --config Release --prefix stage --component TintoRuntime
-      - name: Stage verified CUDA runtime (Linux)
-        if: matrix.platform == 'linux'
-        run: bash install/package-cuda.sh stage "$RUNNER_TEMP/cuda"
-      - name: Stage verified CUDA runtime (Windows)
-        if: matrix.platform == 'windows'
-        shell: pwsh
-        run: ./install/package-cuda.ps1 -Stage stage -Cuda "$env:RUNNER_TEMP/cuda"
       - name: Package and smoke test Linux
         if: matrix.platform == 'linux'
         shell: bash
@@ -254,10 +215,34 @@ jobs:
           bash install/install.sh --uninstall
           test ! -e "$HOME/.local/lib/tinto" && test -f "$TINTO_HOME/keep-me"
 
+  base-packages:
+    name: Verify CPU packages
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
+          path: dist
+          merge-multiple: true
+      - name: Verify checksums and package contents
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(tr -d '\r\n' < VERSION)
+          cd dist
+          linux="tinto-v$version-linux-x86_64.tar.gz"
+          windows="tinto-v$version-windows-x86_64.zip"
+          for package in "$linux" "$windows"; do
+            sha256sum "$package" | cmp - "$package.sha256"
+          done
+          bash ../install/verify-base-packages.sh "$linux" "$windows"
+
   release:
     name: Publish GitHub release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, linux-install, linux-full]
+    needs: [base-packages, linux-install, linux-full]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -278,12 +263,6 @@ jobs:
           set -euo pipefail
           git merge-base --is-ancestor "$GITHUB_REF_NAME^{commit}" origin/main
           cd dist
-          linux="tinto-$GITHUB_REF_NAME-linux-x86_64.tar.gz"
-          windows="tinto-$GITHUB_REF_NAME-windows-x86_64.zip"
-          for package in "$linux" "$windows"; do
-            sha256sum "$package" | cmp - "$package.sha256"
-          done
-          bash ../install/verify-cuda-packages.sh "$linux" "$windows"
           if draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null); then
             if [[ "$draft" == false ]]; then exit 0; fi
             gh release upload "$GITHUB_REF_NAME" ./* --clobber
@@ -296,7 +275,7 @@ jobs:
   branch-prerelease:
     name: Publish branch pre-release
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')
-    needs: [build, linux-install, linux-full]
+    needs: [base-packages, linux-install, linux-full]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -317,14 +296,7 @@ jobs:
           set -euo pipefail
           # The installers derive the same tag from the branch name: install -Branch / --branch.
           tag="branch-$(printf '%s' "$BRANCH" | sed 's/[^A-Za-z0-9._-]/-/g')"
-          version=$(tr -d '\r\n' < VERSION)
           cd dist
-          linux="tinto-v$version-linux-x86_64.tar.gz"
-          windows="tinto-v$version-windows-x86_64.zip"
-          for package in "$linux" "$windows"; do
-            sha256sum "$package" | cmp - "$package.sha256"
-          done
-          bash ../install/verify-cuda-packages.sh "$linux" "$windows"
           gh release delete "$tag" --cleanup-tag --yes --repo "$GITHUB_REPOSITORY" || true
           gh release create "$tag" ./* --repo "$GITHUB_REPOSITORY" --target "$COMMIT" --prerelease \
             --title "tinto branch $BRANCH" --notes "Commit ${COMMIT:0:12} of branch $BRANCH"

@@ -11,12 +11,7 @@ endif()
 
 add_executable(tinto main.cpp)
 target_link_libraries(tinto PRIVATE tinto_cli)
-if(TINTO_DIARIZATION_DLLS)
-  add_custom_command(TARGET tinto POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-      ${TINTO_DIARIZATION_DLLS} "$<TARGET_FILE_DIR:tinto>"
-    VERBATIM)
-endif()
+tinto_copy_diarization_dlls(tinto)
 if(MSVC)
   # UTF-8 process code page, so paths outside the system code page work (see tinto.manifest).
   target_sources(tinto PRIVATE tinto.manifest)
@@ -46,8 +41,8 @@ if(TINTO_WITH_WHISPER AND GGML_BACKEND_DL)
     set_target_properties(whisper ggml ggml-base ggml-cpu PROPERTIES INSTALL_RPATH "$ORIGIN")
   endif()
 endif()
-if(TINTO_DIARIZATION_DLLS)
-  install(FILES ${TINTO_DIARIZATION_DLLS} DESTINATION . COMPONENT TintoRuntime)
+if(TINTO_DIARIZATION_RUNTIME)
+  install(FILES ${TINTO_DIARIZATION_RUNTIME} DESTINATION . COMPONENT TintoRuntime)
 elseif(TINTO_DIARIZATION_LIBS)
   set_target_properties(tinto PROPERTIES INSTALL_RPATH "$ORIGIN/lib")
   install(FILES ${TINTO_DIARIZATION_LIBS} DESTINATION lib COMPONENT TintoRuntime)

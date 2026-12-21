@@ -2,15 +2,13 @@
 
 ## Unreleased
 
-## 0.3.1
+## 0.3.2
 
 ### Added
 
-- Automatically use the optional CUDA backend for local Whisper transcription when its default
-  device initializes. Packages for Linux x86_64 and Windows 11 x64 carry the runtime and component
-  notices. CPU transcription remains available on hosts without a usable CUDA backend.
-- Report CUDA capability in setup and health checks and the backend of the last committed
-  transcription window in stage results and job status.
+- Ship CPU packages for Linux and Windows with local Whisper transcription, Silero speech
+  detection, and sherpa-onnx speaker diarization.
+- Include the isolated CUDA capability probe and backend loader for a future optional CUDA package.
 
 ### Changed
 

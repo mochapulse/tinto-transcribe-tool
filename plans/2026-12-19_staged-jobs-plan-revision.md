@@ -9,12 +9,14 @@
   (revision 6; decisions D1-D14, answers Q1-Q11). That file is the full record; this one is the
   design summary the rest of the repository points to.
 
-**0.3.1 follow-up:** [Local timestamp names and presentation](2026-12-21_031_human-timestamps-plan.md)
+**Local timestamp follow-up:** [Local timestamp names and presentation](2026-12-21_031_human-timestamps-plan.md)
 use the system time zone and preserve the absolute creation timestamps used to order jobs.
-[Optional Whisper CUDA](../odd/inference/cuda/2026-12-20_11-28_cuda-autodetect-v031.md) is detected
-by an isolated helper and selected at engine initialization. The UI can read the capability through
-setup and health, and the last committed transcription backend through job status. The shipped
-CPU model table continues to drive model selection.
+The [distribution plan](../odd/inference/cuda/2026-12-20_11-28_cuda-autodetect-v031.md#revision-2--cpu-first-release-and-optional-cuda-download)
+sets a CPU-first 0.3.2 release, with a separate CUDA download through an interactive `tinto init`
+in a follow-up. An isolated helper checks whether an installed CUDA add-on is usable. Whisper
+selects the backend at engine initialization. Setup and health expose CUDA capability, and job
+status reports the last committed transcription backend. The shipped CPU model table continues
+to drive model selection.
 
 ## Philosophy
 
@@ -122,8 +124,8 @@ conditional ONNX transcription task did not apply.
 
 Native Windows 11 remains the reference machine for hardware checks. Earlier tests opened and
 stopped the microphone and loopback successfully, with microphone speech through VAD still
-unverified. The 0.3.1 plans above track CUDA and local timestamp verification. UI work follows
-the release checkpoint.
+unverified. The plans above track the 0.3.2 CPU release and local timestamp verification. The
+terminal setup and optional CUDA package follow the release checkpoint.
 
 ## Risks
 

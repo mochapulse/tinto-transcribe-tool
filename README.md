@@ -63,41 +63,11 @@ the VAD, the diarization models and the profile's own transcription model (a mod
 `--lazy` is reported as pending, not as a failure).
 Use the installer’s `-n` option or `tinto init -n` to skip calibration and model downloads.
 
-### CUDA transcription
+### Local inference
 
-The 0.3.1 x86_64 packages for Linux and Windows 11 include an optional CUDA backend for local
-Whisper transcription. When the packaged helper can initialize the default CUDA device, Whisper
-can use it automatically. If the helper cannot initialize the device or load its runtime, tinto
-uses the CPU. The installer needs no CUDA Toolkit. A compatible NVIDIA driver is required to use
-CUDA. Recording and speaker labeling run on CPU. Model selection still uses the shipped CPU
-rankings and CPU calibration.
-
-Use `tinto health` or `tinto init -n` to check **CUDA capability**. To see the primary backend used
-for the last committed transcription window, run `tinto status <id>`. It reports a backend such
-as `CUDA0` or `CPU` after the stage commits a window. The foreground stage command reports the
-same information when it returns. [CLI and JSON-RPC fields](docs/serve-protocol.md#cuda-status)
-
-If inference fails, `tinto status <id>` shows the error and the stage keeps its last checkpoint.
-After addressing the error, run `tinto resume <id> --stage transcribe` with the same model to
-process the uncommitted window. The CPU fallback happens before inference. A failure during inference requires an
-explicit resume.
-
-Use a current NVIDIA driver from the **R590 series or newer** for CUDA 13.1. On Linux, NVIDIA
-lists 590.48.01 as the companion driver for CUDA 13.1 Update 1. On Windows, install the driver
-separately. NVIDIA lists R580 as the CUDA 13.x minor-compatibility floor, with limits on newer
-features and PTX. Treat the capability probe as the check for your machine.
-[NVIDIA CUDA 13.1 Update 1 release notes](https://docs.nvidia.com/cuda/archive/13.1.1/cuda-toolkit-release-notes/index.html) ·
-[NVIDIA minor version compatibility](https://docs.nvidia.com/deploy/cuda-compatibility/latest/minor-version-compatibility.html)
-
-The package builds target compute capabilities **7.5, 8.0, 8.6, 8.9, 9.0, 10.0 and 12.0**.
-Check the compute capability of your GPU against the build targets.
-[NVIDIA GPU compute capabilities](https://developer.nvidia.com/cuda/gpus)
-
-The CUDA Runtime (`cudart`) and cuBLAS/cuBLASLt binaries are NVIDIA components with their
-own terms. The packages carry the original component notices as
-`licenses/NVIDIA-CUDA-RUNTIME-LICENSE.txt` and `licenses/NVIDIA-CUBLAS-LICENSE.txt`.
-Those terms are separate from the licensing of tinto's source code.
-[NVIDIA CUDA Toolkit license and redistribution terms](https://docs.nvidia.com/cuda/archive/13.1.1/eula/index.html#attachment-a)
+The Linux and Windows 11 base packages run Whisper transcription, Silero speech detection,
+and speaker diarization on the CPU. A separate CUDA add-on is planned for a future release.
+Use `tinto health` to check your models and audio devices.
 
 <details>
 <summary>Installer options (test a branch, update, uninstall)</summary>

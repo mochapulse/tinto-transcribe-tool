@@ -61,6 +61,14 @@ execute_process(COMMAND "${exe}" init -n
 if(NOT result EQUAL 0)
   message(FATAL_ERROR "installed tinto init -n failed (${result}): ${out}")
 endif()
+if(WIN32 AND EXISTS "${prefix}/onnxruntime.dll")
+  execute_process(COMMAND powershell.exe -NoProfile -ExecutionPolicy Bypass
+    -File "${CMAKE_CURRENT_LIST_DIR}/install/check-windows-runtime.ps1" -Tinto "${exe}"
+    RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE out ENCODING UTF-8 TIMEOUT 20)
+  if(NOT result EQUAL 0)
+    message(FATAL_ERROR "installed tinto did not bind to its packaged ONNX Runtime (${result}): ${out}")
+  endif()
+endif()
 file(READ "${TEST_DIR}/home/profile.json" profile)
 if(NOT profile MATCHES "\"decision_source\": *\"bench-table\"")
   message(FATAL_ERROR "the installed layout did not use the bench table: ${profile}")
