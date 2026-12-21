@@ -2,9 +2,11 @@
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <mutex>
 #include <set>
 #include <sstream>
 #include <string>
@@ -12,6 +14,7 @@
 
 #include "tinto/job_store.hpp"
 #include "tinto/paths.hpp"
+#include "tinto/timestamp.hpp"
 #include "tinto/version.hpp"
 
 #ifndef _WIN32
@@ -58,17 +61,58 @@ int main(int argc, char** argv) {
 
   Check(jobs::JobsDir() == paths::home() / "jobs", "jobs dir under TINTO_HOME");
 
-  // IDs: unique, sortable by time.
-  {
-    std::set<std::string> seen;
-    for (int i = 0; i < 2000; ++i) seen.insert(jobs::NewJobId());
-    Check(seen.size() == 2000, "2000 ids are unique");
-    const auto t0 = std::chrono::system_clock::now();
-    const auto a = jobs::NewJobId(t0);
-    const auto b = jobs::NewJobId(t0 + std::chrono::seconds(1));
-    const auto c = jobs::NewJobId(t0 + std::chrono::hours(48));
-    Check(a < b && b < c, "ids sort chronologically");
-  }
+  // Presentation uses the offset in force at the instant being displayed.
+#ifdef _WIN32
+  _putenv_s("TZ", "UTC0");
+  _tzset();
+#else
+  setenv("TZ", "UTC", 1);
+  tzset();
+#endif
+  const auto instant = time::ParseUtc("2026-12-21T13:19:34.123Z");
+  Check(instant.has_value(), "parse millisecond UTC instant");
+  if (!instant) return 1;
+  Check(time::DirectoryName(*instant) == "2026-12-21_13-19-34.123", "exact UTC name");
+  Check(time::FormatLocal(*instant) == "2026-12-21T13:19:34.123+00:00", "exact UTC display");
+  Check(!time::ParseUtc("2026-02-31T13:19:34Z"), "invalid UTC date rejected");
+#ifdef _WIN32
+  _putenv_s("TZ", "COT5");
+  _tzset();
+#else
+  setenv("TZ", "America/Bogota", 1);
+  tzset();
+#endif
+  Check(time::DirectoryName(*instant) == "2026-12-21_08-19-34.123", "exact Bogota name");
+  Check(time::FormatLocal(*instant) == "2026-12-21T08:19:34.123-05:00", "exact Bogota display");
+#ifndef _WIN32
+  setenv("TZ", "America/New_York", 1);
+  tzset();
+  const auto earlier = time::ParseUtc("2026-11-01T05:30:00.123Z").value();
+  const auto later = time::ParseUtc("2026-11-01T06:30:00.123Z").value();
+  Check(time::DirectoryName(earlier) == time::DirectoryName(later), "fall-back repeats local names");
+  Check(time::FormatLocal(earlier) == "2026-11-01T01:30:00.123-04:00" &&
+            time::FormatLocal(later) == "2026-11-01T01:30:00.123-05:00",
+        "each side of DST fall-back has its own offset");
+  const auto repeated = scratch / "repeated";
+  const auto first_reservation = jobs::ReserveTimestampDirectory(repeated, [&] { return earlier; });
+  Check(first_reservation.has_value(), "reserve first repeated wall time");
+  if (!first_reservation) return 1;
+  int samples = 0;
+  const auto second_reservation = jobs::ReserveTimestampDirectory(repeated, [&] {
+    return samples++ < 2 ? later : later + 1;
+  });
+  Check(second_reservation && second_reservation->utc_ms == later + 1 &&
+            second_reservation->id != first_reservation->id,
+        "repeated wall times wait for an actual different instant");
+#endif
+  const auto parent = scratch / "reservation";
+  const auto reserved = jobs::ReserveTimestampDirectory(parent, [&] { return *instant; });
+  Check(reserved.has_value(), "reserve directory at a fixed time");
+  if (!reserved) return 1;
+  std::ofstream(parent / reserved->id / "keep") << "immutable";
+  Check(!jobs::ReserveTimestampDirectory(parent, [&] { return *instant; }),
+        "frozen timestamp collision fails within the retry limit");
+  Check(Slurp(parent / reserved->id / "keep") == "immutable", "collision preserves existing data");
 
   // Create / save / load / list.
   Job job;
@@ -90,7 +134,35 @@ int main(int argc, char** argv) {
   Check(jobs::CreateJob(second) && second.id != job.id, "second job gets a distinct id");
   {
     auto ids = jobs::ListJobIds();
-    Check(ids.size() == 2 && std::is_sorted(ids.begin(), ids.end()), "list sorted, 2 jobs");
+    Check(ids == std::vector<std::string>{job.id, second.id}, "list sorted, 2 jobs");
+    Job older;
+    older.id = "20201219T120000Z-ab12cd90";
+    older.created = "2020-12-19T12:00:00Z";
+    fs::create_directory(jobs::JobDir(older.id));
+    Check(jobs::SaveJob(older), "save legacy job");
+    Check(jobs::ListJobIds() == std::vector<std::string>{older.id, job.id, second.id},
+          "mixed job IDs ordered by stored UTC creation time");
+    Check(jobs::LoadJob(older.id).has_value(), "legacy job remains readable");
+  }
+
+  {
+    std::set<std::string> ids;
+    std::atomic<bool> all_created{true};
+    std::mutex mutex;
+    std::vector<std::thread> threads;
+    for (int i = 0; i < 16; ++i) {
+      threads.emplace_back([&] {
+        Job concurrent;
+        if (!jobs::CreateJob(concurrent)) {
+          all_created = false;
+          return;
+        }
+        std::lock_guard<std::mutex> guard(mutex);
+        ids.insert(concurrent.id);
+      });
+    }
+    for (auto& thread : threads) thread.join();
+    Check(all_created && ids.size() == 16, "concurrent jobs get unique directories");
   }
 
   // Crash mid-write: a leftover (partial) temp file must not affect the

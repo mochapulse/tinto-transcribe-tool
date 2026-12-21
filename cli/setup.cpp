@@ -42,7 +42,7 @@ int Init(tinto::app::App& app, const std::string& command, const std::vector<std
             << p.cores_physical << "c / " << p.threads_logical
             << "t, AVX2=" << (p.avx2 ? "true" : "false") << ")\n"
             << "  RAM / VRAM  : " << p.ram_gb << " GB / " << p.vram_mb << " MB\n"
-            << "  GPU / accel : " << (p.gpu.empty() ? "unknown" : p.gpu) << " -> "
+            << "  GPU / hint  : " << (p.gpu.empty() ? "unknown" : p.gpu) << " -> "
             << p.accel << "\n"
             << "  OS          : " << p.os << " / " << p.distro << "\n"
             << "--- chosen defaults (" << p.decision_source << ") ---\n"
@@ -50,6 +50,8 @@ int Init(tinto::app::App& app, const std::string& command, const std::vector<std
             << p.threads_batch << ")\n"
             << "  diarization   : " << p.diarization_model << "\n"
             << "  lang=" << p.lang << "  backend=" << p.backend << "\n";
+  std::cout << "  CUDA capability: " << (result.cuda.available ? "available" : "unavailable")
+            << (result.cuda.reason.empty() ? "" : "; " + result.cuda.reason) << "\n";
   if (p.decision_source == "built-in default table") {
     std::cout << "  note: no bench table found; using the built-in default table "
                  "(one model per machine)\n";

@@ -11,12 +11,14 @@
 #include <iostream>
 #include <mutex>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "json.hpp"
 #include "tinto/job_store.hpp"
+#include "tinto/timestamp.hpp"
 #include "tinto/job_update.hpp"
 #include "tinto/storage.hpp"
 #include "tinto/timemap.hpp"
@@ -62,8 +64,10 @@ class FakeTranscriber : public ITranscriber {
     if (on_call) on_call(first, last);
     Transcript t;
     t.text = "w" + std::to_string(first) + "-" + std::to_string(last);
+    t.backend = backend;
     return t;
   }
+  std::string backend = "CPU";
   std::mutex m;
   std::vector<long> starts;
   bool saw_sentinel = false;
@@ -169,8 +173,11 @@ void TestUninterruptedAndResume() {
         "run.json audio sha256");
   Check(meta.contains("tinto_version") && !meta["started"].is_null() && !meta["finished"].is_null(),
         "run.json version and timestamps");
+  const auto started = time::ParseUtc(meta["started"].get<std::string>());
+  Check(started && time::DirectoryName(*started) == ref.run_id,
+        "transcribe run name is the local form of its UTC creation instant");
   const auto md = Slurp(jobs::JobDir(ref_id) / "transcribe" / ref.run_id / "transcript.md");
-  Check(md.find("## 00:13 into the meeting (22:13:33 UTC)") != std::string::npos,
+  Check(md.find("## 00:13 into the meeting (" + time::FormatLocal(1'700'000'013'000) + ")") != std::string::npos,
         "markdown heading uses the time map: " + md);
 
   // Interrupted run: stop after four windows, then resume.
@@ -319,6 +326,38 @@ void TestCorruptWav() {
   }
 }
 
+void TestInferenceFailureKeepsCheckpoint() {
+  const auto id = NewJob(kTotal, JobState::kComplete);
+  MakeAudio(id, kTotal);
+  FakeTranscriber failing;
+  failing.backend = "CUDA0";
+  failing.on_call = [](long first, long) {
+    if (first > 0) throw std::runtime_error("backend rejected the window");
+  };
+  const auto failed = RunTranscribeStage(failing, Opts(id));
+  Check(failed.state == JobState::kFailed &&
+            failed.error.find("backend rejected the window") != std::string::npos,
+        "inference failure is visible: " + failed.error);
+  Check(failed.frames_done == kWindow && failed.backend == "CUDA0",
+        "failed inference leaves the last completed window and backend intact");
+  const auto job = jobs::LoadJob(id);
+  Check(job && job->transcribe.state == JobState::kFailed &&
+            job->transcribe.backend == "CUDA0" && job->transcribe.error == failed.error,
+        "detached status can read the committed backend and error");
+  Check(SegmentsOf(id, failed.run_id).size() == 1, "failed window did not write any segments");
+
+  FakeTranscriber cpu;
+  const auto resumed = RunTranscribeStage(cpu, Opts(id));
+  Check(resumed.state == JobState::kComplete && resumed.run_id == failed.run_id &&
+            resumed.backend == "CPU",
+        "explicit retry completes the same run and reports the last backend");
+  Check(!cpu.starts.empty() && cpu.starts.front() == kWindow,
+        "retry transcribes the failed window without skipping frames");
+  const auto completed = jobs::LoadJob(id);
+  Check(completed && completed->transcribe.backend == "CPU",
+        "job status reports the backend that completed the last window");
+}
+
 void TestLockAndRecordFailure() {
   const auto id = NewJob(kTotal, JobState::kComplete);
   MakeAudio(id, kTotal);
@@ -357,6 +396,7 @@ int main(int argc, char** argv) {
   TestNeverPastWatermark();
   TestCorruptWav();
   TestLockAndRecordFailure();
+  TestInferenceFailureKeepsCheckpoint();
   if (failures == 0) std::cout << "transcribe-stage: all checks passed\n";
   return failures == 0 ? 0 : 1;
 }

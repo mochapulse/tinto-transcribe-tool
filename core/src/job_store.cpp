@@ -2,13 +2,14 @@
 
 #include <algorithm>
 #include <cstdio>
-#include <ctime>
+#include <chrono>
 #include <fstream>
-#include <random>
+#include <thread>
 #include <sstream>
 #include <system_error>
 
 #include "tinto/paths.hpp"
+#include "tinto/timestamp.hpp"
 #include "tinto/version.hpp"
 
 #ifdef _WIN32
@@ -28,31 +29,6 @@ namespace tinto::jobs {
 namespace fs = std::filesystem;
 
 namespace {
-
-std::tm UtcTm(std::time_t t) {
-  std::tm tm{};
-#ifdef _WIN32
-  gmtime_s(&tm, &t);
-#else
-  gmtime_r(&t, &tm);
-#endif
-  return tm;
-}
-
-std::string FormatUtc(std::chrono::system_clock::time_point now, const char* fmt) {
-  const std::tm tm = UtcTm(std::chrono::system_clock::to_time_t(now));
-  char buf[64];
-  std::strftime(buf, sizeof(buf), fmt, &tm);
-  return buf;
-}
-
-std::string RandomHex8() {
-  static thread_local std::mt19937_64 rng{std::random_device{}() ^
-                                          (static_cast<std::uint64_t>(std::random_device{}()) << 32)};
-  char buf[16];
-  std::snprintf(buf, sizeof(buf), "%08x", static_cast<unsigned>(rng() & 0xffffffffu));
-  return buf;
-}
 
 // Flush file contents to stable storage before the rename.
 bool SyncAndClose(std::FILE* f) {
@@ -128,8 +104,32 @@ fs::path JobsDir() { return paths::home() / "jobs"; }
 fs::path JobDir(const std::string& id) { return JobsDir() / id; }
 fs::path JobFile(const std::string& id) { return JobDir(id) / "job.json"; }
 
-std::string NewJobId(std::chrono::system_clock::time_point now) {
-  return FormatUtc(now, "%Y%m%dT%H%M%SZ") + "-" + RandomHex8();
+std::optional<Reservation> ReserveTimestampDirectory(
+    const fs::path& parent, const std::function<std::int64_t()>& now) {
+  using namespace std::chrono;
+  std::error_code ec;
+  fs::create_directories(parent, ec);
+  if (ec) return std::nullopt;
+
+  const auto deadline = steady_clock::now() + seconds(1);
+  std::string previous;
+  do {
+    const auto instant = now();
+    const auto id = time::DirectoryName(instant);
+    if (id.empty()) return std::nullopt;
+    if (id != previous) {
+      // A single mkdir claims this name across threads and processes.
+      if (fs::create_directory(parent / id, ec)) return Reservation{id, instant};
+      if (ec && ec != std::errc::file_exists) return std::nullopt;
+      previous = id;
+    }
+    std::this_thread::sleep_for(milliseconds(1));
+  } while (steady_clock::now() < deadline);
+  return std::nullopt;
+}
+
+std::optional<Reservation> ReserveTimestampDirectory(const fs::path& parent) {
+  return ReserveTimestampDirectory(parent, time::NowMs);
 }
 
 fs::path TempPathFor(const fs::path& path) {
@@ -163,24 +163,14 @@ bool WriteFileAtomic(const fs::path& path, const std::string& content) {
 }
 
 bool CreateJob(Job& job) {
+  const auto reservation = ReserveTimestampDirectory(JobsDir());
+  if (!reservation) return false;
+  job.id = reservation->id;
+  job.tinto_version = kVersion;
+  job.created = time::FormatUtc(reservation->utc_ms);
+  if (SaveJob(job)) return true;
   std::error_code ec;
-  fs::create_directories(JobsDir(), ec);
-  if (ec) return false;
-  const auto now = std::chrono::system_clock::now();
-  for (int attempt = 0; attempt < 16; ++attempt) {
-    const std::string id = NewJobId(now);
-    ec.clear();
-    // create_directory reports false (no error) when it already exists.
-    if (fs::create_directory(JobDir(id), ec) && !ec) {
-      job.id = id;
-      job.tinto_version = kVersion;
-      job.created = FormatUtc(now, "%Y-%m-%dT%H:%M:%SZ");
-      if (SaveJob(job)) return true;
-      fs::remove_all(JobDir(id), ec);
-      return false;
-    }
-    if (ec) return false;
-  }
+  fs::remove_all(JobDir(job.id), ec);
   return false;
 }
 
@@ -196,15 +186,21 @@ std::optional<Job> LoadJob(const std::string& id) {
 }
 
 std::vector<std::string> ListJobIds() {
-  std::vector<std::string> ids;
+  using Entry = std::pair<std::optional<std::int64_t>, std::string>;
+  std::vector<Entry> entries;
   std::error_code ec;
   for (fs::directory_iterator it(JobsDir(), ec), end; !ec && it != end; it.increment(ec)) {
     std::error_code fec;
     if (it->is_directory(fec) && fs::exists(it->path() / "job.json", fec)) {
-      ids.push_back(it->path().filename().string());
+      auto id = it->path().filename().string();
+      const auto job = LoadJob(id);
+      entries.emplace_back(job ? time::ParseUtc(job->created) : std::nullopt, std::move(id));
     }
   }
-  std::sort(ids.begin(), ids.end());
+  std::sort(entries.begin(), entries.end());
+  std::vector<std::string> ids;
+  ids.reserve(entries.size());
+  for (auto& entry : entries) ids.push_back(std::move(entry.second));
   return ids;
 }
 

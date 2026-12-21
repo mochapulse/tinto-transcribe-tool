@@ -53,6 +53,12 @@ with the server's `version` and `schema_version` in `error.data`:
 | `calibrate` | optional `lazy`, `verify`, `clip` | `tinto calibrate --json` (see the note below) |
 | `health` | optional `detailed` (verify checksums, like `doctor`) | `tinto health --json` |
 
+Job and run IDs are opaque strings. New directories use the machine's local date and time with
+millisecond precision, for example `2026-12-21_08-19-34.123`. Existing UTC IDs with a random suffix
+remain valid. The `jobs` result is ordered by the stored creation instant, oldest first. Its `created`
+field and the corresponding `status` field retain UTC ISO 8601 timestamps, with milliseconds for new
+jobs. The human-readable CLI displays the local creation time with an explicit offset.
+
 `start`, `resume` and `record` always launch a detached worker and return at once with `launch`
 (`started` or `starting`), `worker_pid` and `log_path`; `foreground: true` is rejected with
 `invalid_params`. Poll `status` for the stage `state`, `percent` and `pid`. `stop` waits for the
@@ -93,10 +99,10 @@ The codes and names are stable. After any error the server keeps reading the nex
 ```text
 > {"jsonrpc":"2.0","id":1,"method":"jobs"}
 < {"id":1,"jsonrpc":"2.0","result":{"jobs":[],"outcome":{"error_kind":"none","message":"","ok":true},"schema_version":1}}
-> {"jsonrpc":"2.0","id":2,"method":"start","params":{"job_id":"20261219T120000Z-ab12cd","stage":"transcribe"}}
+> {"jsonrpc":"2.0","id":2,"method":"start","params":{"job_id":"2026-12-21_08-19-34.123","stage":"transcribe"}}
 < {"id":2,"jsonrpc":"2.0","result":{"job_id":"","launch":"started","log_path":"...","outcome":{...},"percent":0.0,"ran":false,"recorded":false,"run_id":"","state":"","worker_pid":4242,"schema_version":1}}
-> {"jsonrpc":"2.0","id":3,"method":"status","params":{"job_id":"20261219T120000Z-ab12cd"}}
-> {"jsonrpc":"2.0","id":4,"method":"stop","params":{"job_id":"20261219T120000Z-ab12cd","stage":"transcribe"}}
+> {"jsonrpc":"2.0","id":3,"method":"status","params":{"job_id":"2026-12-21_08-19-34.123"}}
+> {"jsonrpc":"2.0","id":4,"method":"stop","params":{"job_id":"2026-12-21_08-19-34.123","stage":"transcribe"}}
 ```
 
 Object keys are sorted alphabetically; do not rely on key order.

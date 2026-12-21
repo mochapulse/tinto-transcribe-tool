@@ -11,10 +11,10 @@ const char* const kStageNames[] = {"record", "transcribe", "diarize"};
 const char* const kStateNames[] = {"pending", "running", "paused", "complete", "failed"};
 
 json StageToJson(const StageStatus& s) {
-  return json{{"state", ToString(s.state)},
-              {"percent", s.percent},
-              {"checkpoint", s.checkpoint},
-              {"error", s.error}};
+  json out{{"state", ToString(s.state)}, {"percent", s.percent},
+           {"checkpoint", s.checkpoint}, {"error", s.error}};
+  if (!s.backend.empty()) out["backend"] = s.backend;
+  return out;
 }
 
 bool StageFromJson(const json& j, StageStatus& out) {
@@ -35,6 +35,8 @@ bool StageFromJson(const json& j, StageStatus& out) {
   out.percent = pct;
   out.checkpoint = checkpoint->get<std::string>();
   out.error = error->get<std::string>();
+  const auto backend = j.find("backend");
+  if (backend != j.end() && backend->is_string()) out.backend = backend->get<std::string>();
   return true;
 }
 

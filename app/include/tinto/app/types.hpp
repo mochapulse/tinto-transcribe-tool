@@ -53,6 +53,7 @@ struct StageView {
   bool interrupted = false;  // job.json says running but the worker process is gone
   std::int32_t pid = 0;      // live worker, else 0
   std::string model;         // model the stage ran with; empty when none
+  std::string backend;       // transcribe: primary backend of the last committed window
 };
 
 struct JobSummary {
@@ -60,6 +61,7 @@ struct JobSummary {
   std::string created;
   bool valid = true;  // false when job.json cannot be read
   std::array<StageView, 3> stages;
+  std::string created_local;  // Human presentation; JSON keeps the stored UTC instant.
   const StageView& stage(Stage s) const { return stages[static_cast<std::size_t>(s)]; }
   StageView& stage(Stage s) { return stages[static_cast<std::size_t>(s)]; }
 };
@@ -122,6 +124,7 @@ struct StageResult {
   bool ran = false;
   std::string state;   // state after the run
   std::string run_id;  // run produced or resumed
+  std::string backend; // transcribe: primary backend of the last committed window
   double percent = 0.0;
   bool recorded = false;  // record stage: the recording ended
   std::string job_id;
@@ -183,9 +186,15 @@ struct SetupRequest {
   std::string clip;  // local calibration clip instead of the table's
 };
 
+struct CudaCapability {
+  bool available = false;
+  std::string reason = "CUDA capability has not been checked";
+};
+
 struct SetupResult {
   Outcome outcome;
   ProfileInfo profile;
+  CudaCapability cuda;
   std::vector<std::string> warnings;
 };
 
@@ -207,6 +216,7 @@ struct HealthRequest {
 };
 
 struct HealthResult {
+  CudaCapability cuda;
   Outcome outcome;  // failed with the error text when the report could not be built
   bool ready = false;
   std::string version;

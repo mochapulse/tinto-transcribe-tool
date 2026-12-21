@@ -41,6 +41,7 @@ struct TranscribeResult {
   std::string run_id;
   double percent = 0.0;
   std::uint64_t frames_done = 0;
+  std::string backend;  // primary backend of the last committed window
 };
 
 // Run (or resume) the transcribe stage of one job to completion, cancellation or
