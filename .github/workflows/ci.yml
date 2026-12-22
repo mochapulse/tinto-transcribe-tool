@@ -39,7 +39,6 @@ jobs:
           fi
       - name: Configure MSVC environment
         if: matrix.platform == 'windows'
-        # CUDA 13.1 supports VS 2022. The windows-2025 image ships VS 2026.
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756
         with:
           vsversion: '2022'
@@ -165,7 +164,7 @@ jobs:
       - name: Configure
         run: >
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF
+          -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_CUDA=OFF
           -DTINTO_WITH_WHISPER=ON -DTINTO_WITH_DIARIZATION=ON
           -DTINTO_BUILD_SANDBOX=ON -DTINTO_BUILD_BENCH=ON
       - run: cmake --build build --parallel 2

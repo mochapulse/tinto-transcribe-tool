@@ -61,12 +61,14 @@ int PrintHelp(std::ostream& out, std::string_view command) {
         << kExitCodes
         << "Data lives in ~/.tinto unless TINTO_HOME is set. Run 'tinto help <command>'.\n";
   } else if (command == "init") {
-    out << "Usage: tinto init [-n|--skip-models] [--lazy] [--verify] [--clip <wav>]\n\n"
+    out << "Usage: tinto init [-n|--skip-models] [--lazy] [--verify] [--clip <wav>]\n       tinto init --cuda\n\n"
         << "Write the machine profile and set up the models. The profile holds one transcription\n"
         << "model and one diarization model for this machine. Init calibrates (see 'tinto help\n"
         << "calibrate'): it downloads only the small probe model, measures this machine's speed\n"
         << "and downloads only the winning model, plus the VAD and diarization models. Without\n"
         << "network, or on any failure, it uses the built-in default pick and says so.\n"
+        << "A terminal menu offers the optional CUDA download when compatible.\n"
+        << "  --cuda             Install only the CUDA add-on (no profile or model changes)\n"
         << "  -n, --skip-models  Write the profile without calibrating or downloading models\n"
         << "  --lazy             Pick the model but do not download it now\n"
         << "  --verify           Measure the winner's real speed; fall back if far off\n"

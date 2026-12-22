@@ -370,7 +370,8 @@ try {
         & $exe init -n
         if ($LASTEXITCODE -ne 0) { throw 'tinto init failed.' }
     } else {
-        & $exe init
+        # Redirect stdin to keep automatic setup separate from the terminal menu.
+        '' | & $exe init
         if ($LASTEXITCODE -ne 0) { throw 'tinto init failed; rerun it to complete model setup.' }
         & $exe health
         if ($LASTEXITCODE -ne 0) { throw 'tinto health reported incomplete setup.' }

@@ -1,4 +1,4 @@
-#include "tinto/whisper_info.hpp"
+#include "tinto/cuda_addon.hpp"
 // The product services: real models and the real capture pipeline.
 #include "tinto/app/real_services.hpp"
 
@@ -147,7 +147,7 @@ class RealRecorder : public IRecordBackend {
 Services MakeRealServices(CaptureFactory capture, std::function<bool()> source_finished) {
   Services services;
   services.cuda_probe = [] {
-    const auto result = tinto::ProbeWhisperCudaIsolated();
+    const auto result = tinto::InspectCudaAddon(false).backend;
     return CudaCapability{result.available, result.reason};
   };
   services.models = std::make_shared<RealModels>();

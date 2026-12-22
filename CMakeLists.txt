@@ -108,6 +108,15 @@ if(BUILD_TESTING)
     add_test(NAME cuda-probe-isolation COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/cuda-probe-isolation.sh"
       "$<TARGET_FILE:cuda-probe-isolation-test>" "${CMAKE_CURRENT_BINARY_DIR}/probe isolation")
   endif()
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND GGML_BACKEND_DL AND NOT GGML_CUDA
+     AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64)$")
+    add_library(cuda-driver-fixture SHARED tests/cuda-driver-fixture.cpp)
+    set_target_properties(cuda-driver-fixture PROPERTIES OUTPUT_NAME cuda SOVERSION 1
+      LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/cuda-driver-fixture")
+    add_test(NAME cuda-addon COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/cuda-addon.sh"
+      "$<TARGET_FILE:tinto>" "$<TARGET_FILE:tinto-cuda-probe>" "$<TARGET_FILE:cuda-driver-fixture>"
+      "${CMAKE_CURRENT_SOURCE_DIR}" "${TINTO_VERSION}")
+  endif()
   add_executable(bench-table-test tests/bench-table.cpp)
   target_link_libraries(bench-table-test PRIVATE tinto_core)
   target_include_directories(bench-table-test PRIVATE core/vendor)

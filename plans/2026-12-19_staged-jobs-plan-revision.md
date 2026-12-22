@@ -13,7 +13,10 @@
 use the system time zone and preserve the absolute creation timestamps used to order jobs.
 The [distribution plan](../odd/inference/cuda/2026-12-20_11-28_cuda-autodetect-v031.md#revision-2--cpu-first-release-and-optional-cuda-download)
 sets a CPU-first 0.3.2 release, with a separate CUDA download through an interactive `tinto init`
-in a follow-up. An isolated helper checks whether an installed CUDA add-on is usable. Whisper
+in [0.3.3](../odd/inference/cuda/2026-12-21_18-20_cuda-init-v033.md). The menu checks the
+driver and device using an isolated helper, then offers the version-specific download.
+The add-on is staged and verified under the tinto data directory. The same helper tests
+whether the installed backend is usable. Whisper
 selects the backend at engine initialization. Setup and health expose CUDA capability, and job
 status reports the last committed transcription backend. The shipped CPU model table continues
 to drive model selection.

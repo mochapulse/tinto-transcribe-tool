@@ -28,7 +28,7 @@ bool ModelDownloaderAvailable();
 std::string Sha256OfFile(const std::filesystem::path& file);
 // HTTPS-only transfer of `url` into `file` with curl; `resume` continues after the bytes
 // already in `file` (HTTP range). Returns false on any failure.
-bool CurlFetch(const std::string& url, const std::filesystem::path& file, bool resume);
+bool CurlFetch(const std::string& url, const std::filesystem::path& file, bool resume, std::uintmax_t max_bytes = 0);
 
 // Populate the model cache for the features compiled into this binary.
 // Downloads only absent or invalid files and never publishes a partial file.

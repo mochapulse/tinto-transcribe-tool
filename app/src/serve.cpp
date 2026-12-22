@@ -143,6 +143,9 @@ json Dispatch(App& app, const std::string& method, const json& params) {
     });
     return Parsed(ToJson(app.Setup(request)));
   }
+  if (method == "cuda_setup") {
+    return Parsed(ToJson(app.SetupCuda(ParseParams<CudaSetupRequest>(params, "cuda_setup"))));
+  }
   if (method == "health") {
     return Parsed(ToJson(app.Health(ParseParams<HealthRequest>(params, "health"))));
   }

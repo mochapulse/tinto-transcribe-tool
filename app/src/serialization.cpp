@@ -166,6 +166,12 @@ std::string ToJson(const SetupResult& v) {
   return Dump({{"outcome", Out(v.outcome)}, {"profile", Out(v.profile)}, {"cuda", {{"available", v.cuda.available}, {"reason", v.cuda.reason}}}, {"warnings", v.warnings}});
 }
 
+std::string ToJson(const CudaSetupResult& v) {
+  return Dump({{"outcome", Out(v.outcome)}, {"installed", v.installed}, {"compatible", v.compatible},
+               {"compatibility", v.compatibility}, {"download_bytes", v.download_bytes},
+               {"backend", {{"available", v.backend.available}, {"reason", v.backend.reason}}}});
+}
+
 std::string ToJson(const HealthResult& v) {
   json assets = json::array();
   for (const auto& a : v.assets) {
@@ -271,6 +277,12 @@ bool FromJson(const std::string& text, SetupRequest& out, std::string& error) {
   r.Bool("lazy", out.lazy);
   r.Bool("verify", out.verify);
   r.Str("clip", out.clip);
+  return r.ok();
+}
+
+bool FromJson(const std::string& text, CudaSetupRequest& out, std::string& error) {
+  Reader r(text, {"install"}, error);
+  r.Bool("install", out.install);
   return r.ok();
 }
 

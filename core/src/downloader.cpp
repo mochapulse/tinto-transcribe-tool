@@ -49,7 +49,7 @@ FetchResult FetchVerified(IDownloader& downloader, const DownloadSpec& spec,
   std::error_code error;
   fs::create_directories(destination.parent_path(), error);
   if (error) return Result(FetchStatus::kFilesystemError, "cannot create " + destination.parent_path().string());
-  const fs::path staging = destination.string() + ".part";
+  const fs::path staging = fs::path(destination).concat(".part");
 
   std::uintmax_t staged = 0;
   if (fs::is_regular_file(staging, error)) {
@@ -59,8 +59,14 @@ FetchResult FetchVerified(IDownloader& downloader, const DownloadSpec& spec,
       staged = 0;
     }
   }
-  // A staged file that is already complete needs no transfer (a range request past the end fails).
-  if (!(staged > 0 && Matches(staging, spec)) && !downloader.Fetch(spec.url, staging)) {
+  const bool complete = staged > 0 && Matches(staging, spec);
+  if (!complete && spec.bytes > 0 && staged == spec.bytes) {
+    fs::remove(staging, error);
+    if (error) return Result(FetchStatus::kFilesystemError, "cannot reset " + spec.name);
+    staged = 0;
+  }
+  // A complete staged file needs no transfer (a range request past the end fails).
+  if (!complete && !downloader.Fetch(spec.url, staging)) {
     return Result(FetchStatus::kNetworkError, "download failed: " + spec.name, staged);
   }
   if (!Matches(staging, spec)) {
