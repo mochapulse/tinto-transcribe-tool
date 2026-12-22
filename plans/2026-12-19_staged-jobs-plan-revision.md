@@ -21,6 +21,10 @@ selects the backend at engine initialization. Setup and health expose CUDA capab
 status reports the last committed transcription backend. The shipped CPU model table continues
 to drive model selection.
 
+The [automatic processing follow-up](../odd/release/scope/2026-12-21_22-11_v034-plan.md)
+adds an explicit recording option that starts the independent transcription worker and
+schedules offline diarization after both upstream stages complete.
+
 ## Philosophy
 
 Quality over real time. tinto records now and processes later with the best model that fits the

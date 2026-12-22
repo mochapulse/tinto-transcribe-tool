@@ -62,6 +62,7 @@ struct RecordRun {
   std::string device;
   bool foreground = false;
   WorkerControl* worker = nullptr;  // acquired; the backend publishes it when ready
+  std::function<void()> ready;      // called once after publishing a readable audio.wav
 };
 
 // The audio source of the record stage: capture, VAD gate and the job's audio.wav.

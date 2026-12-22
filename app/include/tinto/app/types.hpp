@@ -91,6 +91,7 @@ struct RecordRequest {
   std::string device;
   bool foreground = false;   // record in this process instead of a detached worker
   std::string job_id;        // an existing pending job to record into; empty creates one
+  bool process = false;      // start transcription with capture, then diarize
 };
 
 struct RecordResult {
@@ -113,6 +114,7 @@ struct StageRequest {
   std::optional<int> speakers;       // diarize
   std::optional<std::string> source; // record: input, system or both
   std::optional<std::string> device; // record
+  bool pending_only = false;       // automatic diarization must never restart an existing run
 };
 
 struct StageResult {

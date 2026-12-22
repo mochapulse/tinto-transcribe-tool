@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <iterator>
 #include <system_error>
 
@@ -20,6 +21,7 @@
 #include "json.hpp"
 #include "tinto/job_process.hpp"
 #include "tinto/job_store.hpp"
+#include "tinto/job_update.hpp"
 #include "tinto/profile.hpp"
 #include "tinto/timestamp.hpp"
 
@@ -118,6 +120,30 @@ JobSummary SummaryOf(const tinto::Job& job) {
     summary.stages[static_cast<std::size_t>(stage)] = ViewOf(job, stage);
   }
   return summary;
+}
+
+bool AutomaticProcessing(const tinto::Job& job) {
+  const auto config = nlohmann::json::parse(job.config_snapshot, nullptr, false);
+  if (!config.is_object()) return false;
+  const auto option = config.find("auto_process");
+  return option != config.end() && option->is_boolean() && option->get<bool>();
+}
+
+bool ReadyForAutomaticDiarization(const tinto::Job& job) {
+  return job.record.state == tinto::JobState::kComplete && job.record.percent == 100.0 &&
+         job.transcribe.state == tinto::JobState::kComplete && job.transcribe.percent == 100.0;
+}
+
+void ReportStageLaunchFailure(const std::string& id, tinto::Stage stage, const Outcome& outcome) {
+  if (outcome.ok()) return;
+  const auto message = outcome.message.empty()
+      ? std::string("could not start ") + tinto::ToString(stage) : outcome.message;
+  const bool recorded = tinto::jobs::UpdateJob(id, [&](tinto::Job& job) {
+    if (job.stage(stage).state != tinto::JobState::kPending ||
+        !tinto::TransitionStage(job, stage, tinto::JobState::kRunning)) return false;
+    return tinto::TransitionStage(job, stage, tinto::JobState::kFailed, message);
+  });
+  if (recorded) std::cerr << message << '\n';
 }
 
 std::string Percent(double percent, int decimals) {

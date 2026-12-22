@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- Start transcription during capture with `tinto record --process`. Start diarization
+  automatically when both recording and transcription complete.
+
 ## 0.3.3
 
 ### Added

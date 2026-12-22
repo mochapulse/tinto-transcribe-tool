@@ -99,6 +99,7 @@ class FakeRecorder : public IRecordBackend {
       recorder.Close(tinto::JobState::kFailed, "worker could not publish itself");
       return false;
     }
+    if (run.ready) run.ready();
     double clock = 0.0;
     while (!run.worker->StopRequested()) {
       tinto::SpeechSegment segment{clock, clock + 0.1, std::vector<float>(1600, 0.5f)};

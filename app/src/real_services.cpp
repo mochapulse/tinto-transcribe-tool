@@ -130,6 +130,7 @@ class RealRecorder : public IRecordBackend {
     pipeline.SetJobId(run.job_id);
     if (capture_) pipeline.SetCapture(capture_());
     if (!pipeline.Start() || !run.worker->Publish()) return false;
+    if (run.ready) run.ready();
     pipeline.Run([worker = run.worker, this] {
                    return worker->StopRequested() || (finished_ && finished_()); },
                  [worker = run.worker] { return worker->CancelRequested(); });

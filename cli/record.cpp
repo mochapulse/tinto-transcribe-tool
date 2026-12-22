@@ -1,5 +1,4 @@
-// `tinto record`: create a job, print its ID and record into it. Recording captures speech
-// only; it never transcribes (transcription and diarization are separate stages).
+// `tinto record`: parse capture and processing options for a new job.
 #include <iostream>
 
 #include "cli.hpp"
@@ -24,6 +23,8 @@ bool ParseRecordOptions(const std::vector<std::string>& args, tinto::app::Record
     };
     if (a == "-f" || a == "--foreground") {
       request.foreground = true;
+    } else if (a == "--process") {
+      request.process = true;
     } else if (a == "--device" || a == "-d") {
       if (!next(request.device)) return false;
     } else if (a == "--source" || a == "-s") {
@@ -38,8 +39,7 @@ bool ParseRecordOptions(const std::vector<std::string>& args, tinto::app::Record
     } else if (a == "--mode" || a == "-m" || a == "--quality" || a == "-q" ||
                a == "--diarize" || a == "-D" || a == "--lang" || a == "-l" ||
                a == "--threads" || a == "-t" || a == "--out" || a == "-o") {
-      error = "option " + a + " was removed: recording only captures speech into a job; "
-              "run 'tinto start <id> --stage transcribe' or '--stage diarize' afterwards";
+      error = "option " + a + " was removed; use 'tinto record --process' or start stages separately";
       return false;
     } else {
       error = "unknown option: " + a;

@@ -49,7 +49,7 @@ with the server's `version` and `schema_version` in `error.data`:
 | `start`, `resume` | `job_id`, `stage` (`record`, `transcribe`, `diarize`); optional `model`, `lang`, `threads`, `speakers`, `source`, `device` | `tinto start\|resume <id> --stage S --json` |
 | `stop` | `job_id`, `stage` | `tinto stop <id> --stage S --json` |
 | `align` | `job_id`; optional `transcribe_run`, `diarize_run` | `tinto align <id> --json` |
-| `record` | optional `source` (`input`, `system`, `both`), `device`, `job_id` | `tinto record --json` |
+| `record` | optional `source` (`input`, `system`, `both`), `device`, `job_id`, `process` | `tinto record --json` |
 | `calibrate` | optional `lazy`, `verify`, `clip` | `tinto calibrate --json` (see the note below) |
 | `health` | optional `detailed` (verify checksums, like `doctor`) | `tinto health --json` |
 
@@ -71,6 +71,11 @@ the large model before it measures; pass `lazy: true` to skip that download.
 
 The request fields are listed in `app/include/tinto/app/types.hpp` and the result fields in
 `app/src/serialization.cpp`; both are the single definition shared with the CLI.
+
+The optional boolean `process` on `record` enables `tinto record --process`. The
+recording and transcription workers run independently. Diarization is started
+only after both stages are complete at 100%. A manually resumed transcription
+can still trigger diarization.
 
 ## CUDA status
 

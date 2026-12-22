@@ -195,7 +195,7 @@ std::string ToJson(const StatusRequest& v) { return Dump({{"job_id", v.job_id}})
 
 std::string ToJson(const RecordRequest& v) {
   return Dump({{"source", ToString(v.source)}, {"device", v.device},
-               {"foreground", v.foreground}, {"job_id", v.job_id}});
+               {"foreground", v.foreground}, {"job_id", v.job_id}, {"process", v.process}});
 }
 
 std::string ToJson(const StageRequest& v) {
@@ -206,6 +206,7 @@ std::string ToJson(const StageRequest& v) {
   if (v.speakers) doc["speakers"] = *v.speakers;
   if (v.source) doc["source"] = *v.source;
   if (v.device) doc["device"] = *v.device;
+  if (v.pending_only) doc["pending_only"] = true;
   return Dump(doc);
 }
 
@@ -232,7 +233,8 @@ bool FromJson(const std::string& text, StatusRequest& out, std::string& error) {
 }
 
 bool FromJson(const std::string& text, RecordRequest& out, std::string& error) {
-  Reader r(text, {"source", "device", "foreground", "job_id"}, error);
+  Reader r(text, {"source", "device", "foreground", "job_id", "process"}, error);
+  r.Bool("process", out.process);
   r.Enum("source", out.source, ParseSource, "input, system or both");
   r.Str("device", out.device);
   r.Bool("foreground", out.foreground);
@@ -242,7 +244,8 @@ bool FromJson(const std::string& text, RecordRequest& out, std::string& error) {
 
 bool FromJson(const std::string& text, StageRequest& out, std::string& error) {
   Reader r(text, {"job_id", "stage", "foreground", "model", "lang", "threads", "speakers",
-                  "source", "device"}, error);
+                  "source", "device", "pending_only"}, error);
+  r.Bool("pending_only", out.pending_only);
   r.Str("job_id", out.job_id);
   r.Enum("stage", out.stage, ParseStage, "record, transcribe or diarize");
   r.Bool("foreground", out.foreground);

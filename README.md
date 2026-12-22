@@ -142,6 +142,7 @@ tinto calibrate                            # re-measure this PC's speed and upda
 tinto health                               # check the setup
 tinto doctor                               # verify checksums and show diagnostics
 tinto record                               # record speech into a new job; prints its ID
+tinto record --process                     # transcribe during recording and diarize after both stages finish
 tinto jobs                                 # every job with the state and percent of each stage
 tinto status <id>                          # one job in detail
 tinto start <id> --stage transcribe        # may run while the recording continues

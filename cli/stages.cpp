@@ -66,6 +66,9 @@ bool ParseStageArgs(const std::vector<std::string>& args, StageArgs& out, std::s
       out.has_stage = true;
     } else if (a == "-f" || a == "--foreground") {
       req.foreground = true;
+    } else if (a == "--pending-only") {
+      req.pending_only = true;
+      out.any_stage_option = true;
     } else if (a == "--model") {
       if (!value(text)) return false;
       req.model = text;
