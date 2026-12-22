@@ -43,14 +43,18 @@ and update them when a decision changes. The staged-jobs redesign is recorded in
 The [revised CUDA plan](odd/inference/cuda/2026-12-20_11-28_cuda-autodetect-v031.md#revision-2--cpu-first-release-and-optional-cuda-download)
 sets the current release gates. The base packages ship Whisper, Silero, diarization, and the local
 timestamp changes. The CUDA probe and loader stay in the codebase. A separate CUDA package and
-interactive setup belong to the follow-up release.
+interactive setup shipped in 0.3.3.
 
 [PR #4](https://github.com/mochapulse/tinto-transcribe-tool/pull/4) merged the original CUDA work.
 Its tag and main runs were canceled before publication when the maintainer revised the release
 scope. [PR #5](https://github.com/mochapulse/tinto-transcribe-tool/pull/5) shipped the CPU base in
 [stable v0.3.2](https://github.com/mochapulse/tinto-transcribe-tool/releases/tag/v0.3.2).
 The revised CUDA plan records the package checks, Linux upgrade, and Windows recovery with
-Defender active. The separate CUDA download remains the next release task.
+Defender active. [PR #6](https://github.com/mochapulse/tinto-transcribe-tool/pull/6) shipped
+the terminal menu and separate CUDA download in
+[stable v0.3.3](https://github.com/mochapulse/tinto-transcribe-tool/releases/tag/v0.3.3).
+The [0.3.3 setup plan](odd/inference/cuda/2026-12-21_18-20_cuda-init-v033.md) records the CPU
+release checks and optional CUDA validation.
 
 The official 0.3.0 Windows ZIP matched its published checksum, but Defender blocked its executable
 as `Trojan:Win32/Bearfoos.A!ml`. The detection classification is unconfirmed. Verify the CPU
