@@ -32,6 +32,9 @@ std::optional<tinto::Job> FindJob(const std::string& command, const std::string&
 // (crash, kill, reboot). It is reported as failed and can be resumed.
 StageView ViewOf(const tinto::Job& job, tinto::Stage stage);
 JobSummary SummaryOf(const tinto::Job& job);
+bool AutomaticProcessing(const tinto::Job& job);
+bool ReadyForAutomaticDiarization(const tinto::Job& job);
+void ReportStageLaunchFailure(const std::string& id, tinto::Stage stage, const Outcome& outcome);
 
 // Percent with `decimals` digits and a trailing '%'.
 std::string Percent(double percent, int decimals);

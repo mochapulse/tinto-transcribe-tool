@@ -48,6 +48,7 @@ class IDiarizer {
 struct DiarizeOptions {
   std::function<bool()> cancel;               // return true to stop (-> paused)
   std::uint64_t chunk_frames = 16000 * 60;    // incremental step size
+  bool pending_only = false;                 // automatic run after capture and transcription
 };
 
 struct DiarizeResult {

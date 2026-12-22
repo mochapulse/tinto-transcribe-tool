@@ -342,6 +342,17 @@ DiarizeResult RunDiarizeStage(const std::string& job_id, IDiarizer& diarizer,
     return result;
   }
   result.state = job->diarize.state;
+  if (options.pending_only) {
+    if (job->diarize.state != JobState::kPending) {
+      result.ok = true;
+      return result;
+    }
+    if (job->record.state != JobState::kComplete || job->record.percent != 100.0 ||
+        job->transcribe.state != JobState::kComplete || job->transcribe.percent != 100.0) {
+      result.error = "automatic diarization requires complete recording and transcription";
+      return result;
+    }
+  }
 
   const bool incremental = diarizer.SupportsIncremental();
   const bool record_done = job->record.state == JobState::kComplete;

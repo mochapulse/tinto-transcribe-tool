@@ -1,5 +1,6 @@
 // The record stage: create (or adopt) a job and record into it.
 #include <filesystem>
+#include <future>
 #include <utility>
 
 #include "internal.hpp"
@@ -8,6 +9,7 @@
 #include "tinto/daemon.hpp"
 #include "tinto/job_process.hpp"
 #include "tinto/job_store.hpp"
+#include "tinto/job_update.hpp"
 #include "tinto/paths.hpp"
 
 namespace tinto::app {
@@ -69,11 +71,23 @@ RecordResult App::RecordJob(const RecordRequest& request, const Progress& progre
     }
   }
   if (!adopted) {
-    job.config_snapshot = nlohmann::json{{"source", ToString(request.source)}}.dump();
+    nlohmann::json config{{"source", ToString(request.source)}};
+    if (request.process) config["auto_process"] = true;
+    job.config_snapshot = config.dump();
     if (!tinto::jobs::CreateJob(job)) {
       return fail("record: cannot create a job under " + tinto::jobs::JobsDir().string());
     }
     if (progress.job_created) progress.job_created(job.id);
+  }
+  if (adopted && request.process && !internal::AutomaticProcessing(job)) {
+    if (!tinto::jobs::UpdateJob(job.id, [&](tinto::Job& existing) {
+          if (existing.record.state != tinto::JobState::kPending) return false;
+          auto config = nlohmann::json::parse(existing.config_snapshot, nullptr, false);
+          if (!config.is_object()) config = nlohmann::json::object();
+          config["auto_process"] = true;
+          existing.config_snapshot = job.config_snapshot = config.dump();
+          return true;
+        })) return fail("record: could not enable automatic processing for " + job.id);
   }
   result.job_id = job.id;
   // A job created by this command that never started recording is removed; one
@@ -136,9 +150,35 @@ RecordResult App::RecordJob(const RecordRequest& request, const Progress& progre
   run.device = request.device;
   run.foreground = request.foreground;
   run.worker = &worker;
+  std::future<void> transcription;
+  if (internal::AutomaticProcessing(job)) {
+    run.ready = [&] {
+      // The Windows launcher can wait for worker readiness. Keep capture on its own thread.
+      try {
+        transcription = std::async(std::launch::async, [this, id = job.id] {
+          StageRequest stage;
+          stage.job_id = id;
+          stage.stage = Stage::kTranscribe;
+          const auto result = StartStage(stage);
+          internal::ReportStageLaunchFailure(id, tinto::Stage::kTranscribe, result.outcome);
+        });
+      } catch (const std::exception& error) {
+        internal::ReportStageLaunchFailure(job.id, tinto::Stage::kTranscribe,
+                                           Failure(error.what()));
+      }
+    };
+  }
   if (!services_.recorder->Run(run, error)) {
     drop_unstarted_job();
     return fail(error.empty() ? std::string() : "record: " + error);
+  }
+  if (transcription.valid()) {
+    try {
+      transcription.get();
+    } catch (const std::exception& error) {
+      internal::ReportStageLaunchFailure(job.id, tinto::Stage::kTranscribe,
+                                         Failure(error.what()));
+    }
   }
   result.recorded = true;
   return result;

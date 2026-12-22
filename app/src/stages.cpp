@@ -119,9 +119,10 @@ StageResult RunDiarizeWorker(IModelFactory& models, const StageRequest& request,
   }
   tinto::DiarizeOptions options;
   options.cancel = [&worker] { return worker.StopRequested(); };
+  options.pending_only = request.pending_only;
   if (const auto chunk = models.Tuning().diarize_chunk_frames) options.chunk_frames = *chunk;
   const auto run = tinto::RunDiarizeStage(request.job_id, *diarizer, options);
-  const auto state = run.ok ? tinto::JobState::kComplete : run.state;
+  const auto state = run.state;
   result.ran = true;
   result.state = tinto::ToString(state);
   result.run_id = run.run_id;
@@ -164,8 +165,31 @@ StageResult App::RunWorker(const char* verb, const StageRequest& request,
       return true;
     });
   }
-  return transcribe ? RunTranscribeWorker(*services_.models, request, model, worker)
-                    : RunDiarizeWorker(*services_.models, request, worker);
+  if (!transcribe) {
+    result = RunDiarizeWorker(*services_.models, request, worker);
+    if (request.pending_only) {
+      const auto current = tinto::jobs::LoadJob(request.job_id);
+      if (current && internal::ReadyForAutomaticDiarization(*current)) {
+        internal::ReportStageLaunchFailure(request.job_id, stage, result.outcome);
+      }
+    }
+    return result;
+  }
+
+  result = RunTranscribeWorker(*services_.models, request, model, worker);
+  const auto job = tinto::jobs::LoadJob(request.job_id);
+  if (!job || !internal::AutomaticProcessing(*job)) return result;
+  internal::ReportStageLaunchFailure(job->id, tinto::Stage::kTranscribe, result.outcome);
+  if (result.outcome.ok() && internal::ReadyForAutomaticDiarization(*job) &&
+      job->diarize.state == tinto::JobState::kPending) {
+    StageRequest diarize;
+    diarize.job_id = job->id;
+    diarize.stage = Stage::kDiarize;
+    diarize.pending_only = true;
+    const auto next = StartStage(diarize);
+    internal::ReportStageLaunchFailure(job->id, tinto::Stage::kDiarize, next.outcome);
+  }
+  return result;
 }
 
 StageResult App::StartStage(const StageRequest& request, const Progress& progress) {
@@ -199,6 +223,17 @@ StageResult App::StartOrResume(const char* verb_c, const StageRequest& request,
   }
 
   const auto view = internal::ViewOf(*job, ToCore(stage));
+  if (request.pending_only) {
+    if (stage != Stage::kDiarize || verb != "start") {
+      result.outcome = Usage("--pending-only applies only to starting diarization");
+      return result;
+    }
+    if (view.state != "pending" || view.pid > 0) return result;
+    if (!internal::ReadyForAutomaticDiarization(*job)) {
+      result.outcome = Failure("diarize: automatic diarization requires complete recording and transcription");
+      return result;
+    }
+  }
   const std::string prefix = verb + ": " + stage_name + " of job " + request.job_id;
   const auto fail = [&](std::string message) {
     result.outcome = Failure(std::move(message));
@@ -281,6 +316,7 @@ StageResult App::StartOrResume(const char* verb_c, const StageRequest& request,
     if (request.lang) add("--lang", *request.lang);
     if (request.threads) add("--threads", std::to_string(*request.threads));
     if (request.speakers) add("--speakers", std::to_string(*request.speakers));
+    if (request.pending_only) launch.args.push_back("--pending-only");
     launch.log_path = tinto::paths::logs_dir() / (request.job_id + "-" + stage_name + ".log");
     launch.ready = [&](std::int32_t pid) {
       return tinto::jobs::ReadStagePid(request.job_id, ToCore(stage)) == pid;
