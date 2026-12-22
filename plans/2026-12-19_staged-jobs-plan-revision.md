@@ -25,6 +25,10 @@ The [automatic processing follow-up](../odd/release/scope/2026-12-21_22-11_v034-
 adds an explicit recording option that starts the independent transcription worker and
 schedules offline diarization after both upstream stages complete.
 
+The [0.3.4 desktop plan](../odd/release/scope/2026-12-21_22-30_v034-desktop-integration.md)
+proposes a Windows notification-area client over `tinto serve`, native Linux desktop
+notifications, and a shared icon and palette.
+
 ## Philosophy
 
 Quality over real time. tinto records now and processes later with the best model that fits the
