@@ -278,7 +278,8 @@ if [[ -f "${TINTO_HOME:-$HOME/.tinto}/profile.json" ]]; then
 elif [[ "$minimal" == true ]]; then
   "$bin_dir/tinto" init -n
 else
-  "$bin_dir/tinto" init
+  # Keep automatic setup separate from the terminal menu.
+  "$bin_dir/tinto" init </dev/null
   "$bin_dir/tinto" health
 fi
 printf 'install: tinto %s installed at %s/tinto\n' "$installed_version" "$bin_dir"

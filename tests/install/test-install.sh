@@ -46,6 +46,35 @@ if bash "$installer" --no-ui >"$scratch/no-ui.out" 2>&1; then fail '--no-ui was 
 grep -q 'unknown option: --no-ui' "$scratch/no-ui.out" || fail '--no-ui is not rejected as unknown'
 if bash "$installer" --help | grep -qiE 'no-?ui|ui-?less'; then fail 'help mentions a UI-less install'; fi
 
+# A full install in a terminal keeps automatic init noninteractive. This fixture
+# avoids model downloads while checking the stdin delivered by the installer.
+if command -v script >/dev/null; then
+  fixture="$scratch/terminal-fixture"
+  mkdir -p "$fixture"
+  cat > "$fixture/tinto" <<'EOF'
+#!/usr/bin/env bash
+set -eu
+case $1 in
+  -v) printf '0.0.1\n' ;;
+  init)
+    [[ ! -t 0 ]]
+    mkdir -p "$TINTO_HOME"
+    printf '{}\n' > "$TINTO_HOME/profile.json"
+    ;;
+  health) [[ -f "$TINTO_HOME/profile.json" ]] ;;
+  *) exit 1 ;;
+esac
+EOF
+  chmod +x "$fixture/tinto"
+  tar -czf "$scratch/terminal.tar.gz" -C "$fixture" .
+  (cd "$scratch" && sha256sum terminal.tar.gz > terminal.tar.gz.sha256)
+  export TINTO_INSTALL_TEST_SCRIPT="$installer" TINTO_INSTALL_TEST_ROOT="$scratch"
+  TINTO_HOME="$scratch/terminal home" script -qec \
+    'bash "$TINTO_INSTALL_TEST_SCRIPT" --prefix "$TINTO_INSTALL_TEST_ROOT/terminal prefix" -p "$TINTO_INSTALL_TEST_ROOT/terminal.tar.gz"' \
+    /dev/null > "$scratch/terminal.out"
+  [[ -f "$scratch/terminal home/profile.json" ]] || fail 'terminal installation did not run automatic init'
+fi
+
 # Fresh install of the old version.
 install_pkg old >"$scratch/install-old.out"
 for f in tinto licenses/OLD-LICENSE lib/libold.so old-only.txt bench-table.json; do
