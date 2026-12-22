@@ -1,5 +1,7 @@
 #include "tinto/whisper_info.hpp"
 
+#include "tinto/cuda_addon.hpp"
+
 #ifdef TINTO_WITH_WHISPER
 #include <whisper.h>
 #ifdef TINTO_GGML_BACKEND_DL
@@ -18,7 +20,7 @@ namespace tinto {
 
 #ifdef TINTO_GGML_BACKEND_DL
 namespace {
-void LoadModule(const char* name) {
+std::filesystem::path LibraryDirectory() {
   std::filesystem::path directory;
 #ifdef _WIN32
   HMODULE module = nullptr;
@@ -33,10 +35,14 @@ void LoadModule(const char* name) {
   if (dladdr(reinterpret_cast<void*>(&ggml_backend_load), &info) && info.dli_fname)
     directory = std::filesystem::path(info.dli_fname).parent_path();
 #endif
+  return directory;
+}
+
+void LoadModule(const std::filesystem::path& directory, const char* name) {
   if (!directory.is_absolute()) return;
   const auto path = directory / name;
   std::error_code error;
-  if (std::filesystem::is_regular_file(path, error)) ggml_backend_load(path.string().c_str());
+  if (std::filesystem::is_regular_file(path, error)) ggml_backend_load(path.u8string().c_str());
 }
 
 #ifdef _WIN32
@@ -52,14 +58,16 @@ constexpr char kCudaModule[] = "libggml-cuda.so";
 void LoadWhisperCpuBackend() {
 #ifdef TINTO_GGML_BACKEND_DL
   static std::once_flag loaded;
-  std::call_once(loaded, [] { LoadModule(kCpuModule); });
+  std::call_once(loaded, [] { LoadModule(LibraryDirectory(), kCpuModule); });
 #endif
 }
 
-void LoadWhisperBackendsForProbe() {
+void LoadWhisperBackendsForProbe(const std::filesystem::path& directory) {
   LoadWhisperCpuBackend();
 #ifdef TINTO_GGML_BACKEND_DL
-  LoadModule(kCudaModule);
+  LoadModule(directory.empty() ? LibraryDirectory() : directory, kCudaModule);
+#else
+  (void)directory;
 #endif
 }
 
@@ -68,7 +76,12 @@ void LoadWhisperBackends() {
 #ifdef TINTO_GGML_BACKEND_DL
   static std::once_flag checked;
   std::call_once(checked, [] {
-    if (ProbeWhisperCudaIsolated().available) LoadModule(kCudaModule);
+    const auto directory = CudaAddonDirectory();
+    if (!directory.empty() && ProbeWhisperCudaIsolated(directory).available) {
+      LoadModule(directory, kCudaModule);
+    } else if (ProbeWhisperCudaIsolated().available) {
+      LoadModule(LibraryDirectory(), kCudaModule);
+    }
   });
 #endif
 }

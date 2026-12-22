@@ -5,6 +5,7 @@
 #include "tinto/app/app.hpp"
 #include "tinto/bench_table.hpp"
 #include "tinto/calibrate.hpp"
+#include "tinto/cuda_addon.hpp"
 #include "tinto/downloader.hpp"
 #include "tinto/model_install.hpp"
 #include "tinto/paths.hpp"
@@ -92,6 +93,22 @@ SetupResult App::Setup(const SetupRequest& request, const Progress& progress) {
     return result;
   }
   result.profile = InfoOf(p);
+  return result;
+}
+
+CudaSetupResult App::SetupCuda(const CudaSetupRequest& request, const Progress& progress) {
+  CudaSetupResult result;
+  if (request.install) {
+    const auto downloader = tinto::MakeCurlDownloader();
+    const auto error = tinto::InstallCudaAddon(*downloader, progress.log, request.expected_bytes);
+    if (!error.empty()) result.outcome = Failure("init: " + error);
+  }
+  const auto status = tinto::InspectCudaAddon(true, !request.install);
+  result.backend = {status.backend.available, status.backend.reason};
+  result.installed = status.installed;
+  result.compatible = status.compatible;
+  result.compatibility = status.compatibility;
+  result.download_bytes = status.download_bytes;
   return result;
 }
 

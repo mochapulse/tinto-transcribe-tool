@@ -1,27 +1,35 @@
 #pragma once
 
+#include <filesystem>
 #include <string>
 
 namespace tinto {
 
-// Returns whisper.cpp system/build info (CPU feature flags, etc.). This both
-// proves the whisper dependency links and is useful in `status`/logs. Returns
-// an empty string when built without whisper (TINTO_WITH_WHISPER off).
+// Returns whisper.cpp's build information, or an empty string in a build without Whisper.
 std::string WhisperBuildInfo();
-
-// Load ggml backends once before creating Whisper contexts.
 void LoadWhisperCpuBackend();
 void LoadWhisperBackends();
-void LoadWhisperBackendsForProbe();
+void LoadWhisperBackendsForProbe(const std::filesystem::path& directory);
 
-}  // namespace tinto
-
-namespace tinto {
 struct CudaProbeResult {
   bool available = false;
   std::string reason;
 };
-CudaProbeResult ProbeWhisperCudaIsolated();
-// Called only by the isolated probe helper.
-bool ProbeWhisperCudaInProcess();
-}
+
+enum class CudaDriverStatus {
+  kCompatible = 0,
+  kNoDriver = 2,
+  kNoDevice = 3,
+  kOldDriver = 4,
+  kUnsupportedDevice = 5,
+  kUnavailable = 6,
+};
+
+CudaProbeResult ProbeWhisperCudaIsolated(const std::filesystem::path& directory = {});
+CudaDriverStatus ProbeCudaDriverIsolated();
+
+// Called by the isolated helper.
+bool ProbeWhisperCudaInProcess(const std::filesystem::path& directory = {});
+CudaDriverStatus ProbeCudaDriverInProcess();
+
+}  // namespace tinto

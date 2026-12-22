@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.3.3
+
+### Added
+
+- Show setup options in a terminal when running `tinto init`, including NVIDIA driver and GPU
+  compatibility and the size of the optional CUDA download.
+- Install the version-matched CUDA add-on with `tinto init --cuda` without modifying the profile,
+  jobs, or models. Stable packages and normal CI use CPU builds.
+
 ## 0.3.2
 
 ### Added

@@ -209,10 +209,16 @@ const char* ToString(ModelState state) {
 
 std::string Sha256OfFile(const fs::path& file) { return Sha256(file); }
 
-bool CurlFetch(const std::string& url, const fs::path& file, bool resume) {
-  std::vector<fs::path> args{"--fail", "--location", "--silent", "--show-error", "--retry", "3",
+bool CurlFetch(const std::string& url, const fs::path& file, bool resume, std::uintmax_t max_bytes) {
+  std::vector<fs::path> args{"--disable", "--fail", "--location", "--silent", "--show-error", "--retry", "3",
                              "--connect-timeout", "20", "--proto", "=https",
                              "--proto-redir", "=https"};
+  if (max_bytes) {
+    args.emplace_back("--max-filesize");
+    args.emplace_back(std::to_string(max_bytes));
+    args.emplace_back("--max-time");
+    args.emplace_back("20");
+  }
   // "-C -" asks curl to continue after the bytes already in the output file (HTTP range).
   if (resume) {
     args.emplace_back("--continue-at");

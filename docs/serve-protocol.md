@@ -134,3 +134,11 @@ Object keys are sorted alphabetically; do not rely on key order.
 `tests/support` (list, start, poll, stop, resume, diarize, align, record, malformed input, unknown
 method, version mismatch, the line and depth limits, stdin closing with a running worker) and `tests/cli-json.cmake` checks
 that `--json` equals the serve result for the same call.
+
+### CUDA setup
+
+`cuda_setup` reports NVIDIA driver and GPU compatibility and the optional download size.
+Pass `{"install":true}` to perform the same standalone opt-in as
+`tinto init --cuda --json`. Installation preserves the profile, jobs, and models. The result
+contains `outcome`, `installed`, `compatible`, `compatibility`, `download_bytes`, and `backend`
+with its `available` flag and `reason`.

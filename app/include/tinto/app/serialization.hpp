@@ -23,6 +23,7 @@ std::string ToJson(const StageResult& value);
 std::string ToJson(const StopResult& value);
 std::string ToJson(const AlignResult& value);
 std::string ToJson(const SetupResult& value);
+std::string ToJson(const CudaSetupResult& value);
 std::string ToJson(const HealthResult& value);
 
 std::string ToJson(const StatusRequest& value);
@@ -39,6 +40,7 @@ bool FromJson(const std::string& text, StageRequest& out, std::string& error);
 bool FromJson(const std::string& text, StopRequest& out, std::string& error);
 bool FromJson(const std::string& text, AlignRequest& out, std::string& error);
 bool FromJson(const std::string& text, SetupRequest& out, std::string& error);
+bool FromJson(const std::string& text, CudaSetupRequest& out, std::string& error);
 bool FromJson(const std::string& text, HealthRequest& out, std::string& error);
 
 }  // namespace tinto::app

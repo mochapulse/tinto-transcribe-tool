@@ -44,6 +44,7 @@ class App {
   // `tinto init` / `tinto calibrate`: detect the hardware, pick and fetch the transcription
   // model, write the profile. InstallModels then fetches the support models of `init`.
   SetupResult Setup(const SetupRequest& request, const Progress& progress = {});
+  CudaSetupResult SetupCuda(const CudaSetupRequest& request, const Progress& progress = {});
   Outcome InstallModels(const Progress& progress = {});
 
   HealthResult Health(const HealthRequest& request);

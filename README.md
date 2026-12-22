@@ -63,6 +63,11 @@ the VAD, the diarization models and the profile's own transcription model (a mod
 `--lazy` is reported as pending, not as a failure).
 Use the installer’s `-n` option or `tinto init -n` to skip calibration and model downloads.
 
+In a terminal, `tinto init` displays CUDA status and offers the optional download on compatible
+systems. Use `tinto init --cuda` to install CUDA separately while keeping the existing profile,
+jobs, and model cache. The stable Linux and Windows packages run on CPU out of the box.
+See [the CUDA add-on guide](docs/cuda-addon.md) for compatibility and removal.
+
 ### Local inference
 
 The Linux and Windows 11 base packages run Whisper transcription, Silero speech detection,

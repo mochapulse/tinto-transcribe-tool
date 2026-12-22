@@ -198,6 +198,20 @@ struct SetupResult {
   std::vector<std::string> warnings;
 };
 
+struct CudaSetupRequest {
+  bool install = false;
+  std::uint64_t expected_bytes = 0;
+};
+
+struct CudaSetupResult {
+  Outcome outcome;
+  CudaCapability backend;
+  bool installed = false;
+  bool compatible = false;
+  std::string compatibility;
+  std::uint64_t download_bytes = 0;
+};
+
 struct AssetStatus {
   std::string name;
   std::string label;
