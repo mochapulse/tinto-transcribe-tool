@@ -65,7 +65,7 @@ Code in [tools/ui-spike](../../../tools/ui-spike/README.md), standalone and neve
 - [x] Step 1: minimal tray icon and flyout that builds with MSVC on Windows.
 - [x] Step 2 (human in the loop): the user ran it on Windows and sent a screenshot of the flyout
   open in dark theme at 100% scale (2026-12-24). The other checklist items were not reported.
-- [ ] Step 3 (drafts built, style pick pending): two or three compiled drafts of Quick capture with simulated data, in light and dark.
+- [x] Step 3 (the user picked draft B on 2026-12-24): two or three compiled drafts of Quick capture with simulated data, in light and dark.
   The user picks a style before any product code. Starts after step 2 passes.
 
 Evidence, step 1 (2026-12-24): MSVC 19.51 built it with `/W4` and no source warnings; 498 KB
@@ -257,3 +257,6 @@ Reference: [WCAG 2.2 minimum text contrast](https://www.w3.org/WAI/WCAG22/Unders
   CUDA add-on separately before advertising it for 0.3.4.
 - [ ] Bump `VERSION` on the release branch, merge into main, create `v0.3.4` there, and
   verify the published assets. Until then, `v0.3.3` remains the stable release.
+
+Style decision (2026-12-24): draft B, compact. The user wants the waveform to show the real audio
+signal. How to feed it is not approved yet.
