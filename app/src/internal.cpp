@@ -159,8 +159,11 @@ bool ClaimCompletionAlert(const std::string& id) {
     }
     const std::string runs = job.transcribe.checkpoint + "\n" + job.diarize.checkpoint + "\n";
     const auto file = tinto::jobs::JobDir(id) / "alerted";
-    std::ifstream in(file, std::ios::binary);
-    const std::string told((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::string told;
+    {  // closed before the file is replaced: Windows refuses to rename over an open one
+      std::ifstream in(file, std::ios::binary);
+      told.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
     if (told != runs) claimed = tinto::jobs::WriteFileAtomic(file, runs);
     return false;
   });
