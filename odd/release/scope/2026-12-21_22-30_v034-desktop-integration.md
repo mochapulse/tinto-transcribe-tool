@@ -326,7 +326,7 @@ Every task: Linux configure with `-DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS
 --timeout 300` passing (rerun a timing-only installer failure once and report it). Tests cover the
 new behavior, and help text, README and `docs/serve-protocol.md` match it.
 
-- [ ] T3 — Job names, as in "T3 — Job names" above and the decisions. Depends on: none.
+- [x] T3 — Job names, as in "T3 — Job names" above and the decisions. Depends on: none.
   Touches: core job model, app/, cli/, docs, existing tests.
 - [ ] T7 — Live signal, as in "T7" above. Also builds with MSVC on Windows and its ring tests pass
   there. Depends on: none. Touches: core capture pipeline and new signal files, app/include,
@@ -354,3 +354,7 @@ Plan branch: feat/desktop-integration (from main at 0c4a697).
 - Wave 2: T4. Wave 3: T1. Wave 4: T2.
 Workstations: ~/.cache/drbe-agents/tinto-transcribe-tool/<branch-slug>/.
 
+#### Review log
+| ID | Task | Round | Commit range | Verdict | Severity | Finding | Resolution |
+|---|---|---|---|---|---|---|---|
+| - | T3 | 1 | da2779a..bcbd2a4 | PASS | - | none; Windows not built | merged |
