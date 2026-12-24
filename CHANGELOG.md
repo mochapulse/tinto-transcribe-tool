@@ -6,6 +6,8 @@
 
 - Start transcription during capture with `tinto record --process`. Start diarization
   automatically when both recording and transcription complete.
+- Publish a live signal per source in shared memory while recording on Windows, for a viewer to
+  draw. See `docs/live-signal.md`.
 
 ## 0.3.3
 

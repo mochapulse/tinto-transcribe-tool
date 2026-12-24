@@ -210,6 +210,9 @@ can still record. To override the defaults:
   can lower playback quality. It records only that input unless combined with
   `--source both`.
 
+On Windows, a recording also shares a live signal of each source in memory, so that a viewer can
+draw its waveform. No audio leaves the machine; see [docs/live-signal.md](docs/live-signal.md).
+
 **CLI only for now; a UI will come later, reusing the same core.**
 
 ## Speaker labels

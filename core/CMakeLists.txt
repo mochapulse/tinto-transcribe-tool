@@ -1,3 +1,13 @@
+# The live signal is its own library with no dependencies, so that a viewer (the tray) can link
+# it without whisper or sherpa. Its public header lives with the app/ headers entrypoints may use.
+add_library(tinto_signal STATIC src/live_signal.cpp)
+target_include_directories(tinto_signal PUBLIC ${PROJECT_SOURCE_DIR}/app/include)
+if(MSVC)
+  target_compile_options(tinto_signal PRIVATE /W4 /utf-8)
+else()
+  target_compile_options(tinto_signal PRIVATE -Wall -Wextra)
+endif()
+
 add_library(tinto_core STATIC
   src/paths.cpp
   src/config.cpp
@@ -38,6 +48,7 @@ configure_file(
 target_include_directories(tinto_core PUBLIC
   ${CMAKE_CURRENT_SOURCE_DIR}/include
   ${CMAKE_CURRENT_BINARY_DIR}/generated)
+target_link_libraries(tinto_core PUBLIC tinto_signal)
 target_include_directories(tinto_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/vendor)
 if(MSVC)
   target_compile_options(tinto_core PRIVATE /W4 /utf-8)
