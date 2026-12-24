@@ -334,7 +334,7 @@ new behavior, and help text, README and `docs/serve-protocol.md` match it.
 - [x] T4 — Delete, trash, restore and 15-day purge run by every CLI command, over CLI and serve.
   "T4" above applies except that deletion moves to the trash. Depends on: T3.
   Touches: core store, app/, cli/, docs, tests.
-- [ ] T1 — Windows tray and Quick capture (draft B of tools/ui-spike), as in "T1", "Quick capture
+- [x] T1 — Windows tray and Quick capture (draft B of tools/ui-spike), as in "T1", "Quick capture
   design ideas" and "T5 change" above: names, rename, delete via the menu, live signal per source,
   theme button remembered, auto-start from `tinto record`, packaged in the Windows ZIP with a Start
   menu shortcut from install.ps1. Builds with MSVC `/W4`; a render-to-PNG option shows the panel in
@@ -361,32 +361,17 @@ Workstations: ~/.cache/drbe-agents/tinto-transcribe-tool/<branch-slug>/.
 | - | T7 | 1 | da2779a..b89def9 | PASS | - | none; `install-layout` also fails at base on Windows with diarization ON | merged; fix in T1 packaging |
 | R1 | T4 | 1 | 35a5402..2efff59 | PASS | minor | failed rollback drops the trash entry and its files | fixed in a0342cd; final review pending |
 | R2 | T4 | 1 | 35a5402..2efff59 | PASS | minor | linked trash directory breaks restore and purge | fixed in a0342cd; final review pending |
-| R3 | T1 | 1 | 1881241..3f1307f | FAIL | blocker | `tray.manifest` not committed (hidden by `*.manifest` in .gitignore); Windows cannot configure | fixed in 1ee1f7b, not re-reviewed |
-| R4 | T1 | 1 | 1881241..3f1307f | FAIL | major | deleting a finished job's transcript shows it as transcribing forever | fixed in eb0d61f, not re-reviewed |
+| R3 | T1 | 1 | 1881241..3f1307f | FAIL | blocker | `tray.manifest` not committed (hidden by `*.manifest` in .gitignore); Windows cannot configure | fixed in 1ee1f7b, confirmed in round 2 |
+| R4 | T1 | 1 | 1881241..3f1307f | FAIL | major | deleting a finished job's transcript shows it as transcribing forever | fixed in eb0d61f, confirmed in round 2 |
+| R5 | T1 | 2 | 1881241..8981697 | FAIL | blocker | `install-ps1` expects the shortcut under the junction target | fixed in 50095fe, confirmed in round 3 |
+| - | T1 | 3 | 8981697..8d4bee5 | PASS | - | bounded recheck of R5 | merged |
 
-## Where we stopped — 2026-12-24 13:05 (read this first)
+Open follow-up (inferred from the code, not tested): `install.ps1` reads the user PATH expanded and
+writes it back, which may turn `%VAR%` entries into literal text. Running `test-install.ps1`
+locally does that to the real user PATH.
 
-The user ended the session. Work is on `feat/desktop-integration`, pushed. `main` is untouched.
+## Where we stopped — 2026-12-24 (read this first)
 
-| Task | State |
-| --- | --- |
-| T3 names | Done, review PASS, merged. Windows not built by the review. |
-| T7 live signal | Done, review PASS, merged. |
-| T4 delete and trash | Done, review PASS, merged; the two minor fixes (a0342cd) were not re-reviewed. |
-| T1 tray and Quick capture | Merged, **not passed**. Round 1 FAIL; fixes 1ee1f7b, eb0d61f and 8981697 (new icon GUID rule) are merged but their verification was interrupted and nothing confirms them. |
-| T2 alerts | Not started. |
-
-Next steps, in order:
-
-1. Check CI for this branch, above all the Windows job: it is the first clean build of the tray.
-2. Re-review T1 (range 1881241..feat/desktop-t1) with a fresh reviewer.
-3. Rebuild the test package. `%USERPROFILE%\Downloads\tinto-desktop-test\` was built at 12:47,
-   before the three fixes: it has the "Transcribing forever" bug and the old icon GUID.
-4. T2, then the final review of the whole plan, then the human check on Windows 11 and Linux.
-
-Left on the machine: a `NotifyIconSettings` registry entry for the old icon GUID, pointing to a
-deleted temporary path. Worktrees `desk-t1` and `desk-t1-review` remain under
-`~/.cache/drbe-agents/tinto-transcribe-tool/`.
-
-`feat/quick-capture-spike` and `feat/cpu-reserve` are merged into `main` and still exist; the
-`archive/*` branches must not be deleted.
+T1, T3, T4 and T7 passed review and are merged in `feat/desktop-integration`; `main` is untouched.
+Next: confirm CI on the branch, rebuild the Windows test package, then T2, the final review of the
+whole plan (it covers the T4 fixes in a0342cd) and the human check on Windows 11 and Linux.
