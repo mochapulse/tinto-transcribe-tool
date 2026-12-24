@@ -1,13 +1,27 @@
 # Changelog
 
-## Unreleased
+## 0.3.4
 
 ### Added
 
 - Start transcription during capture with `tinto record --process`. Start diarization
   automatically when both recording and transcription complete.
-- Publish a live signal per source in shared memory while recording on Windows, for a viewer to
-  draw. See `docs/live-signal.md`.
+- Name jobs with `tinto record --name` and `tinto rename`.
+- Move jobs, transcripts or audio to the trash with `tinto delete` and bring them back with
+  `tinto restore`. Deleted data is kept for 15 days; after that, the next tinto command removes it
+  for good.
+- Ship a Windows notification-area companion with a Quick capture panel: start and stop
+  recording, see each source's live signal, rename and delete jobs, and open the job folder.
+  `tinto record` starts it, and the installer adds a Start menu shortcut.
+- Alert when a job completes or a stage fails, on Windows through the tray and on Linux through
+  the desktop notification service.
+- Publish a live signal per source in shared memory while recording on Windows. See
+  `docs/live-signal.md`.
+
+### Notes
+
+- The optional CUDA add-on is tied to the tinto version. None is published for 0.3.4 yet, so
+  transcription runs on CPU after upgrading.
 
 ## 0.3.3
 
