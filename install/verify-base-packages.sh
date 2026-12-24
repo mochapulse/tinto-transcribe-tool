@@ -29,5 +29,5 @@ verify_members "$linux_members" "$1" \
   tinto tinto-cuda-probe bench-table.json \
   lib/libwhisper.so lib/libggml-cpu.so lib/libsherpa-onnx-c-api.so lib/libonnxruntime.so
 verify_members "$windows_members" "$2" \
-  tinto.exe tinto-cuda-probe.exe bench-table.json whisper.dll ggml-cpu.dll sherpa-onnx-c-api.dll \
+  tinto.exe tinto-tray.exe tinto-cuda-probe.exe bench-table.json whisper.dll ggml-cpu.dll sherpa-onnx-c-api.dll \
   onnxruntime.dll onnxruntime_providers_shared.dll tinto.onnxruntime.manifest

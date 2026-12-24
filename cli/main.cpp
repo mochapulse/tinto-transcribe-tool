@@ -5,6 +5,7 @@
 //   health | doctor | serve | help
 
 #include <string>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -21,6 +22,8 @@ int main(int argc, char** argv) {
   SetConsoleOutputCP(CP_UTF8);  // paths and messages are UTF-8 (see tinto.manifest)
 #endif
   std::vector<std::string> args(argv + 1, argv + argc);
-  tinto::app::App app(tinto::app::MakeRealServices());
+  auto services = tinto::app::MakeRealServices();
+  services.start_companion = tinto::app::LaunchCompanion;
+  tinto::app::App app(std::move(services));
   return tinto::cli::Run(args, app);
 }

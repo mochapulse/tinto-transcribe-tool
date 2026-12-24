@@ -1,0 +1,361 @@
+#include "backend.hpp"
+
+#include <windows.h>
+
+#include <utility>
+#include <vector>
+
+namespace tinto::tray {
+
+namespace {
+
+constexpr auto kStartTimeout = std::chrono::seconds(40);
+constexpr auto kQuitTimeout = std::chrono::seconds(5);
+
+void Close(HANDLE& handle) {
+  if (handle && handle != INVALID_HANDLE_VALUE) CloseHandle(handle);
+  handle = nullptr;
+}
+
+}  // namespace
+
+// A `tinto serve` child on pipes. Kill() may be called from another thread.
+class ServeProcess : public client::ITransport {
+ public:
+  ~ServeProcess() override {
+    Close(input_);  // end of file: the server exits
+    if (process_ && WaitForSingleObject(process_, 2000) == WAIT_TIMEOUT) Kill();
+    Close(output_);
+    Close(process_);
+  }
+
+  bool Start(const std::filesystem::path& tinto) {
+    SECURITY_ATTRIBUTES inherit{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
+    HANDLE child_in = nullptr, child_out = nullptr;
+    if (!CreatePipe(&child_in, &input_, &inherit, 0) ||
+        !CreatePipe(&output_, &child_out, &inherit, 0)) {
+      Close(child_in);
+      return false;
+    }
+    SetHandleInformation(input_, HANDLE_FLAG_INHERIT, 0);
+    SetHandleInformation(output_, HANDLE_FLAG_INHERIT, 0);
+    const auto logs = client::DataDir() / "logs";
+    std::error_code ec;
+    std::filesystem::create_directories(logs, ec);
+    HANDLE child_err = CreateFileW((logs / "tinto.log").c_str(), FILE_APPEND_DATA,
+                                   FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit, OPEN_ALWAYS,
+                                   FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (child_err == INVALID_HANDLE_VALUE) {
+      child_err = CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit,
+                              OPEN_EXISTING, 0, nullptr);
+    }
+
+    // Only these three handles reach the child.
+    HANDLE inherited[] = {child_in, child_out, child_err};
+    SIZE_T size = 0;
+    InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
+    std::vector<unsigned char> buffer(size);
+    auto* list = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(buffer.data());
+    bool ok = InitializeProcThreadAttributeList(list, 1, 0, &size) != FALSE;
+    if (ok) {
+      ok = UpdateProcThreadAttribute(list, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited,
+                                     sizeof inherited, nullptr, nullptr) != FALSE;
+      STARTUPINFOEXW startup{};
+      startup.StartupInfo.cb = sizeof startup;
+      startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+      startup.StartupInfo.hStdInput = child_in;
+      startup.StartupInfo.hStdOutput = child_out;
+      startup.StartupInfo.hStdError = child_err;
+      startup.lpAttributeList = list;
+      std::wstring command = L"\"" + tinto.wstring() + L"\" serve";
+      PROCESS_INFORMATION info{};
+      ok = ok && CreateProcessW(tinto.c_str(), command.data(), nullptr, nullptr, TRUE,
+                                CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT, nullptr,
+                                tinto.parent_path().c_str(), &startup.StartupInfo, &info);
+      if (ok) {
+        CloseHandle(info.hThread);
+        process_ = info.hProcess;
+      }
+      DeleteProcThreadAttributeList(list);
+    }
+    Close(child_in);
+    Close(child_out);
+    Close(child_err);
+    return ok;
+  }
+
+  void Kill() {
+    if (process_) TerminateProcess(process_, 1);
+  }
+
+  bool WriteLine(const std::string& line) override {
+    const std::string text = line + "\n";
+    std::size_t sent = 0;
+    while (sent < text.size()) {
+      DWORD written = 0;
+      if (!WriteFile(input_, text.data() + sent, static_cast<DWORD>(text.size() - sent), &written,
+                     nullptr)) {
+        return false;
+      }
+      sent += written;
+    }
+    return true;
+  }
+
+  bool ReadLine(std::string& line) override {
+    for (;;) {
+      if (const auto end = pending_.find('\n'); end != std::string::npos) {
+        line = pending_.substr(0, end);
+        pending_.erase(0, end + 1);
+        return true;
+      }
+      char chunk[4096];
+      DWORD read = 0;
+      if (!ReadFile(output_, chunk, sizeof chunk, &read, nullptr) || read == 0) return false;
+      pending_.append(chunk, read);
+    }
+  }
+
+ private:
+  HANDLE input_ = nullptr;
+  HANDLE output_ = nullptr;
+  HANDLE process_ = nullptr;
+  std::string pending_;
+};
+
+struct Backend::Channel {
+  std::mutex mutex;  // guards `process` against Kill() from the destructor
+  std::unique_ptr<ServeProcess> process;
+  std::unique_ptr<client::Client> client;
+};
+
+Backend::Backend(std::filesystem::path tinto, std::string version, std::function<void()> changed)
+    : tinto_(std::move(tinto)),
+      version_(std::move(version)),
+      changed_(std::move(changed)),
+      poll_channel_(std::make_unique<Channel>()),
+      act_channel_(std::make_unique<Channel>()) {
+  poller_ = std::thread([this] { Poll(); });
+  actor_ = std::thread([this] { Act(); });
+}
+
+Backend::~Backend() {
+  {
+    std::unique_lock lock(mutex_);
+    quit_ = true;
+    wake_.notify_all();
+    wake_.wait_for(lock, kQuitTimeout, [this] { return running_ == 0; });
+  }
+  // A call still blocked ends with its server.
+  for (Channel* channel : {poll_channel_.get(), act_channel_.get()}) {
+    std::lock_guard lock(channel->mutex);
+    if (channel->process) channel->process->Kill();
+  }
+  poller_.join();
+  actor_.join();
+}
+
+Snapshot Backend::Get() const {
+  std::lock_guard lock(mutex_);
+  return snapshot_;
+}
+
+void Backend::SetWatched(bool watched) {
+  std::lock_guard lock(mutex_);
+  watched_ = watched;
+  poll_now_ = poll_now_ || watched;
+  wake_.notify_all();
+}
+
+void Backend::ClearError() {
+  std::lock_guard lock(mutex_);
+  command_error_.clear();
+  snapshot_.error = connection_error_;
+}
+
+void Backend::Run(Command command) {
+  std::lock_guard lock(mutex_);
+  command_error_.clear();
+  snapshot_.error = connection_error_;
+  commands_.push_back(std::move(command));
+  wake_.notify_all();
+}
+
+void Backend::StartRecording() {
+  {
+    std::lock_guard lock(mutex_);
+    if (pending_ != client::Pending::kNone) return;
+    pending_ = client::Pending::kStart;
+    pending_since_ = std::chrono::steady_clock::now();
+    started_job_.clear();
+  }
+  Run([this](client::Client& client) {
+    const auto result = client.Record();
+    std::lock_guard lock(mutex_);
+    if (result.outcome.ok()) {
+      started_job_ = result.job_id;  // pending until the poller sees it recording
+    } else {
+      pending_ = client::Pending::kNone;
+    }
+    return result.outcome;
+  });
+}
+
+void Backend::StopRecording(std::string job_id) {
+  {
+    std::lock_guard lock(mutex_);
+    if (pending_ != client::Pending::kNone) return;
+    pending_ = client::Pending::kStop;
+    pending_since_ = std::chrono::steady_clock::now();
+  }
+  Run([this, job_id = std::move(job_id)](client::Client& client) {
+    const auto result = client.StopRecording(job_id);
+    std::lock_guard lock(mutex_);
+    pending_ = client::Pending::kNone;
+    return result.outcome;
+  });
+}
+
+void Backend::Rename(std::string job_id, std::string name) {
+  Run([job_id = std::move(job_id), name = std::move(name)](client::Client& client) {
+    return client.Rename(job_id, name).outcome;
+  });
+}
+
+void Backend::Delete(std::string job_id) {
+  Run([job_id = std::move(job_id)](client::Client& client) { return client.Delete(job_id).outcome; });
+}
+
+// The channel's client, starting a server and checking its version when needed.
+client::Client* Backend::Connect(Channel& channel, app::Outcome& outcome) {
+  if (channel.client && !channel.client->broken()) return channel.client.get();
+  auto process = std::make_unique<ServeProcess>();
+  const bool started = process->Start(tinto_);
+  {
+    std::lock_guard lock(channel.mutex);
+    channel.client.reset();
+    channel.process = std::move(process);
+  }
+  if (!started) {
+    outcome = {app::ErrorKind::kFailed, "cannot start tinto.exe next to the tray"};
+    return nullptr;
+  }
+  auto client = std::make_unique<client::Client>(*channel.process);
+  outcome = client->Handshake(version_);
+  if (!outcome.ok()) return nullptr;
+  channel.client = std::move(client);
+  return channel.client.get();
+}
+
+void Backend::Poll() {
+  client::JobTracker tracker;
+  std::unique_lock lock(mutex_);
+  while (!quit_) {
+    poll_now_ = false;
+    lock.unlock();
+
+    app::Outcome outcome;
+    app::JobsResult jobs;
+    client::Client* client = Connect(*poll_channel_, outcome);
+    if (client) {
+      jobs = client->Jobs();
+      outcome = jobs.outcome;
+    }
+    const auto now = std::chrono::steady_clock::now();
+    const auto now_ms =
+        std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
+
+    lock.lock();
+    const auto pending = pending_;
+    const auto started = started_job_;
+    lock.unlock();
+
+    client::JobView view;
+    double seconds = 0.0;
+    if (outcome.ok()) {
+      view = tracker.Update(jobs.jobs, pending, now_ms);
+      if (!view.job_id.empty() && view.recording_id.empty()) {
+        seconds = client->Status(view.job_id).committed_seconds;
+      }
+    }
+
+    lock.lock();
+    // A start is over once its job records, or has already ended.
+    if (pending_ == client::Pending::kStart && !started.empty() && outcome.ok()) {
+      bool over = view.recording_id == started;
+      for (const auto& job : jobs.jobs) {
+        const auto& record = job.stage(app::Stage::kRecord);
+        if (job.id == started && !record.interrupted &&
+            (record.state == "complete" || record.state == "failed")) {
+          over = true;
+        }
+      }
+      if (over || now - pending_since_ > kStartTimeout) {
+        pending_ = client::Pending::kNone;
+        started_job_.clear();
+        poll_now_ = true;
+      }
+    }
+    connection_error_ = outcome.ok() ? std::string() : outcome.message;
+    if (outcome.ok()) {
+      snapshot_.view = view;
+      snapshot_.recorded_seconds = seconds;
+      snapshot_.ready = true;
+    }
+    snapshot_.error = command_error_.empty() ? connection_error_ : command_error_;
+    lock.unlock();
+    changed_();
+    lock.lock();
+
+    wake_.wait_for(lock, std::chrono::seconds(watched_ ? 1 : 5),
+                   [this] { return quit_ || poll_now_; });
+  }
+  lock.unlock();
+  poll_channel_->client.reset();
+  {
+    std::lock_guard channel(poll_channel_->mutex);
+    poll_channel_->process.reset();
+  }
+  lock.lock();
+  --running_;
+  wake_.notify_all();
+}
+
+void Backend::Act() {
+  std::unique_lock lock(mutex_);
+  for (;;) {
+    wake_.wait(lock, [this] { return quit_ || !commands_.empty(); });
+    if (quit_) break;
+    const Command command = std::move(commands_.front());
+    commands_.pop_front();
+    poll_now_ = true;  // show "Starting" or "Stopping" at once
+    wake_.notify_all();
+    lock.unlock();
+
+    app::Outcome outcome;
+    if (client::Client* client = Connect(*act_channel_, outcome)) outcome = command(*client);
+
+    lock.lock();
+    if (!outcome.ok()) {
+      pending_ = client::Pending::kNone;
+      command_error_ = outcome.message;
+      snapshot_.error = outcome.message;
+    }
+    poll_now_ = true;
+    wake_.notify_all();
+    lock.unlock();
+    changed_();
+    lock.lock();
+  }
+  lock.unlock();
+  act_channel_->client.reset();
+  {
+    std::lock_guard channel(act_channel_->mutex);
+    act_channel_->process.reset();
+  }
+  lock.lock();
+  --running_;
+  wake_.notify_all();
+}
+
+}  // namespace tinto::tray

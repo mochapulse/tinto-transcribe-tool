@@ -1,6 +1,7 @@
 // The record stage: create (or adopt) a job and record into it.
 #include <filesystem>
 #include <future>
+#include <iostream>
 #include <utility>
 
 #include "internal.hpp"
@@ -22,6 +23,15 @@ namespace {
 constexpr const char* kJobEnv = "TINTO_RECORD_JOB";
 
 }  // namespace
+
+void App::StartCompanion() {
+  if (!services_.start_companion) return;
+  try {
+    services_.start_companion();
+  } catch (const std::exception& error) {
+    std::cerr << "record: could not start the tray: " << error.what() << '\n';
+  }
+}
 
 RecordResult App::Record(const RecordRequest& request, const Progress& progress) {
   if (const auto invalid = RecordOptionsError(request.source, request.device); !invalid.empty()) {
@@ -146,6 +156,8 @@ RecordResult App::RecordJob(const RecordRequest& request, const Progress& progre
     launch.log_path = tinto::paths::logs_dir() / "tinto.log";
     internal::SetEnv(kJobEnv, job.id);
     const auto started = tinto::LaunchWorker(launch);
+    // Only the worker may see the variable; the companion started below must not inherit it.
+    internal::TakeEnv(kJobEnv);
     if (started.status == tinto::LaunchStatus::kFailed) {
       drop_unstarted_job();
       return fail("record: " + started.error);
@@ -154,6 +166,7 @@ RecordResult App::RecordJob(const RecordRequest& request, const Progress& progre
                                                                     : LaunchState::kStarting;
     result.worker_pid = started.pid;
     result.log_path = launch.log_path.string();
+    StartCompanion();
     return result;
   }
 
@@ -170,8 +183,9 @@ RecordResult App::RecordJob(const RecordRequest& request, const Progress& progre
   run.foreground = request.foreground;
   run.worker = &worker;
   std::future<void> transcription;
+  std::function<void()> start_transcription;
   if (internal::AutomaticProcessing(job)) {
-    run.ready = [&] {
+    start_transcription = [&] {
       // The Windows launcher can wait for worker readiness. Keep capture on its own thread.
       try {
         transcription = std::async(std::launch::async, [this, id = job.id] {
@@ -187,6 +201,20 @@ RecordResult App::RecordJob(const RecordRequest& request, const Progress& progre
       }
     };
   }
+  // A detached worker was already given a companion by the process that launched it.
+  const bool is_worker = request.foreground && !inherited.empty();
+  std::future<void> companion;
+  run.ready = [&] {
+    if (!is_worker) {
+      // Capture must not wait for the process to start.
+      try {
+        companion = std::async(std::launch::async, [this] { StartCompanion(); });
+      } catch (const std::exception& error) {
+        std::cerr << "record: could not start the tray: " << error.what() << '\n';
+      }
+    }
+    if (start_transcription) start_transcription();
+  };
   if (!services_.recorder->Run(run, error)) {
     drop_unstarted_job();
     return fail(error.empty() ? std::string() : "record: " + error);

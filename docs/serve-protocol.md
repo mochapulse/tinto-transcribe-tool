@@ -99,7 +99,10 @@ empty when the operation fails. A running worker of the job, a restore that woul
 a missing job and filesystem errors are `failed` outcomes. An unknown `target` is
 `invalid_params`.
 
-Every job in the `jobs` result and `job` in the `status` result carry `audio_deleted`. When it
+Every job in the `jobs` result and `job` in the `status` result carry `auto_process`: `true` when
+transcription and diarization follow the recording on their own (`record` with `process`).
+
+The same objects carry `audio_deleted`. When it
 is `true` the recording is not playable and `start` or `resume` fail.
 
 Deleted data is kept 15 days. Every request, like every command, then removes older entries.

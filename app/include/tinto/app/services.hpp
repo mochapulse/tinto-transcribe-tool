@@ -85,7 +85,14 @@ struct Services {
   // Executable that runs detached stage workers. Empty: the `tinto` executable next to
   // the running one (never a UI executable). Only tests and the sandbox override it.
   std::filesystem::path worker_executable;
+  // Starts the desktop companion once a recording is accepted; empty when the platform has
+  // none. It must not print, block for long or affect the recording.
+  std::function<void()> start_companion;
 };
+
+// Starts `tinto-tray.exe` next to the running executable unless one already runs in this
+// session. Does nothing when there is none, and elsewhere than Windows.
+void LaunchCompanion();
 
 // Capture implementation a real record backend opens; defaults to the shared miniaudio one.
 using CaptureFactory = std::function<std::unique_ptr<ICapture>()>;

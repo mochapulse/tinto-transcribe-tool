@@ -31,9 +31,9 @@ No microphone, job files, model or network access is required.
 
 ## Win32 resources
 
-When creating the Windows companion, enable RC in the Windows build and add
-`windows/tinto.rc` to its sources. Add this kit's `windows/` directory to the
-target's private include paths so both RC and C++ can resolve the resources.
+The Windows tray ([ui/tray](../../ui/tray/README.md)) enables RC and compiles
+`windows/tinto.rc`. It adds this kit's `windows/` directory to its
+private include paths so both RC and C++ can resolve the resources.
 Include `resource.h` and load `MAKEINTRESOURCEW(IDI_TINTO)` from the executable.
 
 The export script also generates `windows/palette.hpp` for C++17 from the

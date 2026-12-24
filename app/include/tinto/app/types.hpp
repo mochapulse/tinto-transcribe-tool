@@ -62,6 +62,7 @@ struct JobSummary {
   bool valid = true;  // false when job.json cannot be read
   std::string name;   // optional display name; empty means unnamed
   bool audio_deleted = false;  // the recording is in the trash (or purged): not playable
+  bool auto_process = false;   // transcription and diarization run on their own
   std::array<StageView, 3> stages;
   std::string created_local;  // Human presentation; JSON keeps the stored UTC instant.
   const StageView& stage(Stage s) const { return stages[static_cast<std::size_t>(s)]; }

@@ -184,6 +184,16 @@ if(BUILD_TESTING)
     target_compile_options(app-test PRIVATE /utf-8)
   endif()
   add_test(NAME app COMMAND app-test "${CMAKE_CURRENT_BINARY_DIR}/test-app-home")
+  add_executable(tray-client-test tests/tray-client.cpp)
+  target_link_libraries(tray-client-test PRIVATE tinto_client tinto_test_support)
+  add_test(NAME tray-client COMMAND tray-client-test
+    "${CMAKE_CURRENT_BINARY_DIR}/test-tray-client" $<TARGET_FILE:tinto-fake> ${TINTO_VERSION})
+  set_tests_properties(tray-client PROPERTIES TIMEOUT 120)
+  add_executable(companion-hook-test tests/companion-hook.cpp)
+  target_link_libraries(companion-hook-test PRIVATE tinto_test_support)
+  add_test(NAME companion-hook COMMAND companion-hook-test
+    "${CMAKE_CURRENT_BINARY_DIR}/test-companion-hook" $<TARGET_FILE:tinto-fake>)
+  set_tests_properties(companion-hook PROPERTIES TIMEOUT 60)
   # Layering (core <- app <- cli, ui, sandbox) and the no-fakes-in-the-product check, each with a
   # mutation test that must fail when the rule is violated.
   add_test(NAME layering COMMAND ${CMAKE_COMMAND}
@@ -259,6 +269,11 @@ if(BUILD_TESTING)
   if(TINTO_BUILD_SANDBOX)
     add_subdirectory(tests/sandbox)
   endif()
+endif()
+
+# The Windows notification-area companion (after the tests: it adds one of its own).
+if(WIN32)
+  add_subdirectory(ui/tray)
 endif()
 
 # Every executable this directory defines (the tests) runs next to the runtime DLLs it may need.
