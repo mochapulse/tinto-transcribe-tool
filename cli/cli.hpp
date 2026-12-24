@@ -20,6 +20,8 @@ int Run(const std::vector<std::string>& args, tinto::app::App& app);
 int Jobs(tinto::app::App& app, const std::vector<std::string>& args, bool json);
 int Status(tinto::app::App& app, const std::vector<std::string>& args, bool json);
 int Rename(tinto::app::App& app, const std::vector<std::string>& args, bool json);
+int Delete(tinto::app::App& app, const std::vector<std::string>& args, bool json);
+int Restore(tinto::app::App& app, const std::vector<std::string>& args, bool json);
 int Start(tinto::app::App& app, const std::vector<std::string>& args, bool json);
 int Resume(tinto::app::App& app, const std::vector<std::string>& args, bool json);
 int Stop(tinto::app::App& app, const std::vector<std::string>& args, bool json);

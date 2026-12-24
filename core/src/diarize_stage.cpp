@@ -354,6 +354,12 @@ DiarizeResult RunDiarizeStage(const std::string& job_id, IDiarizer& diarizer,
     }
   }
 
+  if (job->audio_deleted) {
+    result.state = JobState::kFailed;
+    result.error = "the audio of job " + job_id + " was deleted";
+    return result;
+  }
+
   const bool incremental = diarizer.SupportsIncremental();
   const bool record_done = job->record.state == JobState::kComplete;
   if (!record_done && !incremental) {

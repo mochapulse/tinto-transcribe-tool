@@ -51,7 +51,7 @@ std::vector<std::string> ListJobIds();
 class StageLock {
  public:
   // Returns nullptr when the stage is already locked by another holder (in this
-  // or another process) or the lock file cannot be opened.
+  // or another process), the job directory does not exist or the lock file cannot be opened.
   static std::unique_ptr<StageLock> TryAcquire(const std::string& id, Stage stage);
   ~StageLock();
   StageLock(const StageLock&) = delete;

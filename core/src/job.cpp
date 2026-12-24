@@ -169,6 +169,7 @@ std::string ToJson(const Job& job) {
                 {"diarization", job.diarization_model}}},
               {"stages", stages}};
   if (!job.name.empty()) doc["name"] = job.name;
+  if (job.audio_deleted) doc["audio_deleted"] = true;
   return doc.dump(2) + "\n";
 }
 
@@ -191,6 +192,10 @@ std::optional<Job> FromJson(const std::string& text) {
   }
   // Optional: jobs created without a name, or by an earlier version, do not have it.
   if (doc.contains("name") && !GetString(doc, "name", job.name)) return std::nullopt;
+  if (const auto deleted = doc.find("audio_deleted"); deleted != doc.end()) {
+    if (!deleted->is_boolean()) return std::nullopt;
+    job.audio_deleted = deleted->get<bool>();
+  }
   const auto frames = doc.find("committed_frames");
   if (frames == doc.end() || !frames->is_number_unsigned()) return std::nullopt;
   job.committed_frames = frames->get<std::uint64_t>();

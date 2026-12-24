@@ -4,6 +4,7 @@ add_library(tinto_app STATIC
   src/types.cpp
   src/internal.cpp
   src/jobs.cpp
+  src/trash.cpp
   src/stages.cpp
   src/record.cpp
   src/setup.cpp

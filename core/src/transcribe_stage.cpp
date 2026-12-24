@@ -349,6 +349,11 @@ TranscribeResult RunTranscribeStage(ITranscriber& transcriber, const TranscribeO
     }
     return result;
   }
+  if (job->audio_deleted) {
+    result.state = JobState::kFailed;
+    result.error = "the audio of job " + id + " was deleted";
+    return result;
+  }
   // A stale `running` (crashed process; we hold the lock) is resumed as is.
   if (!jobs::UpdateJob(id, [&](Job& j) {
         if (j.transcribe.state == JobState::kRunning) return true;

@@ -47,6 +47,8 @@ with the server's `version` and `schema_version` in `error.data`:
 | `jobs` | none | `tinto jobs --json` |
 | `status` | `job_id` | `tinto status <id> --json` |
 | `rename` | `job_id`, `name` | `tinto rename <id> --name N --json` |
+| `delete` | `job_id`; optional `target` (`transcript`, `audio`; default the whole job) | `tinto delete <id> [transcript\|audio] --json` |
+| `restore` | `job_id`; optional `target` (`transcript`, `audio`; default the newest deletion) | `tinto restore <id> [transcript\|audio] --json` |
 | `start`, `resume` | `job_id`, `stage` (`record`, `transcribe`, `diarize`); optional `model`, `lang`, `threads`, `speakers`, `source`, `device` | `tinto start\|resume <id> --stage S --json` |
 | `stop` | `job_id`, `stage` | `tinto stop <id> --stage S --json` |
 | `align` | `job_id`; optional `transcribe_run`, `diarize_run` | `tinto align <id> --json` |
@@ -87,6 +89,20 @@ is not an identifier: methods take the job ID. It is at most 120 Unicode code po
 and free of control characters (including the line and paragraph separators). A name that breaks
 these rules is a `usage` outcome, and `record` then creates no job. A `rename` without `name` is
 `invalid_params`; a request line that is not valid UTF-8 is a `parse_error`.
+
+## Delete and restore
+
+`delete` and `restore` answer `{outcome, job_id, target, trash_id}`. `target` is `job`,
+`transcript` or `audio`: what was moved. `trash_id` names the entry under `trash/`; it is empty
+when a transcript deletion had no files and only reset the stage. `job_id` and `trash_id` are
+empty when the operation fails. A running worker of the job, a restore that would overwrite data,
+a missing job and filesystem errors are `failed` outcomes. An unknown `target` is
+`invalid_params`.
+
+Every job in the `jobs` result and `job` in the `status` result carry `audio_deleted`. When it
+is `true` the recording is not playable and `start` or `resume` fail.
+
+Deleted data is kept 15 days. Every request, like every command, then removes older entries.
 
 ## CUDA status
 

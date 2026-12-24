@@ -69,12 +69,16 @@ RecordResult App::RecordJob(const RecordRequest& request, const Progress& progre
   bool adopted = false;
   if (!adopt_id.empty()) {
     if (auto existing = internal::ValidId(adopt_id) ? tinto::jobs::LoadJob(adopt_id) : std::nullopt;
-        existing && existing->record.state == tinto::JobState::kPending) {
+        existing && existing->record.state == tinto::JobState::kPending &&
+        !existing->audio_deleted) {
       job = *existing;
       adopted = true;
     } else if (!existing_id.empty()) {
       return fail("record: job " + existing_id +
                   " is missing or its record stage is not pending");
+    } else {
+      // A queued worker whose job was deleted must not record into a new one.
+      return fail("record: job " + adopt_id + " no longer exists or is not pending; nothing was recorded");
     }
   }
   if (!adopted) {

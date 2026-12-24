@@ -44,6 +44,21 @@ std::string RecordOptionsError(Source source, const std::string& device) {
   return {};
 }
 
+const char* ToString(DeleteTarget target) {
+  switch (target) {
+    case DeleteTarget::kJob: return "job";
+    case DeleteTarget::kTranscript: return "transcript";
+    case DeleteTarget::kAudio: return "audio";
+  }
+  return "job";
+}
+
+std::optional<DeleteTarget> ParseDeleteTarget(const std::string& name) {
+  if (name == "transcript") return DeleteTarget::kTranscript;
+  if (name == "audio") return DeleteTarget::kAudio;
+  return std::nullopt;
+}
+
 Outcome Usage(std::string message) { return {ErrorKind::kUsage, std::move(message)}; }
 Outcome Failure(std::string message) { return {ErrorKind::kFailed, std::move(message)}; }
 

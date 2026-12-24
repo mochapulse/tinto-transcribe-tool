@@ -147,6 +147,9 @@ tinto jobs                                 # every job with the state and percen
 tinto status <id>                          # one job in detail
 tinto record --name "Project meeting"      # record into a named job
 tinto rename <id> --name "Project meeting" # set or change a job's name
+tinto delete <id>                          # move a job to the trash
+tinto delete <id> transcript               # ... only its transcripts (or: audio)
+tinto restore <id>                         # bring the newest deletion back
 tinto start <id> --stage transcribe        # may run while the recording continues
 tinto stop <id> --stage record             # finish the recording
 tinto resume <id> --stage transcribe       # continue a paused or interrupted stage
@@ -196,6 +199,13 @@ Set it with `tinto record --name` or change it at any time with `tinto rename`, 
 stages run; nothing else about the job changes, and commands still take the ID. A name is
 plain Unicode text of at most 120 characters (code points), not blank and without control
 characters.
+
+`tinto delete` moves a whole job, its transcripts (every run and aligned transcript) or its
+audio to `~/.tinto/trash/`, without asking; it is refused while a worker of the job runs.
+`tinto restore <id> [transcript|audio]` brings the newest deletion back and never overwrites
+existing data. Without its audio a job cannot be transcribed or diarized. Entries older than 15
+days are removed for good by the next `tinto` command; nothing is removed while none runs. Each
+entry's `entry.json` records when it was deleted.
 
 Exit codes: `0` success, `1` the operation failed (unknown job, stage in the wrong
 state, runtime error), `2` usage error. The old live options (`record --mode`,

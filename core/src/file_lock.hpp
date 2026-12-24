@@ -16,18 +16,20 @@ namespace tinto {
 
 class FileLock {
  public:
-  explicit FileLock(const std::filesystem::path& path) {
+  // Without `wait` a lock held elsewhere is not acquired; see locked().
+  explicit FileLock(const std::filesystem::path& path, bool wait = true) {
 #ifdef _WIN32
     handle_ = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE,
                           FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,
                           FILE_ATTRIBUTE_NORMAL, nullptr);
     if (handle_ != INVALID_HANDLE_VALUE) {
       OVERLAPPED ov{};
-      locked_ = LockFileEx(handle_, LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &ov) != 0;
+      const DWORD flags = LOCKFILE_EXCLUSIVE_LOCK | (wait ? 0 : LOCKFILE_FAIL_IMMEDIATELY);
+      locked_ = LockFileEx(handle_, flags, 0, 1, 0, &ov) != 0;
     }
 #else
     fd_ = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
-    if (fd_ >= 0) locked_ = ::flock(fd_, LOCK_EX) == 0;
+    if (fd_ >= 0) locked_ = ::flock(fd_, wait ? LOCK_EX : LOCK_EX | LOCK_NB) == 0;
 #endif
   }
 

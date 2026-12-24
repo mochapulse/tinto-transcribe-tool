@@ -61,6 +61,7 @@ struct JobSummary {
   std::string created;
   bool valid = true;  // false when job.json cannot be read
   std::string name;   // optional display name; empty means unnamed
+  bool audio_deleted = false;  // the recording is in the trash (or purged): not playable
   std::array<StageView, 3> stages;
   std::string created_local;  // Human presentation; JSON keeps the stored UTC instant.
   const StageView& stage(Stage s) const { return stages[static_cast<std::size_t>(s)]; }
@@ -93,6 +94,32 @@ struct RenameResult {
   Outcome outcome;
   std::string job_id;  // set on success
   std::string name;    // set on success
+};
+
+// ---- delete / restore ---------------------------------------------------------------
+
+// What a deletion moves to the trash: the whole job, or only its transcripts or its audio.
+enum class DeleteTarget { kJob, kTranscript, kAudio };
+const char* ToString(DeleteTarget target);
+// Accepts "transcript" or "audio"; the whole job is the absence of a target.
+std::optional<DeleteTarget> ParseDeleteTarget(const std::string& name);
+
+struct DeleteRequest {
+  std::string job_id;
+  DeleteTarget target = DeleteTarget::kJob;
+};
+
+struct RestoreRequest {
+  std::string job_id;
+  std::optional<DeleteTarget> target;  // empty restores the newest deletion of the job
+};
+
+// delete and restore share one result.
+struct TrashResult {
+  Outcome outcome;
+  std::string job_id;                         // set on success
+  DeleteTarget target = DeleteTarget::kJob;   // what was moved
+  std::string trash_id;  // entry under trash/; empty when only stage state had to be cleared
 };
 
 // ---- record / stages --------------------------------------------------------------

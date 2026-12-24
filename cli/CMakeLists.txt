@@ -1,6 +1,6 @@
 # Command line front end: argv parsing, help, text formatting and exit codes only. It
 # includes app/ headers and nothing from core/ (enforced by tests/check-layering.cmake).
-add_library(tinto_cli STATIC cli.cpp record.cpp stages.cpp setup.cpp diagnostics.cpp serve.cpp help.cpp)
+add_library(tinto_cli STATIC cli.cpp record.cpp stages.cpp setup.cpp diagnostics.cpp serve.cpp trash.cpp help.cpp)
 target_include_directories(tinto_cli PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(tinto_cli PUBLIC tinto_app)
 if(MSVC)

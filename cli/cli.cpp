@@ -23,6 +23,8 @@ void PrintLaunch(const std::string& label, tinto::app::LaunchState state, std::i
 }
 
 int Run(const std::vector<std::string>& args, tinto::app::App& app) {
+  // Every command purges what has been in the trash for too long.
+  for (const auto& warning : app.PurgeTrash()) std::cerr << "warning: " << warning << "\n";
   if (args.empty() || args[0] == "--help" || args[0] == "-h") {
     return PrintHelp(std::cout);
   }
@@ -48,7 +50,8 @@ int Run(const std::vector<std::string>& args, tinto::app::App& app) {
   const bool has_result = command == "init" || command == "calibrate" || command == "record" ||
                           command == "jobs" || command == "status" || command == "start" ||
                           command == "resume" || command == "stop" || command == "align" ||
-                          command == "health" || command == "doctor" || command == "rename";
+                          command == "health" || command == "doctor" || command == "rename" ||
+                          command == "delete" || command == "restore";
   if (has_result) {
     const auto end = std::remove(rest.begin(), rest.end(), "--json");
     json = end != rest.end();
@@ -65,6 +68,10 @@ int Run(const std::vector<std::string>& args, tinto::app::App& app) {
     return Status(app, rest, json);
   } else if (command == "rename") {
     return Rename(app, rest, json);
+  } else if (command == "delete") {
+    return Delete(app, rest, json);
+  } else if (command == "restore") {
+    return Restore(app, rest, json);
   } else if (command == "start") {
     return Start(app, rest, json);
   } else if (command == "resume") {

@@ -42,7 +42,7 @@ json Out(const JobSummary& v) {
   json stages = json::object();
   for (const Stage s : kAllStages) stages[ToString(s)] = Out(v.stage(s));
   return {{"id", v.id}, {"created", v.created}, {"valid", v.valid}, {"name", v.name},
-          {"stages", stages}};
+          {"audio_deleted", v.audio_deleted}, {"stages", stages}};
 }
 
 json Out(const ProfileInfo& v) {
@@ -149,6 +149,11 @@ std::string ToJson(const RenameResult& v) {
   return Dump({{"outcome", Out(v.outcome)}, {"job_id", v.job_id}, {"name", v.name}});
 }
 
+std::string ToJson(const TrashResult& v) {
+  return Dump({{"outcome", Out(v.outcome)}, {"job_id", v.job_id}, {"target", ToString(v.target)},
+               {"trash_id", v.trash_id}});
+}
+
 std::string ToJson(const StageResult& v) {
   return Dump({{"outcome", Out(v.outcome)}, {"job_id", v.job_id}, {"launch", LaunchName(v.launch)},
                {"worker_pid", v.worker_pid}, {"log_path", v.log_path}, {"ran", v.ran},
@@ -209,6 +214,18 @@ std::string ToJson(const RenameRequest& v) {
   return Dump({{"job_id", v.job_id}, {"name", v.name}});
 }
 
+std::string ToJson(const DeleteRequest& v) {
+  json doc = {{"job_id", v.job_id}};
+  if (v.target != DeleteTarget::kJob) doc["target"] = ToString(v.target);
+  return Dump(doc);
+}
+
+std::string ToJson(const RestoreRequest& v) {
+  json doc = {{"job_id", v.job_id}};
+  if (v.target) doc["target"] = ToString(*v.target);
+  return Dump(doc);
+}
+
 std::string ToJson(const StageRequest& v) {
   json doc = {{"job_id", v.job_id}, {"stage", ToString(v.stage)}, {"foreground", v.foreground}};
   if (v.model) doc["model"] = *v.model;
@@ -258,6 +275,22 @@ bool FromJson(const std::string& text, RenameRequest& out, std::string& error) {
   Reader r(text, {"job_id", "name"}, error);
   r.Str("job_id", out.job_id);
   r.Str("name", out.name);
+  return r.ok();
+}
+
+bool FromJson(const std::string& text, DeleteRequest& out, std::string& error) {
+  Reader r(text, {"job_id", "target"}, error);
+  r.Str("job_id", out.job_id);
+  r.Enum("target", out.target, ParseDeleteTarget, "transcript or audio");
+  return r.ok();
+}
+
+bool FromJson(const std::string& text, RestoreRequest& out, std::string& error) {
+  Reader r(text, {"job_id", "target"}, error);
+  r.Str("job_id", out.job_id);
+  DeleteTarget target = DeleteTarget::kJob;
+  r.Enum("target", target, ParseDeleteTarget, "transcript or audio");
+  if (target != DeleteTarget::kJob) out.target = target;
   return r.ok();
 }
 

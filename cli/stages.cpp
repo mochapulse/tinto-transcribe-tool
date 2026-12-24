@@ -188,7 +188,8 @@ int Jobs(tinto::app::App& app, const std::vector<std::string>& args, bool json) 
       continue;
     }
     rows.push_back({job.id, job.created_local.empty() ? job.created : job.created_local,
-                    Cell(job.stage(Stage::kRecord), Stage::kRecord),
+                    Cell(job.stage(Stage::kRecord), Stage::kRecord) +
+                        (job.audio_deleted ? ", audio deleted" : ""),
                     Cell(job.stage(Stage::kTranscribe), Stage::kTranscribe),
                     Cell(job.stage(Stage::kDiarize), Stage::kDiarize)});
     if (!job.name.empty()) rows.back().push_back(job.name);
@@ -226,7 +227,8 @@ int Status(tinto::app::App& app, const std::vector<std::string>& args, bool json
   std::cout << "job " << job.id << "\n";
   if (!job.name.empty()) std::cout << "  name      : " << job.name << "\n";
   std::cout << "  created   : " << (job.created_local.empty() ? job.created : job.created_local) << "\n"
-            << "  audio     : " << seconds << " s of speech committed\n";
+            << "  audio     : " << seconds << " s of speech committed"
+            << (job.audio_deleted ? " (audio deleted, not playable)" : "") << "\n";
   for (const Stage stage : tinto::app::kAllStages) {
     const auto& v = job.stage(stage);
     std::string name = tinto::app::ToString(stage);
