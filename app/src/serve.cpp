@@ -106,6 +106,8 @@ json ProtocolVersion(const json& params) {
 }
 
 json Dispatch(App& app, const std::string& method, const json& params) {
+  // A server can live for weeks: every request purges, as every command does.
+  app.PurgeTrash();
   if (method == "protocol_version") return ProtocolVersion(params);
   if (method == "jobs") {
     if (!(params.is_null() || (params.is_object() && params.empty()))) {
@@ -124,6 +126,14 @@ json Dispatch(App& app, const std::string& method, const json& params) {
       throw Error(kErrInvalidParams, "rename: missing param 'name'");
     }
     return Parsed(ToJson(app.Rename(ParseParams<RenameRequest>(params, "rename"))));
+  }
+  if (method == "delete") {
+    Require(params, "delete", {"job_id"});
+    return Parsed(ToJson(app.Delete(ParseParams<DeleteRequest>(params, "delete"))));
+  }
+  if (method == "restore") {
+    Require(params, "restore", {"job_id"});
+    return Parsed(ToJson(app.Restore(ParseParams<RestoreRequest>(params, "restore"))));
   }
   if (method == "start" || method == "resume") {
     Require(params, method.c_str(), {"job_id", "stage"});

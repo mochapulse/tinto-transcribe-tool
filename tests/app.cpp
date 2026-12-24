@@ -63,6 +63,10 @@ static void TestRequests() {
   rename.job_id = "job-6";
   rename.name = "Planning";
   RoundTrip(rename, "rename");
+  RoundTrip(DeleteRequest{"job-7", DeleteTarget::kJob}, "delete job");
+  RoundTrip(DeleteRequest{"job-7", DeleteTarget::kAudio}, "delete audio");
+  RoundTrip(RestoreRequest{"job-7", std::nullopt}, "restore newest");
+  RoundTrip(RestoreRequest{"job-7", DeleteTarget::kTranscript}, "restore transcript");
 
   StageRequest stage;
   stage.job_id = "job-3";
@@ -116,6 +120,8 @@ static void TestRequests() {
   RejectsUnknownField<SetupRequest>("setup");
   RejectsUnknownField<HealthRequest>("health");
   RejectsUnknownField<RenameRequest>("rename");
+  RejectsUnknownField<DeleteRequest>("delete");
+  RejectsUnknownField<RestoreRequest>("restore");
 
   // A mistyped field fails with an error.
   StopRequest mistyped;

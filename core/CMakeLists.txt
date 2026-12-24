@@ -35,6 +35,7 @@ add_library(tinto_core STATIC
   src/diarize_stage.cpp
   src/align.cpp
   src/job_update.cpp
+  src/job_trash.cpp
   src/transcribe_stage.cpp
   src/job_process.cpp
 )

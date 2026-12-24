@@ -17,7 +17,8 @@ constexpr const char* kJsonNote =
 
 bool HasJsonOption(std::string_view command) {
   for (const char* name : {"init", "calibrate", "record", "jobs", "status", "start", "resume",
-                           "stop", "align", "health", "doctor", "rename"}) {
+                           "stop", "align", "health", "doctor", "rename", "delete",
+                           "restore"}) {
     if (command == name) return true;
   }
   return false;
@@ -40,6 +41,8 @@ int PrintHelp(std::ostream& out, std::string_view command) {
         << "  jobs      List all jobs with the state and percent of every stage\n"
         << "  status    Show one job in detail\n"
         << "  rename    Set or change the name of a job\n"
+        << "  delete    Move a job, its transcripts or its audio to the trash\n"
+        << "  restore   Bring deleted data back from the trash\n"
         << "  start     Start a stage of a job (record, transcribe or diarize)\n"
         << "  stop      Stop one stage of a job; its progress is kept\n"
         << "  resume    Continue a paused, failed or interrupted stage\n"
@@ -60,6 +63,7 @@ int PrintHelp(std::ostream& out, std::string_view command) {
         << "  tinto align <id>\n"
         << "  tinto jobs\n\n"
         << kExitCodes
+        << "Deleted data is kept 15 days under trash/; every command purges what is older.\n"
         << "Data lives in ~/.tinto unless TINTO_HOME is set. Run 'tinto help <command>'.\n";
   } else if (command == "init") {
     out << "Usage: tinto init [-n|--skip-models] [--lazy] [--verify] [--clip <wav>]\n       tinto init --cuda\n\n"
@@ -136,6 +140,26 @@ int PrintHelp(std::ostream& out, std::string_view command) {
         << "when it is created.\n\n"
         << kExitCodes << "\n"
         << "Example: tinto rename <id> --name \"Project meeting\"\n";
+  } else if (command == "delete") {
+    out << "Usage: tinto delete <id> [transcript|audio]\n\n"
+        << "Move data of a job to the trash (<data directory>/trash/), without asking.\n\n"
+        << "  tinto delete <id>             the whole job\n"
+        << "  tinto delete <id> transcript  every transcript run and aligned transcript; the\n"
+        << "                                audio and the diarization stay, and the transcribe\n"
+        << "                                stage is pending again\n"
+        << "  tinto delete <id> audio       audio.wav; transcripts and the rest stay. Stages that\n"
+        << "                                need the audio then fail until it is restored.\n\n"
+        << "It is refused while a worker of the job is running; stop it first. 'tinto restore'\n"
+        << "brings the data back for 15 days. After that the next tinto command removes it for\n"
+        << "good. Nothing is removed while no command runs.\n\n"
+        << kExitCodes;
+  } else if (command == "restore") {
+    out << "Usage: tinto restore <id> [transcript|audio]\n\n"
+        << "Bring back the newest deletion of a job, or its newest deleted transcript or audio.\n"
+        << "After deleting the audio and then the job, restore the job first, then the audio.\n"
+        << "It is refused, changing nothing, when it would overwrite existing data (for example\n"
+        << "a newer transcript) or while a worker of the job is running. See 'tinto help delete'.\n\n"
+        << kExitCodes;
   } else if (command == "start" || command == "resume") {
     const bool start = command == "start";
     out << "Usage: tinto " << command << " <id> --stage record|transcribe|diarize [options]\n\n"
@@ -187,7 +211,7 @@ int PrintHelp(std::ostream& out, std::string_view command) {
         << "stdin and stdout, one request per line and one response per line. There is no\n"
         << "network port and no resident daemon: the server exits when stdin closes and never\n"
         << "stops running stage workers (they are separate tinto processes). Methods: jobs,\n"
-        << "status, rename, start, resume, stop, align, record, calibrate, health,\n"
+        << "status, rename, delete, restore, start, resume, stop, align, record, calibrate, health,\n"
         << "protocol_version.\n"
         << "Results are the documents the commands print with --json. A client built for\n"
         << "another tinto version gets a version_mismatch error from protocol_version.\n"

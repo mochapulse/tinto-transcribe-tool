@@ -174,6 +174,9 @@ if(BUILD_TESTING)
   add_executable(job-update-test tests/job-update.cpp)
   target_link_libraries(job-update-test PRIVATE tinto_core)
   add_test(NAME job-update COMMAND job-update-test "${CMAKE_CURRENT_BINARY_DIR}/test-job-update")
+  add_executable(job-trash-test tests/job-trash.cpp)
+  target_link_libraries(job-trash-test PRIVATE tinto_core)
+  add_test(NAME job-trash COMMAND job-trash-test "${CMAKE_CURRENT_BINARY_DIR}/test-job-trash")
   add_executable(app-test tests/app.cpp)
   target_link_libraries(app-test PRIVATE tinto_test_support)
   target_include_directories(app-test PRIVATE core/vendor)
@@ -228,6 +231,12 @@ if(BUILD_TESTING)
     -DTEST_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-json-home
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli-json.cmake)
   set_tests_properties(cli-json PROPERTIES TIMEOUT 180)
+  add_test(NAME cli-trash COMMAND ${CMAKE_COMMAND}
+    -DTINTO_FAKE_EXE=$<TARGET_FILE:tinto-fake>
+    -DJOB_FIXTURE=$<TARGET_FILE:job-fixture>
+    -DTEST_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-trash-home
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli-trash.cmake)
+  set_tests_properties(cli-trash PROPERTIES TIMEOUT 180)
   # T29a: the packaged layout (install of TintoRuntime) carries the bench table and tinto init uses it.
   add_test(NAME install-layout COMMAND ${CMAKE_COMMAND}
     -DBUILD_DIR=${CMAKE_CURRENT_BINARY_DIR} -DCONFIG=$<CONFIG> -DSHARED_LIBS=${BUILD_SHARED_LIBS}

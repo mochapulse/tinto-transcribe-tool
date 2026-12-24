@@ -63,6 +63,7 @@ struct Job {
   std::string transcription_model;   // may be empty
   std::string diarization_model;     // may be empty
   std::string name;                  // optional display name; empty means unnamed
+  bool audio_deleted = false;        // audio.wav was moved to the trash
   StageStatus record;
   StageStatus transcribe;
   StageStatus diarize;

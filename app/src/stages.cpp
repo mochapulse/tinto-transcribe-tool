@@ -242,6 +242,10 @@ StageResult App::StartOrResume(const char* verb_c, const StageRequest& request,
   if (view.pid > 0) {
     return fail(prefix + " is already running (PID " + std::to_string(view.pid) + ")");
   }
+  if (job->audio_deleted) {
+    return fail(prefix + ": the audio of this job was deleted; bring it back with 'tinto restore " +
+                request.job_id + " audio' (kept 15 days)");
+  }
   const bool is_start = verb == "start";
   if (stage == Stage::kRecord) {
     if (!is_start) {
