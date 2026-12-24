@@ -184,6 +184,11 @@ if(BUILD_TESTING)
     target_compile_options(app-test PRIVATE /utf-8)
   endif()
   add_test(NAME app COMMAND app-test "${CMAKE_CURRENT_BINARY_DIR}/test-app-home")
+  add_executable(tray-client-test tests/tray-client.cpp)
+  target_link_libraries(tray-client-test PRIVATE tinto_client tinto_test_support)
+  add_test(NAME tray-client COMMAND tray-client-test
+    "${CMAKE_CURRENT_BINARY_DIR}/test-tray-client" $<TARGET_FILE:tinto-fake> ${TINTO_VERSION})
+  set_tests_properties(tray-client PROPERTIES TIMEOUT 120)
   add_executable(companion-hook-test tests/companion-hook.cpp)
   target_link_libraries(companion-hook-test PRIVATE tinto_test_support)
   add_test(NAME companion-hook COMMAND companion-hook-test
