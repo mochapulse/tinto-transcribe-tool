@@ -1,0 +1,6 @@
+#ifndef TINTO_BRANDING_RESOURCE_H
+#define TINTO_BRANDING_RESOURCE_H
+
+#define IDI_TINTO 101
+
+#endif

@@ -1,0 +1,503 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>tinto • Desktop concepts</title>
+  <link rel="stylesheet" href="palette/tinto-palette.css" />
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      font:
+        14px/1.5 Inter,
+        "Segoe UI",
+        sans-serif;
+      color: var(--text-primary);
+      background: var(--bg-canvas);
+    }
+    button {
+      font: inherit;
+      font-weight: 550;
+      border: 0;
+      cursor: pointer;
+      color: inherit;
+      background: none;
+      padding: 9px 13px;
+      border-radius: 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+    button:hover,
+    button[aria-pressed="true"] {
+      background: var(--bg-code);
+    }
+    button:focus-visible {
+      outline: 3px solid var(--focus-ring);
+      outline-offset: 2px;
+    }
+    nav,
+    header,
+    footer,
+    .line,
+    .brand {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    nav {
+      padding: 16px 4%;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-subtle);
+      flex-wrap: wrap;
+    }
+    nav button {
+      font-size: 13px;
+    }
+    .brand {
+      justify-content: start;
+      font-size: 23px;
+      letter-spacing: -1.2px;
+      font-weight: 750;
+    }
+    .brand img {
+      width: 33px;
+    }
+    small,
+    .muted,
+    time {
+      color: var(--text-muted);
+      font-size: 13px;
+    }
+    .label {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 1.6px;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+    main {
+      min-height: calc(100vh - 74px);
+      display: grid;
+      place-items: center;
+      padding: 34px 4%;
+      background:
+        radial-gradient(
+          ellipse 105% 115% at 112% 128%,
+          #211915 52%,
+          #6b3e22 52.2%,
+          transparent 60%
+        ),
+        radial-gradient(
+          ellipse 94% 120% at -9% 135%,
+          #302019 59%,
+          #80401a 59.2%,
+          #d97706 76%,
+          transparent 76.2%
+        ),
+        linear-gradient(128deg, #281c17 12%, #91522d 60%, #efb963);
+    }
+    article {
+      border-radius: 17px;
+      background: var(--bg-surface);
+      box-shadow: 0 22px 65px #160b075e;
+      overflow: hidden;
+      border: 1px solid var(--border-strong);
+      width: min(100%, 930px);
+    }
+    .compact {
+      width: min(385px, 100%);
+      padding: 22px;
+    }
+    header {
+      padding-bottom: 17px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--accent-text);
+      background: var(--accent-soft);
+      border-radius: 20px;
+      padding: 5px 11px;
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      background: currentColor;
+      border-radius: 50%;
+    }
+    .clock {
+      text-align: center;
+      font-size: 51px;
+      font-weight: 450;
+      line-height: 1.1;
+      letter-spacing: -2px;
+      margin: 23px 0 7px;
+      font-variant-numeric: tabular-nums;
+    }
+    .wave {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      justify-content: center;
+      height: 72px;
+      margin: 12px 0 18px;
+      overflow: hidden;
+    }
+    .wave i {
+      background: var(--accent);
+      width: 3px;
+      border-radius: 4px;
+      flex-shrink: 0;
+    }
+    .primary {
+      background: var(--accent);
+      color: var(--text-on-accent);
+      padding: 12px 18px;
+      font-weight: 650;
+    }
+    .primary:hover {
+      background: var(--accent-hover);
+    }
+    .compact .primary {
+      width: 100%;
+    }
+    .square {
+      background: currentColor;
+      width: 11px;
+      height: 11px;
+      border-radius: 2px;
+    }
+    .stages {
+      margin: 19px 0;
+    }
+    .line {
+      padding: 8px 0;
+    }
+    .line span {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    svg {
+      width: 18px;
+      height: 18px;
+      flex-shrink: 0;
+    }
+    footer {
+      border-top: 1px solid var(--border-subtle);
+      padding-top: 13px;
+    }
+    footer button {
+      padding: 6px 3px;
+      font-size: 13px;
+    }
+    .workspace {
+      display: grid;
+      grid-template-columns: 255px 1fr;
+    }
+    aside {
+      background: var(--bg-canvas);
+      padding: 24px 16px;
+      border-right: 1px solid var(--border-subtle);
+    }
+    aside .brand,
+    aside .label {
+      margin: 0 10px 23px;
+    }
+    aside .primary {
+      width: 100%;
+      margin-bottom: 30px;
+    }
+    .job {
+      display: block;
+      text-align: left;
+      width: 100%;
+      margin: 6px 0;
+      padding: 14px;
+    }
+    .job small {
+      display: block;
+      margin-top: 5px;
+      font-weight: 400;
+    }
+    .job[aria-pressed="true"] {
+      background: var(--accent-soft);
+      box-shadow: inset 3px 0 var(--accent);
+    }
+    section {
+      padding: 32px 36px;
+      min-width: 0;
+    }
+    h1 {
+      font-size: 29px;
+      letter-spacing: -1px;
+      margin: 6px 0;
+    }
+    h2 {
+      font-size: 17px;
+      letter-spacing: -0.4px;
+      margin: 0;
+    }
+    section .wave {
+      margin: 0;
+      height: 63px;
+    }
+    section .wave i {
+      flex: 1;
+      min-width: 1px;
+      max-width: 4px;
+    }
+    section .stages {
+      background: var(--bg-canvas);
+      padding: 12px 18px;
+      border-radius: 10px;
+    }
+    section .line + .line {
+      border-top: 1px solid var(--border-subtle);
+    }
+    section .line {
+      padding: 12px 0;
+    }
+    p {
+      margin: 7px 0 16px;
+      line-height: 1.65;
+    }
+    .speaker {
+      font-size: 13px;
+      font-weight: 650;
+      color: var(--accent-text);
+      margin-top: 17px;
+    }
+    time {
+      margin-left: 12px;
+      font-weight: 400;
+      font-variant-numeric: tabular-nums;
+    }
+    .center {
+      text-align: center;
+    }
+    #samples {
+      padding: 24px;
+      display: flex;
+      justify-content: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    #samples div {
+      display: flex;
+      gap: 14px;
+      align-items: center;
+      padding: 15px;
+      border: 1px solid var(--border-strong);
+    }
+    @media (max-width: 720px) {
+      .workspace {
+        grid-template-columns: 1fr;
+      }
+      aside,
+      section {
+        padding: 18px;
+      }
+      aside .label {
+        display: none;
+      }
+      aside .primary,
+      aside .brand {
+        margin-bottom: 10px;
+      }
+      .job {
+        padding: 8px;
+      }
+      .job small {
+        display: inline;
+        margin-left: 10px;
+      }
+      nav .label {
+        display: none;
+      }
+      nav button {
+        padding: 8px;
+      }
+      h1 {
+        font-size: 22px;
+      }
+      .compact {
+        padding: 16px;
+      }
+      main {
+        padding: 20px 3%;
+        min-height: auto;
+      }
+    }
+  </style>
+  <nav>
+    <span class="label">Desktop concepts</span>
+    <div><button id="a">A · Quick capture</button><button id="b">B · Job library</button></div>
+    <button id="theme"></button>
+  </nav>
+  <main></main>
+  <div class="center muted" style="padding-top: 18px">
+    Interactive preview · Simulated jobs · No audio is captured
+  </div>
+  <div id="samples"></div>
+  <script>
+    const paths = {
+      mic: "M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0ZM5 10v1a7 7 0 0 0 14 0v-1M12 18v4",
+      text: "M4 5h16M4 10h12M4 15h16M4 20h9",
+      people: "M9 4a4 4 0 1 0 .01 8A4 4 0 0 0 9 4M2 21v-2q0-4 7-4t7 4v2M16 4q7 4 0 8M18 15q4 1 4 6",
+      folder: "M2 6q0-2 2-2h5l3 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2ZM2 10h20",
+      list: "M3 6h1m4 0h13M3 12h1m4 0h13M3 18h1m4 0h13",
+    };
+    const icon = (k) =>
+      '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="' +
+      paths[k] +
+      '"/></svg>';
+    const brand = '<div class="brand"><img src="svg/tinto-icon.svg" alt="">tinto</div>';
+    const jobs = [
+      [
+        "Design review",
+        "Today, 10:30 AM",
+        "00:18:42",
+        "The smaller cup is easier to spot in the taskbar. Can we try it on a light background too?",
+        "Yes. I’ll bring both versions to the next review.",
+      ],
+      [
+        "Weekly planning",
+        "Yesterday, 9:00 AM",
+        "00:32:16",
+        "Let’s start with the installer checks this week.",
+        "I can test the upgrade on Wednesday.",
+      ],
+      [
+        "Research sync",
+        "Dec 18, 2:15 PM",
+        "00:24:08",
+        "People want to find the last recording quickly.",
+        "Let’s put the newest sessions at the top.",
+      ],
+    ];
+    const $ = (id) => document.getElementById(id);
+    let library = location.hash === "#library",
+      selected = 0,
+      step = library ? 3 : 0,
+      timer;
+    function view(value) {
+      library = value;
+      document.documentElement.dataset.theme = value ? "light" : "dark";
+      render();
+    }
+    function render() {
+      const dark = document.documentElement.dataset.theme === "dark";
+      $("theme").textContent = dark ? "Light theme" : "Dark theme";
+      $("a").ariaPressed = String(!library);
+      $("b").ariaPressed = String(library);
+      const idx = library ? selected : 0;
+      const [title, date, duration, first, second] = jobs[idx];
+      const state = idx ? 3 : step;
+      const status =
+        '<span class="pill"><i class="dot"></i>' +
+        ["Recording", "Transcribing", "Diarizing", "Ready"][state] +
+        "</span>";
+      const wave =
+        '<div class="wave" aria-hidden="true">' +
+        Array.from({ length: library ? 116 : 68 }, (_, i) => {
+          const h = Math.abs(Math.sin(i * 0.19 + idx) * Math.cos(i * 0.073) * Math.sin(i * 9.2));
+          return '<i style="height:' + Math.round(4 + 57 * h) + 'px"></i>';
+        }).join("") +
+        "</div>";
+      const stages =
+        '<div class="stages">' +
+        ["Recording", "Transcription", "Diarization"]
+          .map(
+            (label, i) =>
+              '<div class="line"><span>' +
+              icon(["mic", "text", "people"][i]) +
+              label +
+              "</span><small>" +
+              (state > i
+                ? "Complete"
+                : i === 0
+                  ? "In progress"
+                  : i === 1
+                    ? "82%"
+                    : state === 2
+                      ? "In progress"
+                      : "Waiting") +
+              "</small></div>",
+          )
+          .join("") +
+        "</div>";
+      const action =
+        '<button class="primary" id="capture" ' +
+        (step === 1 || step === 2 ? "disabled" : "") +
+        ">" +
+        (step === 0
+          ? '<i class="square"></i> Stop recording'
+          : step === 3
+            ? icon("mic") + " Start recording"
+            : "Finishing job…") +
+        "</button>";
+      const folder = '<button id="folder">' + icon("folder") + " Open job folder</button>";
+      document.querySelector("main").innerHTML = library
+        ? `<article class="workspace"><aside>${brand}${action}<div class="label">Recent jobs</div>
+ ${jobs.map(([name, when], i) => `<button class="job" aria-pressed="${i === idx}" data-id="${i}">${name}<small>${when}</small></button>`).join("")}</aside>
+ <section><header><div><div class="label">Job details</div><h1>${title}</h1><small>${date} &nbsp; · &nbsp; ${duration}</small></div>${status}</header>
+ ${wave}${stages}<div class="line"><h2>Transcript</h2>${folder}</div>
+ ${state === 3 ? `<div class="speaker">Speaker 1 <time>00:04</time></div><p>${first}</p><div class="speaker">Speaker 2 <time>00:11</time></div><p>${second}</p>` : '<p class="muted">Speaker labels will appear after recording and transcription finish and diarization completes.</p>'}</section></article>`
+        : `<article class="compact"><header>${brand}${status}</header><div class="clock">${duration}</div><div class="center muted">${title} &nbsp; · &nbsp; ${date}</div>${wave}${action}${stages}
+ <footer><button id="jobs">${icon("list")} All jobs</button>${folder}</footer></article>`;
+      document.querySelectorAll(".job").forEach(
+        (btn) =>
+          (btn.onclick = () => {
+            selected = Number(btn.dataset.id);
+            render();
+          }),
+      );
+      if ($("jobs")) $("jobs").onclick = () => view(true);
+      $("folder").onclick = () =>
+        alert("Preview only. This would open the job folder for " + title + " in File Explorer.");
+      $("capture").onclick = () => {
+        selected = 0;
+        step = step === 3 ? 0 : 1;
+        render();
+        if (step === 1)
+          timer = setInterval(() => {
+            if (++step === 3) clearInterval(timer);
+            render();
+          }, 1600);
+      };
+    }
+    $("a").onclick = () => view(false);
+    $("b").onclick = () => view(true);
+    $("theme").onclick = () => {
+      const data = document.documentElement.dataset;
+      data.theme = data.theme === "dark" ? "light" : "dark";
+      render();
+    };
+    $("samples").innerHTML = ["#F7F6F3", "#151312", "#fff", "#000"]
+      .map(
+        (bg) =>
+          '<div style="background:' +
+          bg +
+          '">' +
+          [16, 20, 24]
+            .map(
+              (w) =>
+                '<img alt="Tray icon, ' + w + ' pixels" width="' + w + '" src="svg/tinto-tray.svg">',
+            )
+            .join("") +
+          "</div>",
+      )
+      .join("");
+    view(library);
+  </script>
+</html>
