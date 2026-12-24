@@ -16,6 +16,17 @@ convert "${frames[@]}" "$work/tinto.ico"
 cp "$work/256.png" linux/tinto.png
 cp "$work/tinto.ico" windows/tinto.ico
 
+# Notification area icons without a background, one per taskbar theme.
+for theme in on-dark on-light; do
+    frames=()
+    for size in 16 20 24 32 40 48 64; do
+        frame="$work/$theme-$size.png"
+        inkscape "svg/tinto-tray-$theme.svg" -w "$size" -o "$frame"
+        frames+=("$frame")
+    done
+    convert "${frames[@]}" "windows/tinto-tray-$theme.ico"
+done
+
 # Win32 RGB packs channels in COLORREF order. Keep the CSS as the source.
 awk '
 BEGIN {

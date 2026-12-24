@@ -8,7 +8,9 @@ The original archive stays local. Edit the SVG sources and CSS here.
 | `svg/tinto-icon.svg` | Primary app icon on either background |
 | `svg/tinto-mark-light.svg`, `svg/tinto-mark-dark.svg` | Transparent marks named for the background |
 | `svg/tinto-tray.svg` | Small optical variant with a heavier handle and wider gaps |
-| `windows/tinto.ico` | Windows executable and notification area, 16/20/24/32/40/48/64/128/256 px |
+| `svg/tinto-tray-on-dark.svg`, `svg/tinto-tray-on-light.svg` | Notification area marks without a background, named for the taskbar |
+| `windows/tinto-tray-on-dark.ico`, `windows/tinto-tray-on-light.ico` | Notification area, picked by the taskbar theme |
+| `windows/tinto.ico` | Windows executable and Start menu, 16/20/24/32/40/48/64/128/256 px |
 | `linux/tinto.png` | 256 px Linux notification icon |
 | `palette/tinto-palette.css` | System preference or explicit `data-theme="light"` / `data-theme="dark"` |
 

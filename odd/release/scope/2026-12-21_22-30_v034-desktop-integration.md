@@ -287,3 +287,11 @@ Acceptance:
 - Recording works unchanged when the mapping cannot be created.
 - On Windows 11 (human in the loop): the panel follows speech and system audio while
   `tinto record` runs, and goes flat when it stops.
+
+## T5 change: tray icon without a background
+
+Requested by the user on 2026-12-24: the dark tile looks odd on the taskbar. The notification area
+uses a transparent cup, crema on a dark taskbar and espresso on a light one, swapped live. The
+executable and Start menu keep the tiled icon. Prototyped in tools/ui-spike; the user checks it on
+the real taskbar.
+

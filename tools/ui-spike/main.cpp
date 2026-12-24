@@ -538,6 +538,28 @@ HRESULT RenderSheet(const std::wstring& path, bool dark) {
     return encoder->Commit();
 }
 
+// The tray icon has no background, so it follows the taskbar theme, not the panel override.
+bool LoadTrayIcon() {
+    HICON icon = nullptr;
+    const int id = SystemUsesDark() ? IDI_TRAY_ON_DARK : IDI_TRAY_ON_LIGHT;
+    if (FAILED(LoadIconMetric(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(id), LIM_SMALL, &icon))) {
+        return false;
+    }
+    if (app.icon) DestroyIcon(app.icon);
+    app.icon = icon;
+    return true;
+}
+
+void UpdateTrayIcon() {
+    if (!LoadTrayIcon()) return;
+    NOTIFYICONDATAW data = {sizeof(data)};
+    data.hWnd = app.window;
+    data.uID = kTrayId;
+    data.uFlags = NIF_ICON;
+    data.hIcon = app.icon;
+    Shell_NotifyIconW(NIM_MODIFY, &data);
+}
+
 bool AddTrayIcon() {
     NOTIFYICONDATAW data = {sizeof(data)};
     data.hWnd = app.window;
@@ -575,6 +597,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             return 0;
         case WM_SETTINGCHANGE:
             if (lParam && wcscmp(reinterpret_cast<const wchar_t*>(lParam), L"ImmersiveColorSet") == 0) {
+                UpdateTrayIcon();
                 ApplyFrame();
             }
             return 0;
@@ -662,8 +685,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     if (!app.window) return 1;
 
     app.taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
-    if (FAILED(LoadIconMetric(instance, MAKEINTRESOURCEW(IDI_TINTO), LIM_SMALL, &app.icon)) ||
-        !AddTrayIcon()) {
+    if (!LoadTrayIcon() || !AddTrayIcon()) {
         return 1;
     }
 
