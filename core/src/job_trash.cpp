@@ -166,6 +166,27 @@ void Drop(const Entry& entry) {
   fs::remove_all(entry.dir, ec);
 }
 
+// Drops the entry of a failed deletion, unless a rollback left files in it: those are the only
+// copy. False when the entry is kept.
+bool DropIfEmpty(const Entry& entry) {
+  for (const auto& file : entry.files) {
+    if (Exists(entry.dir / "data" / fs::u8path(file))) return false;
+  }
+  Drop(entry);
+  return true;
+}
+
+// The trash itself may be a link the user made; nothing inside it is followed.
+bool HasTrash() {
+  std::error_code ec;
+  return fs::is_directory(TrashDir(), ec);
+}
+
+std::string Stranded(const Entry& entry) {
+  return "; some files could not be moved back and are kept in " + entry.dir.string() +
+         "; bring them back with 'tinto restore " + entry.job_id + " " + ToString(entry.kind) + "'";
+}
+
 // Moves each file from one tree to the other; on failure moves back what had moved.
 bool MoveFiles(const std::vector<std::string>& files, const fs::path& from, const fs::path& to,
                std::string& error) {
@@ -274,7 +295,7 @@ TrashResult TrashPart(const std::string& id, TrashKind kind) {
     if (!WriteFileAtomic(entry.dir / "before.json", ToJson(before)) ||
         !MoveFiles(entry.files, dir, entry.dir / "data", result.error)) {
       if (result.ok()) result.error = "cannot write " + (entry.dir / "before.json").string();
-      Drop(entry);
+      if (!DropIfEmpty(entry)) result.error += Stranded(entry);
       return result;
     }
     result.entry = entry.dir.filename().string();
@@ -282,7 +303,10 @@ TrashResult TrashPart(const std::string& id, TrashKind kind) {
   if (!SaveJob(*job)) {
     result.error = "cannot update job " + id;
     std::string ignored;
-    if (!entry.files.empty() && MoveFiles(entry.files, entry.dir / "data", dir, ignored)) Drop(entry);
+    if (!entry.files.empty()) {
+      MoveFiles(entry.files, entry.dir / "data", dir, ignored);
+      if (!DropIfEmpty(entry)) result.error += Stranded(entry);
+    }
   }
   return result;
 }
@@ -397,7 +421,7 @@ TrashResult RestoreFromTrash(const std::string& id, std::optional<TrashKind> kin
   if (kind) result.kind = *kind;
   const std::string nothing =
       "no " + std::string(kind ? ToString(*kind) : "data") + " of job " + id + " is in the trash";
-  if (!IsDirectory(TrashDir())) {
+  if (!HasTrash()) {
     result.error = nothing;
     return result;
   }
@@ -427,7 +451,7 @@ TrashResult RestoreFromTrash(const std::string& id, std::optional<TrashKind> kin
 
 std::vector<std::string> PurgeTrash(std::int64_t now_ms) {
   std::vector<std::string> warnings;
-  if (!IsDirectory(TrashDir())) return warnings;
+  if (!HasTrash()) return warnings;
   // Never wait: a later command purges what this one leaves.
   FileLock trash(TrashDir() / ".lock", false);
   if (!trash.locked()) return warnings;

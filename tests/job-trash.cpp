@@ -14,6 +14,27 @@
 #include "tinto/job_update.hpp"
 #include "tinto/timestamp.hpp"
 
+#ifdef __linux__
+#include <fcntl.h>
+
+#include <cerrno>
+#include <cstdio>
+
+// Stands in for rename() so a test can make a move and its rollback fail: every source holding
+// `fail_from` and every target ending in `fail_to` is refused while set.
+static std::string fail_from, fail_to;
+extern "C" int rename(const char* from, const char* to) noexcept {
+  const std::string source = from, target = to;
+  if ((!fail_from.empty() && source.find(fail_from) != std::string::npos) ||
+      (!fail_to.empty() && target.size() >= fail_to.size() &&
+       target.compare(target.size() - fail_to.size(), fail_to.size(), fail_to) == 0)) {
+    errno = EACCES;
+    return -1;
+  }
+  return renameat(AT_FDCWD, from, AT_FDCWD, to);
+}
+#endif
+
 namespace fs = std::filesystem;
 using tinto::Stage;
 using tinto::jobs::MoveToTrash;
@@ -238,6 +259,42 @@ void Links(const fs::path& scratch) {
   fs::remove(tinto::jobs::JobDir(linked));
 }
 
+#ifdef __linux__
+// A deletion whose rollback also fails keeps the entry: it holds the only copy.
+void FailedRollback() {
+  const auto id = MakeJob();
+  const auto dir = tinto::jobs::JobDir(id);
+  const auto before = Snapshot(dir);
+  fail_from = "aligned.md";  // the second file cannot leave the job
+  fail_to = id + "/transcribe";  // and the first cannot go back
+  const auto failed = MoveToTrash(id, TrashKind::kTranscript);
+  fail_from.clear();
+  fail_to.clear();
+  CHECK(!failed.ok());
+  CHECK(!fs::exists(dir / "transcribe"));
+  CHECK(RestoreFromTrash(id, TrashKind::kTranscript).ok());
+  CHECK(Snapshot(dir) == before);
+}
+#endif
+
+// A trash directory the user linked elsewhere works for delete, restore and purge alike.
+void LinkedTrash(const fs::path& scratch) {
+  const auto elsewhere = scratch / "linked trash";
+  fs::create_directories(elsewhere);
+  fs::remove_all(tinto::jobs::TrashDir());
+  CHECK(Link(elsewhere, tinto::jobs::TrashDir()));
+  const auto id = MakeJob();
+  const auto before = Snapshot(tinto::jobs::JobDir(id));
+  CHECK(MoveToTrash(id, TrashKind::kJob).ok());
+  CHECK(RestoreFromTrash(id, std::nullopt).ok());
+  CHECK(Snapshot(tinto::jobs::JobDir(id)) == before);
+  const auto entry = MoveToTrash(id, TrashKind::kJob).entry;
+  Backdate(entry, tinto::time::NowMs() - tinto::jobs::kTrashRetentionMs - 60000);
+  CHECK(PurgeTrash(tinto::time::NowMs()).empty());
+  CHECK(!fs::exists(elsewhere / entry));
+  CHECK(fs::is_directory(elsewhere));
+}
+
 void Purge() {
   const auto now = tinto::time::NowMs();
   const auto old_id = MakeJob();
@@ -278,6 +335,10 @@ int main(int argc, char** argv) {
   Busy();
   Links(scratch);
   Purge();
+#ifdef __linux__
+  FailedRollback();
+#endif
+  LinkedTrash(scratch);
   if (failures == 0) std::cout << "job trash ok\n";
   return failures == 0 ? 0 : 1;
 }
