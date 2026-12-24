@@ -2,10 +2,13 @@
 
 #include <atomic>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 
+#include "tinto/app/live_signal.hpp"
 #include "tinto/audio_mixer.hpp"
 #include "tinto/config.hpp"
 #include "tinto/gate.hpp"
@@ -35,6 +38,19 @@ class Pipeline {
   // Start() opens the shared miniaudio capture. Call before Start().
   void SetCapture(std::unique_ptr<ICapture> capture) { capture_ = std::move(capture); }
 
+  // Speech gate to use instead of the whisper VAD gate. Call before Start().
+  void SetGate(std::unique_ptr<IGate> gate) { gate_ = std::move(gate); }
+
+  // Where to publish the live signal. Without one, Start() creates the job's shared mapping and
+  // records without it when that fails. Call before Start().
+  void SetSignal(std::unique_ptr<live::Writer> signal) { signal_ = std::move(signal); }
+
+  // Fix capture-timeline second 0 and its wall-clock time instead of reading the clocks, so a
+  // replay gives the same files every time. Call before Start().
+  void SetSessionStart(AudioMixer::Clock::time_point epoch, std::int64_t wall_ms) {
+    session_start_ = std::make_pair(epoch, wall_ms);
+  }
+
   bool Start();
   void Run(const CancelTranscription& stop_requested,
            const CancelTranscription& cancel_requested);
@@ -49,6 +65,8 @@ class Pipeline {
 
   std::unique_ptr<ICapture> capture_;
   std::unique_ptr<IGate> gate_;
+  std::unique_ptr<live::Writer> signal_;  // written by the capture callbacks
+  std::optional<std::pair<AudioMixer::Clock::time_point, std::int64_t>> session_start_;
 
   AudioMixer mixer_;
   std::atomic<bool> accept_audio_{false};

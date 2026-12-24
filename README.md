@@ -88,6 +88,8 @@ Use `tinto health` to check your models and audio devices.
 | `--update` | `-Update` | Install the latest release only if newer |
 | `--uninstall` | `-Uninstall` | Remove tinto; `~/.tinto` is kept |
 
+On Windows, quit the tray from its menu before an update or uninstall.
+
 Upgrades replace the install and never migrate data. An install or update first removes every
 file of the installed version (the `tinto` folder: binaries, libraries and licences, and the
 command link or PATH entry), then installs the new one; there is no UI-less install. Your data
@@ -145,6 +147,11 @@ tinto record                               # record speech into a new job; print
 tinto record --process                     # transcribe during recording and diarize after both stages finish
 tinto jobs                                 # every job with the state and percent of each stage
 tinto status <id>                          # one job in detail
+tinto record --name "Project meeting"      # record into a named job
+tinto rename <id> --name "Project meeting" # set or change a job's name
+tinto delete <id>                          # move a job to the trash
+tinto delete <id> transcript               # ... only its transcripts (or: audio)
+tinto restore <id>                         # bring the newest deletion back
 tinto start <id> --stage transcribe        # may run while the recording continues
 tinto stop <id> --stage record             # finish the recording
 tinto resume <id> --stage transcribe       # continue a paused or interrupted stage
@@ -189,6 +196,19 @@ New job and stage-run IDs use the local date and time with three millisecond dig
 Markdown show local wall times with explicit offsets, while stored metadata retains UTC.
 Aligning a run preserves the transcript's wall times even after a change to the machine's time zone.
 
+A job can carry a display name, shown by `tinto jobs` and `tinto status` next to its ID.
+Set it with `tinto record --name` or change it at any time with `tinto rename`, also while
+stages run; nothing else about the job changes, and commands still take the ID. A name is
+plain Unicode text of at most 120 characters (code points), not blank and without control
+characters.
+
+`tinto delete` moves a whole job, its transcripts (every run and aligned transcript) or its
+audio to `~/.tinto/trash/`, without asking; it is refused while a worker of the job runs.
+`tinto restore <id> [transcript|audio]` brings the newest deletion back and never overwrites
+existing data. Without its audio a job cannot be transcribed or diarized. Entries older than 15
+days are removed for good by the next `tinto` command; nothing is removed while none runs. Each
+entry's `entry.json` records when it was deleted.
+
 Exit codes: `0` success, `1` the operation failed (unknown job, stage in the wrong
 state, runtime error), `2` usage error. The old live options (`record --mode`,
 `--quality`, `--lang`, `--threads`, `--out`, `--diarize`) and the old `diarize`
@@ -210,7 +230,30 @@ can still record. To override the defaults:
   can lower playback quality. It records only that input unless combined with
   `--source both`.
 
-**CLI only for now; a UI will come later, reusing the same core.**
+On Windows, a recording also shares a live signal of each source in memory, so that a viewer can
+draw its waveform. No audio leaves the machine; see [docs/live-signal.md](docs/live-signal.md).
+
+## Windows tray
+
+The Windows package includes `tinto-tray.exe`, a notification-area icon with a Quick capture
+panel: start and stop, the live signal, the stages, and rename, open folder and delete for the
+shown job. Open it from the Start menu (**tinto**); a `tinto record` also starts it when it is not
+running. Closing it leaves recordings and processing running. See
+[ui/tray/README.md](ui/tray/README.md).
+
+The CLI has every feature; the tray drives the same jobs through `tinto serve`.
+
+## Desktop alerts
+
+tinto tells you when a job completes (recording, transcript and speaker labels all done) and when
+a stage fails. An alert names the job and never carries transcript text.
+
+- **Linux:** the stage worker sends it to your desktop's notification server
+  (`org.freedesktop.Notifications` on the session D-Bus). It needs `libsystemd.so.0` at run time;
+  it is not a package dependency. Without it, a session bus or a notification server, the job is
+  unaffected and the stage log says `notification not delivered: <reason>`. A worker that is
+  killed or crashes cannot report its own failure.
+- **Windows:** the tray shows it, so there are no alerts while the tray is not running.
 
 ## Speaker labels
 

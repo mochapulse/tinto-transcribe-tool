@@ -42,6 +42,7 @@ bool Pipeline::StartImpl() {
   }
 
   // A job records speech only (D1), so it always needs the gate.
+  if (!gate_) {
 #ifdef TINTO_WITH_WHISPER
   if (model_paths_.vad_model.empty() || !std::filesystem::exists(model_paths_.vad_model)) {
     std::cerr << "pipeline: VAD model not found: " << model_paths_.vad_model
@@ -54,11 +55,14 @@ bool Pipeline::StartImpl() {
   std::cerr << "pipeline: built without whisper — the speech gate is unavailable\n";
   return false;
 #endif
+  }
 
-  mixer_.Reset(AudioMixer::Clock::now());
-  const auto wall_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                           std::chrono::system_clock::now().time_since_epoch())
-                           .count();
+  const auto epoch = session_start_ ? session_start_->first : AudioMixer::Clock::now();
+  mixer_.Reset(epoch);
+  const auto wall_ms = session_start_ ? session_start_->second
+                                      : std::chrono::duration_cast<std::chrono::milliseconds>(
+                                            std::chrono::system_clock::now().time_since_epoch())
+                                            .count();
   recorder_ = std::make_unique<JobRecorder>(job_id_, static_cast<std::int64_t>(wall_ms));
   if (!recorder_->Open()) {
     std::cerr << "pipeline: " << recorder_->error() << "\n";
@@ -66,8 +70,16 @@ bool Pipeline::StartImpl() {
     return false;
   }
   accept_audio_.store(true, std::memory_order_relaxed);
+  if (!signal_) signal_ = live::Writer::Create(job_id_);
   auto cb = [this](const AudioFrame& frame) {
-    if (accept_audio_.load(std::memory_order_relaxed)) mixer_.Push(frame);
+    if (!accept_audio_.load(std::memory_order_relaxed)) return;
+    // Before the mixer and the gate, so that a viewer also sees silence.
+    if (signal_) {
+      signal_->Write(frame.source == AudioSource::kInput ? live::Source::kMicrophone
+                                                         : live::Source::kSystem,
+                     frame.samples, frame.count);
+    }
+    mixer_.Push(frame);
   };
   if (!capture_->Start(cfg_.source, cfg_.device, std::move(cb))) {
     std::cerr << "pipeline: failed to start requested capture sources"
@@ -116,6 +128,7 @@ void Pipeline::Finish(const CancelTranscription&) {
     capture_->Stop();
     capture_.reset();
   }
+  signal_.reset();  // No callback runs after Stop().
 
   if (!started_) return;
   ProcessBuffer(true);

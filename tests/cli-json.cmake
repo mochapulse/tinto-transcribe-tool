@@ -50,7 +50,15 @@ expect_same(1 start "{\"job_id\":\"20000101T000000Z-000000\",\"stage\":\"diarize
   start 20000101T000000Z-000000 --stage diarize)
 expect_same(1 resume "{\"job_id\":\"${a}\",\"stage\":\"transcribe\"}" resume ${a} --stage transcribe)
 expect_same(1 align "{\"job_id\":\"${a}\"}" align ${a})
+expect_same(0 rename "{\"job_id\":\"${a}\",\"name\":\"Café\"}" rename ${a} --name "Café")
+expect_same(0 status "{\"job_id\":\"${a}\"}" status ${a})
+expect_same(2 rename "{\"job_id\":\"${a}\",\"name\":\" \"}" rename ${a} --name " ")
+expect_same(1 rename "{\"job_id\":\"nope\",\"name\":\"x\"}" rename nope --name x)
 expect_same(0 calibrate "{\"lazy\":true}" calibrate --lazy)
+expect_same(1 delete "{\"job_id\":\"nope\"}" delete nope)
+expect_same(1 delete "{\"job_id\":\"${a}\",\"target\":\"transcript\"}" delete ${a} transcript)
+expect_same(1 restore "{\"job_id\":\"${a}\"}" restore ${a})
+expect_same(1 restore "{\"job_id\":\"${a}\",\"target\":\"audio\"}" restore ${a} audio)
 # With no compiled model engines, no assets are required and health is ready.
 # Otherwise the required models are missing from this isolated home.
 serve_result(health_result health "{}")

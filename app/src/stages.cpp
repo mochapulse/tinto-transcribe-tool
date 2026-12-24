@@ -1,6 +1,7 @@
 // start / resume of a stage and the stage workers.
 #include <algorithm>
 #include <filesystem>
+#include <iostream>
 #include <memory>
 #include <set>
 #include <utility>
@@ -134,6 +135,27 @@ StageResult RunDiarizeWorker(IModelFactory& models, const StageRequest& request,
 
 }  // namespace
 
+void App::AlertStageEnd(const std::string& job_id, Stage stage) {
+  if (!services_.notify) return;
+  try {
+    const auto job = tinto::jobs::LoadJob(job_id);
+    if (!job) return;
+    if (job->stage(ToCore(stage)).state == tinto::JobState::kFailed) {
+      services_.notify(FailureAlert(stage, job_id, job->name));
+    } else if (internal::ClaimCompletionAlert(job_id)) {
+      services_.notify(CompletionAlert(job_id, job->name));
+    }
+  } catch (const std::exception& error) {
+    std::cerr << "notification not delivered: " << error.what() << '\n';
+  }
+}
+
+void App::ReportLaunchFailure(const std::string& job_id, Stage stage, const Outcome& outcome) {
+  if (internal::ReportStageLaunchFailure(job_id, ToCore(stage), outcome)) {
+    AlertStageEnd(job_id, stage);
+  }
+}
+
 // Runs in the detached worker process (or in this one with --foreground).
 StageResult App::RunWorker(const char* verb, const StageRequest& request,
                            const ResolvedModel& model) {
@@ -187,7 +209,7 @@ StageResult App::RunWorker(const char* verb, const StageRequest& request,
     diarize.stage = Stage::kDiarize;
     diarize.pending_only = true;
     const auto next = StartStage(diarize);
-    internal::ReportStageLaunchFailure(job->id, tinto::Stage::kDiarize, next.outcome);
+    ReportLaunchFailure(job->id, Stage::kDiarize, next.outcome);
   }
   return result;
 }
@@ -241,6 +263,10 @@ StageResult App::StartOrResume(const char* verb_c, const StageRequest& request,
   };
   if (view.pid > 0) {
     return fail(prefix + " is already running (PID " + std::to_string(view.pid) + ")");
+  }
+  if (job->audio_deleted) {
+    return fail(prefix + ": the audio of this job was deleted; bring it back with 'tinto restore " +
+                request.job_id + " audio' (kept 15 days)");
   }
   const bool is_start = verb == "start";
   if (stage == Stage::kRecord) {
@@ -331,7 +357,11 @@ StageResult App::StartOrResume(const char* verb_c, const StageRequest& request,
     result.log_path = launch.log_path.string();
     return result;
   }
-  return RunWorker(verb_c, request, model);
+  result = RunWorker(verb_c, request, model);
+  if (!result.outcome.ok() || result.state == "complete") {
+    AlertStageEnd(request.job_id, request.stage);
+  }
+  return result;
 }
 
 }  // namespace tinto::app

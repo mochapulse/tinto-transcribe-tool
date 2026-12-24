@@ -1,6 +1,7 @@
 // The record stage: create (or adopt) a job and record into it.
 #include <filesystem>
 #include <future>
+#include <iostream>
 #include <utility>
 
 #include "internal.hpp"
@@ -23,11 +24,27 @@ constexpr const char* kJobEnv = "TINTO_RECORD_JOB";
 
 }  // namespace
 
+void App::StartCompanion() {
+  if (!services_.start_companion) return;
+  try {
+    services_.start_companion();
+  } catch (const std::exception& error) {
+    std::cerr << "record: could not start the tray: " << error.what() << '\n';
+  }
+}
+
 RecordResult App::Record(const RecordRequest& request, const Progress& progress) {
   if (const auto invalid = RecordOptionsError(request.source, request.device); !invalid.empty()) {
     RecordResult result;
     result.outcome = Usage("record: " + invalid);
     return result;
+  }
+  if (request.name) {
+    if (const auto invalid = tinto::JobNameError(*request.name); !invalid.empty()) {
+      RecordResult result;
+      result.outcome = Usage("record: " + invalid);
+      return result;
+    }
   }
   return RecordJob(request, progress);
 }
@@ -62,22 +79,34 @@ RecordResult App::RecordJob(const RecordRequest& request, const Progress& progre
   bool adopted = false;
   if (!adopt_id.empty()) {
     if (auto existing = internal::ValidId(adopt_id) ? tinto::jobs::LoadJob(adopt_id) : std::nullopt;
-        existing && existing->record.state == tinto::JobState::kPending) {
+        existing && existing->record.state == tinto::JobState::kPending &&
+        !existing->audio_deleted) {
       job = *existing;
       adopted = true;
     } else if (!existing_id.empty()) {
       return fail("record: job " + existing_id +
                   " is missing or its record stage is not pending");
+    } else {
+      // A queued worker whose job was deleted must not record into a new one.
+      return fail("record: job " + adopt_id + " no longer exists or is not pending; nothing was recorded");
     }
   }
   if (!adopted) {
     nlohmann::json config{{"source", ToString(request.source)}};
     if (request.process) config["auto_process"] = true;
     job.config_snapshot = config.dump();
+    job.name = request.name.value_or("");
     if (!tinto::jobs::CreateJob(job)) {
       return fail("record: cannot create a job under " + tinto::jobs::JobsDir().string());
     }
     if (progress.job_created) progress.job_created(job.id);
+  }
+  if (adopted && request.name) {
+    if (!tinto::jobs::UpdateJob(job.id, [&](tinto::Job& existing) {
+          if (existing.record.state != tinto::JobState::kPending) return false;
+          existing.name = job.name = *request.name;
+          return true;
+        })) return fail("record: could not name job " + job.id);
   }
   if (adopted && request.process && !internal::AutomaticProcessing(job)) {
     if (!tinto::jobs::UpdateJob(job.id, [&](tinto::Job& existing) {
@@ -127,6 +156,8 @@ RecordResult App::RecordJob(const RecordRequest& request, const Progress& progre
     launch.log_path = tinto::paths::logs_dir() / "tinto.log";
     internal::SetEnv(kJobEnv, job.id);
     const auto started = tinto::LaunchWorker(launch);
+    // Only the worker may see the variable; the companion started below must not inherit it.
+    internal::TakeEnv(kJobEnv);
     if (started.status == tinto::LaunchStatus::kFailed) {
       drop_unstarted_job();
       return fail("record: " + started.error);
@@ -135,6 +166,7 @@ RecordResult App::RecordJob(const RecordRequest& request, const Progress& progre
                                                                     : LaunchState::kStarting;
     result.worker_pid = started.pid;
     result.log_path = launch.log_path.string();
+    StartCompanion();
     return result;
   }
 
@@ -151,8 +183,9 @@ RecordResult App::RecordJob(const RecordRequest& request, const Progress& progre
   run.foreground = request.foreground;
   run.worker = &worker;
   std::future<void> transcription;
+  std::function<void()> start_transcription;
   if (internal::AutomaticProcessing(job)) {
-    run.ready = [&] {
+    start_transcription = [&] {
       // The Windows launcher can wait for worker readiness. Keep capture on its own thread.
       try {
         transcription = std::async(std::launch::async, [this, id = job.id] {
@@ -160,24 +193,38 @@ RecordResult App::RecordJob(const RecordRequest& request, const Progress& progre
           stage.job_id = id;
           stage.stage = Stage::kTranscribe;
           const auto result = StartStage(stage);
-          internal::ReportStageLaunchFailure(id, tinto::Stage::kTranscribe, result.outcome);
+          ReportLaunchFailure(id, Stage::kTranscribe, result.outcome);
         });
       } catch (const std::exception& error) {
-        internal::ReportStageLaunchFailure(job.id, tinto::Stage::kTranscribe,
-                                           Failure(error.what()));
+        ReportLaunchFailure(job.id, Stage::kTranscribe, Failure(error.what()));
       }
     };
   }
-  if (!services_.recorder->Run(run, error)) {
-    drop_unstarted_job();
+  // A detached worker was already given a companion by the process that launched it.
+  const bool is_worker = request.foreground && !inherited.empty();
+  std::future<void> companion;
+  run.ready = [&] {
+    if (!is_worker) {
+      // Capture must not wait for the process to start.
+      try {
+        companion = std::async(std::launch::async, [this] { StartCompanion(); });
+      } catch (const std::exception& error) {
+        std::cerr << "record: could not start the tray: " << error.what() << '\n';
+      }
+    }
+    if (start_transcription) start_transcription();
+  };
+  const bool ran = services_.recorder->Run(run, error);
+  if (!ran) drop_unstarted_job();
+  AlertStageEnd(job.id, Stage::kRecord);  // says nothing unless the recording failed
+  if (!ran) {
     return fail(error.empty() ? std::string() : "record: " + error);
   }
   if (transcription.valid()) {
     try {
       transcription.get();
     } catch (const std::exception& error) {
-      internal::ReportStageLaunchFailure(job.id, tinto::Stage::kTranscribe,
-                                         Failure(error.what()));
+      ReportLaunchFailure(job.id, Stage::kTranscribe, Failure(error.what()));
     }
   }
   result.recorded = true;

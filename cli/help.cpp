@@ -17,7 +17,8 @@ constexpr const char* kJsonNote =
 
 bool HasJsonOption(std::string_view command) {
   for (const char* name : {"init", "calibrate", "record", "jobs", "status", "start", "resume",
-                           "stop", "align", "health", "doctor"}) {
+                           "stop", "align", "health", "doctor", "rename", "delete",
+                           "restore"}) {
     if (command == name) return true;
   }
   return false;
@@ -39,6 +40,9 @@ int PrintHelp(std::ostream& out, std::string_view command) {
         << "  record    Record speech into a new job and print its ID\n"
         << "  jobs      List all jobs with the state and percent of every stage\n"
         << "  status    Show one job in detail\n"
+        << "  rename    Set or change the name of a job\n"
+        << "  delete    Move a job, its transcripts or its audio to the trash\n"
+        << "  restore   Bring deleted data back from the trash\n"
         << "  start     Start a stage of a job (record, transcribe or diarize)\n"
         << "  stop      Stop one stage of a job; its progress is kept\n"
         << "  resume    Continue a paused, failed or interrupted stage\n"
@@ -59,6 +63,7 @@ int PrintHelp(std::ostream& out, std::string_view command) {
         << "  tinto align <id>\n"
         << "  tinto jobs\n\n"
         << kExitCodes
+        << "Deleted data is kept 15 days under trash/; every command purges what is older.\n"
         << "Data lives in ~/.tinto unless TINTO_HOME is set. Run 'tinto help <command>'.\n";
   } else if (command == "init") {
     out << "Usage: tinto init [-n|--skip-models] [--lazy] [--verify] [--clip <wav>]\n       tinto init --cuda\n\n"
@@ -96,6 +101,7 @@ int PrintHelp(std::ostream& out, std::string_view command) {
         << "its wall-clock time. Stage commands can run independently.\n\n"
         << "  --process            Transcribe during capture and start diarization when both\n"
         << "                       recording and transcription are complete.\n"
+        << "  --name NAME          Display name of the job; see 'tinto help rename'.\n"
         << "  -f, --foreground     Stay in this console. Ctrl+C stops capture and finishes.\n"
         << "  -s, --source SOURCE  input, system, or both. Default: available safe sources.\n"
         << "  -d, --device NAME    Choose a microphone by part of its name.\n"
@@ -103,6 +109,8 @@ int PrintHelp(std::ostream& out, std::string_view command) {
         << "  -h, --help           Show this help\n\n"
         << "Without -f, record runs in the background. Finish it with\n"
         << "'tinto stop <id> --stage record'. Only one recording can run at a time.\n"
+        << "On Windows, a recording also starts the tinto notification-area icon (tinto-tray)\n"
+        << "when it is installed next to tinto and not already running.\n"
         << "Recording needs the VAD model downloaded by 'tinto init'.\n"
         << "The legacy options --mode, --quality, --lang, --threads, --out and --diarize\n"
         << "were removed.\n\n"
@@ -116,13 +124,43 @@ int PrintHelp(std::ostream& out, std::string_view command) {
         << "stage: pending, running, paused, complete or failed, plus the percent for\n"
         << "transcribe and diarize. A stage that job.json calls running but whose worker\n"
         << "process is gone is shown as 'failed (interrupted)'; resume it with\n"
-        << "'tinto resume <id> --stage <stage>'.\n\n"
+        << "'tinto resume <id> --stage <stage>'. A NAME column is added when a job has a name.\n\n"
         << kExitCodes;
   } else if (command == "status") {
     out << "Usage: tinto status <id>\n\n"
-        << "Show one job: creation time, committed speech, and for every stage its state,\n"
-        << "percent, worker PID while running, model used and last error. Interrupted\n"
-        << "workers are reported as failed, with the command that resumes them.\n\n"
+        << "Show one job: name (when set), creation time, committed speech, and for every\n"
+        << "stage its state, percent, worker PID while running, model used and last error.\n"
+        << "Interrupted workers are reported as failed, with the command that resumes them.\n\n"
+        << kExitCodes;
+  } else if (command == "rename") {
+    out << "Usage: tinto rename <id> --name NAME\n\n"
+        << "Set or change the display name of a job, at any time, also while its stages run.\n"
+        << "The name is shown by 'jobs' and 'status'. It never replaces the job ID: the ID,\n"
+        << "the directory, the audio, the transcripts and the stage state do not change.\n"
+        << "A name is plain UTF-8 text of at most 120 characters (Unicode code points), not\n"
+        << "blank and without control characters. 'tinto record --name NAME' names a job\n"
+        << "when it is created.\n\n"
+        << kExitCodes << "\n"
+        << "Example: tinto rename <id> --name \"Project meeting\"\n";
+  } else if (command == "delete") {
+    out << "Usage: tinto delete <id> [transcript|audio]\n\n"
+        << "Move data of a job to the trash (<data directory>/trash/), without asking.\n\n"
+        << "  tinto delete <id>             the whole job\n"
+        << "  tinto delete <id> transcript  every transcript run and aligned transcript; the\n"
+        << "                                audio and the diarization stay, and the transcribe\n"
+        << "                                stage is pending again\n"
+        << "  tinto delete <id> audio       audio.wav; transcripts and the rest stay. Stages that\n"
+        << "                                need the audio then fail until it is restored.\n\n"
+        << "It is refused while a worker of the job is running; stop it first. 'tinto restore'\n"
+        << "brings the data back for 15 days. After that the next tinto command removes it for\n"
+        << "good. Nothing is removed while no command runs.\n\n"
+        << kExitCodes;
+  } else if (command == "restore") {
+    out << "Usage: tinto restore <id> [transcript|audio]\n\n"
+        << "Bring back the newest deletion of a job, or its newest deleted transcript or audio.\n"
+        << "After deleting the audio and then the job, restore the job first, then the audio.\n"
+        << "It is refused, changing nothing, when it would overwrite existing data (for example\n"
+        << "a newer transcript) or while a worker of the job is running. See 'tinto help delete'.\n\n"
         << kExitCodes;
   } else if (command == "start" || command == "resume") {
     const bool start = command == "start";
@@ -175,7 +213,8 @@ int PrintHelp(std::ostream& out, std::string_view command) {
         << "stdin and stdout, one request per line and one response per line. There is no\n"
         << "network port and no resident daemon: the server exits when stdin closes and never\n"
         << "stops running stage workers (they are separate tinto processes). Methods: jobs,\n"
-        << "status, start, resume, stop, align, record, calibrate, health, protocol_version.\n"
+        << "status, rename, delete, restore, start, resume, stop, align, record, calibrate, health,\n"
+        << "protocol_version.\n"
         << "Results are the documents the commands print with --json. A client built for\n"
         << "another tinto version gets a version_mismatch error from protocol_version.\n"
         << "Protocol: docs/serve-protocol.md.\n";

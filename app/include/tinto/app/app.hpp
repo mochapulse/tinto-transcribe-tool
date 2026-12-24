@@ -3,6 +3,7 @@
 #include <functional>
 #include <iosfwd>
 #include <string>
+#include <vector>
 
 #include "tinto/app/services.hpp"
 #include "tinto/app/types.hpp"
@@ -32,6 +33,15 @@ class App {
 
   JobsResult ListJobs();
   StatusResult Status(const StatusRequest& request);
+  RenameResult Rename(const RenameRequest& request);
+
+  // Move a job, or its transcripts or audio, to the trash and back. Refused while a worker of
+  // the job is active.
+  TrashResult Delete(const DeleteRequest& request);
+  TrashResult Restore(const RestoreRequest& request);
+  // Removes trash entries older than 15 days. Entrypoints call it on every command. Returns
+  // warnings.
+  std::vector<std::string> PurgeTrash();
 
   // `start` runs a pending or complete stage, `resume` a paused or failed one. Unless
   // `request.foreground` the stage runs in a detached worker (the sibling `tinto`).
@@ -54,6 +64,11 @@ class App {
                             const Progress& progress);
   StageResult RunWorker(const char* verb, const StageRequest& request, const ResolvedModel& model);
   RecordResult RecordJob(const RecordRequest& request, const Progress& progress);
+  void StartCompanion();
+  // After a worker's stage ended: announces its failure, or the completion of the whole job.
+  void AlertStageEnd(const std::string& job_id, Stage stage);
+  // Records that an automatic stage could not be launched, and announces it.
+  void ReportLaunchFailure(const std::string& job_id, Stage stage, const Outcome& outcome);
 
   Services services_;
 };

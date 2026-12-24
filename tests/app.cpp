@@ -56,6 +56,17 @@ static void TestRequests() {
   record.foreground = true;
   record.job_id = "job-2";
   RoundTrip(record, "record");
+  record.name = "Reunión 会議";
+  RoundTrip(record, "record-named");
+
+  RenameRequest rename;
+  rename.job_id = "job-6";
+  rename.name = "Planning";
+  RoundTrip(rename, "rename");
+  RoundTrip(DeleteRequest{"job-7", DeleteTarget::kJob}, "delete job");
+  RoundTrip(DeleteRequest{"job-7", DeleteTarget::kAudio}, "delete audio");
+  RoundTrip(RestoreRequest{"job-7", std::nullopt}, "restore newest");
+  RoundTrip(RestoreRequest{"job-7", DeleteTarget::kTranscript}, "restore transcript");
 
   StageRequest stage;
   stage.job_id = "job-3";
@@ -108,6 +119,9 @@ static void TestRequests() {
   RejectsUnknownField<AlignRequest>("align");
   RejectsUnknownField<SetupRequest>("setup");
   RejectsUnknownField<HealthRequest>("health");
+  RejectsUnknownField<RenameRequest>("rename");
+  RejectsUnknownField<DeleteRequest>("delete");
+  RejectsUnknownField<RestoreRequest>("restore");
 
   // A mistyped field fails with an error.
   StopRequest mistyped;
@@ -148,6 +162,7 @@ static void TestResults() {
   CHECK(json::parse(ToJson(StopResult{})).is_object());
   CHECK(json::parse(ToJson(AlignResult{})).is_object());
   CHECK(json::parse(ToJson(SetupResult{})).is_object());
+  CHECK(json::parse(ToJson(RenameResult{})).is_object());
 }
 
 static void TestUnsupportedFormat(const fs::path& home) {
@@ -218,11 +233,96 @@ static void TestUnsupportedFormat(const fs::path& home) {
   CHECK(gone.outcome.message.find("not found") != std::string::npos);
 }
 
+// Records nothing; remembers the name the job had when capture was about to start.
+class NameProbeRecorder : public IRecordBackend {
+ public:
+  bool Check(std::string&) override { return true; }
+  bool Run(const RecordRun& run, std::string&) override {
+    const auto job = tinto::jobs::LoadJob(run.job_id);
+    seen = job ? job->name : "<no job>";
+    return true;
+  }
+  std::string seen;
+};
+
+static void TestNames(const fs::path& home) {
+  fs::remove_all(home);
+  fs::create_directories(home);
+#ifdef _WIN32
+  _putenv_s("TINTO_HOME", home.string().c_str());
+#else
+  setenv("TINTO_HOME", home.c_str(), 1);
+#endif
+  auto services = tinto::testsupport::MakeFakeServices();
+  auto probe = std::make_shared<NameProbeRecorder>();
+  services.recorder = probe;
+  App app(services);
+
+  // A foreground recording has its name before capture starts.
+  RecordRequest record;
+  record.foreground = true;
+  record.name = "Project meeting";
+  const auto recorded = app.Record(record);
+  CHECK(recorded.outcome.ok());
+  CHECK(probe->seen == "Project meeting");
+  CHECK(app.Status({recorded.job_id}).job.name == "Project meeting");
+
+  // An unnamed recording stays unnamed.
+  record.name.reset();
+  const auto unnamed = app.Record(record);
+  CHECK(unnamed.outcome.ok());
+  CHECK(probe->seen.empty());
+
+  // An adopted pending job takes the requested name; without one it keeps its own.
+  tinto::Job pending;
+  CHECK(tinto::jobs::CreateJob(pending));
+  record.job_id = pending.id;
+  record.name = "Adopted";
+  CHECK(app.Record(record).outcome.ok());
+  CHECK(probe->seen == "Adopted");
+  record.name.reset();
+  CHECK(app.Record(record).outcome.ok());
+  CHECK(probe->seen == "Adopted");
+
+  // An invalid name is a usage error that creates and records nothing.
+  const auto before = app.ListJobs().jobs.size();
+  probe->seen = "untouched";
+  record.job_id.clear();
+  for (const char* bad : {"", "  ", "a\nb", "\xff"}) {
+    record.name = bad;
+    const auto refused = app.Record(record);
+    CHECK(refused.outcome.kind == ErrorKind::kUsage);
+    CHECK(refused.job_id.empty());
+  }
+  CHECK(probe->seen == "untouched");
+  CHECK(app.ListJobs().jobs.size() == before);
+
+  // Rename changes the name only.
+  const auto original = tinto::jobs::LoadJob(recorded.job_id);
+  CHECK(original.has_value());
+  const auto renamed = app.Rename({recorded.job_id, "Reunión 会議"});
+  CHECK(renamed.outcome.ok());
+  CHECK(renamed.job_id == recorded.job_id && renamed.name == "Reunión 会議");
+  auto expected = *original;
+  expected.name = "Reunión 会議";
+  const auto after = tinto::jobs::LoadJob(recorded.job_id);
+  CHECK(after && tinto::ToJson(*after) == tinto::ToJson(expected));
+
+  CHECK(app.Rename({recorded.job_id, " "}).outcome.kind == ErrorKind::kUsage);
+  CHECK(app.Rename({recorded.job_id, "\xff"}).outcome.kind == ErrorKind::kUsage);
+  CHECK(app.Status({recorded.job_id}).job.name == "Reunión 会議");
+  const auto missing = app.Rename({"no-such-job", "x"});
+  CHECK(missing.outcome.kind == ErrorKind::kFailed);
+  CHECK(missing.outcome.message == "rename: job no-such-job not found");
+  CHECK(!fs::exists(tinto::jobs::JobDir("no-such-job")));
+}
+
 int main(int argc, char** argv) {
   if (argc < 2) return 2;
   TestRequests();
   TestResults();
   TestUnsupportedFormat(argv[1]);
+  TestNames(std::string(argv[1]) + "-names");
   if (g_failures) {
     std::cerr << g_failures << " check(s) failed\n";
     return 1;

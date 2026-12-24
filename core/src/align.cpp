@@ -5,6 +5,7 @@
 #include <fstream>
 #include <iterator>
 
+#include "file_lock.hpp"
 #include "json.hpp"
 #include "tinto/capture.hpp"
 #include "tinto/diarization.hpp"
@@ -90,6 +91,8 @@ AlignResult Merge(const std::string& job_id, const std::string& diarize_run,
 
 AlignResult AlignJob(const std::string& job_id, const std::string& transcribe_run_id,
                      const std::string& diarize_run_id) {
+  // A deletion holds job.lock, so it cannot remove the transcript while it is being merged.
+  const FileLock lock(jobs::JobDir(job_id) / "job.lock");
   AlignResult r;
   const auto base = jobs::JobDir(job_id) / "transcribe";
   std::string run = transcribe_run_id;
@@ -135,6 +138,7 @@ AlignResult AlignJob(const std::string& job_id, const std::string& transcribe_ru
 
 AlignResult AlignFile(const std::string& job_id, const std::string& transcript_path,
                       const std::string& diarize_run_id) {
+  const FileLock lock(jobs::JobDir(job_id) / "job.lock");
   std::string transcript;
   if (!ReadAll(transcript_path, transcript)) {
     AlignResult r;

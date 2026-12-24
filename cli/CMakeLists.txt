@@ -1,6 +1,6 @@
 # Command line front end: argv parsing, help, text formatting and exit codes only. It
 # includes app/ headers and nothing from core/ (enforced by tests/check-layering.cmake).
-add_library(tinto_cli STATIC cli.cpp record.cpp stages.cpp setup.cpp diagnostics.cpp serve.cpp help.cpp)
+add_library(tinto_cli STATIC cli.cpp record.cpp stages.cpp setup.cpp diagnostics.cpp serve.cpp trash.cpp help.cpp)
 target_include_directories(tinto_cli PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(tinto_cli PUBLIC tinto_app)
 if(MSVC)
@@ -20,6 +20,11 @@ else()
   target_compile_options(tinto PRIVATE -Wall -Wextra)
 endif()
 install(TARGETS tinto RUNTIME DESTINATION . COMPONENT TintoRuntime)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  # The icon of the desktop notifications, looked up next to the executable.
+  install(FILES "${PROJECT_SOURCE_DIR}/src/branding/linux/tinto.png" DESTINATION .
+    COMPONENT TintoRuntime)
+endif()
 if(TINTO_WITH_WHISPER AND GGML_BACKEND_DL)
   set(ggml_library_dir lib)
   if(WIN32)

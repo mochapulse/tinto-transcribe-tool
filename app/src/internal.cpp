@@ -113,6 +113,9 @@ StageView ViewOf(const tinto::Job& job, tinto::Stage stage) {
 JobSummary SummaryOf(const tinto::Job& job) {
   JobSummary summary;
   summary.id = job.id;
+  summary.name = job.name;
+  summary.audio_deleted = job.audio_deleted;
+  summary.auto_process = AutomaticProcessing(job);
   summary.created = job.created;
   if (const auto instant = tinto::time::ParseUtc(job.created))
     summary.created_local = tinto::time::FormatLocal(*instant);
@@ -134,8 +137,8 @@ bool ReadyForAutomaticDiarization(const tinto::Job& job) {
          job.transcribe.state == tinto::JobState::kComplete && job.transcribe.percent == 100.0;
 }
 
-void ReportStageLaunchFailure(const std::string& id, tinto::Stage stage, const Outcome& outcome) {
-  if (outcome.ok()) return;
+bool ReportStageLaunchFailure(const std::string& id, tinto::Stage stage, const Outcome& outcome) {
+  if (outcome.ok()) return false;
   const auto message = outcome.message.empty()
       ? std::string("could not start ") + tinto::ToString(stage) : outcome.message;
   const bool recorded = tinto::jobs::UpdateJob(id, [&](tinto::Job& job) {
@@ -144,6 +147,27 @@ void ReportStageLaunchFailure(const std::string& id, tinto::Stage stage, const O
     return tinto::TransitionStage(job, stage, tinto::JobState::kFailed, message);
   });
   if (recorded) std::cerr << message << '\n';
+  return recorded;
+}
+
+bool ClaimCompletionAlert(const std::string& id) {
+  bool claimed = false;
+  // Under the job lock; the edit returns false because job.json itself does not change.
+  tinto::jobs::UpdateJob(id, [&](tinto::Job& job) {
+    for (const auto stage : tinto::kAllStages) {
+      if (job.stage(stage).state != tinto::JobState::kComplete) return false;
+    }
+    const std::string runs = job.transcribe.checkpoint + "\n" + job.diarize.checkpoint + "\n";
+    const auto file = tinto::jobs::JobDir(id) / "alerted";
+    std::string told;
+    {  // closed before the file is replaced: Windows refuses to rename over an open one
+      std::ifstream in(file, std::ios::binary);
+      told.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    if (told != runs) claimed = tinto::jobs::WriteFileAtomic(file, runs);
+    return false;
+  });
+  return claimed;
 }
 
 std::string Percent(double percent, int decimals) {

@@ -109,6 +109,12 @@ jobs:
           if ((Get-Content (Join-Path $env:TINTO_HOME 'profile.json') -Raw) -notmatch '"decision_source":\s*"bench-table"') {
             throw 'The packaged layout did not use the bench table'
           }
+          # The tray: its icons are embedded and it links no model library.
+          $tray = Start-Process .\stage\tinto-tray.exe -ArgumentList '--check-resources' -Wait -PassThru
+          if ($tray.ExitCode -ne 0) { throw 'The tray icons are not embedded' }
+          $deps = (& dumpbin /dependents .\stage\tinto-tray.exe) -join "`n"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not inspect tray dependencies' }
+          if ($deps -match '(?i)whisper|ggml|sherpa|onnxruntime') { throw 'The tray links a model library' }
           [void][ScriptBlock]::Create((Get-Content .\install\install.ps1 -Raw))
           New-Item -ItemType Directory dist | Out-Null
           $name = "tinto-v$version-windows-x86_64.zip"
@@ -126,6 +132,8 @@ jobs:
           $zip = (Get-ChildItem dist\*.zip | Select-Object -First 1).FullName
           $prefix = Join-Path $env:RUNNER_TEMP 'tinto prefix'
           $env:TINTO_HOME = Join-Path $env:RUNNER_TEMP 'tinto-data'
+          $env:APPDATA = Join-Path $env:RUNNER_TEMP 'tinto-appdata'
+          $shortcut = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\tinto.lnk'
           $installDir = Join-Path $prefix 'tinto'
           $profile = Join-Path $env:TINTO_HOME 'profile.json'
           $version = (Get-Content VERSION -Raw).Trim()
@@ -134,6 +142,8 @@ jobs:
             Invoke-Installer -Minimal -Prefix $prefix -Package $zip
             if ((& (Join-Path $installDir 'tinto.exe') -v) -ne $version) { throw 'Installed version differs' }
             if (-not (Test-Path (Join-Path $installDir 'bench-table.json'))) { throw 'The install has no bench-table.json' }
+            $target = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut).TargetPath
+            if ($target -ne (Join-Path $installDir 'tinto-tray.exe')) { throw "Unexpected shortcut target: $target" }
             if ((Get-Content $profile -Raw) -notmatch '"decision_source":\s*"bench-table"') { throw 'The installed layout did not use the bench table' }
             # An update replaces the installation (no file of the previous one is left) and keeps the data.
             Set-Content (Join-Path $installDir 'stale-file-of-an-older-version') 'x'
@@ -144,6 +154,7 @@ jobs:
             if (-not ((Test-Path (Join-Path $env:TINTO_HOME 'keep-me')) -and (Test-Path $profile))) { throw 'The update changed the data' }
             Invoke-Installer -Uninstall -Prefix $prefix
             if (Test-Path $installDir) { throw 'The uninstall left files behind' }
+            if (Test-Path $shortcut) { throw 'The uninstall left the Start menu shortcut' }
             if (-not (Test-Path (Join-Path $env:TINTO_HOME 'keep-me'))) { throw 'The uninstall removed the data' }
           } finally {
             # Always drop the PATH entry the installer added for the temporary prefix.

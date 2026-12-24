@@ -1,6 +1,12 @@
 param([Parameter(Mandatory=$true)][string]$Tinto)
 
 $ErrorActionPreference = 'Stop'
+# A 32-bit PowerShell (a 32-bit CTest starts one) cannot list the modules of a 64-bit process.
+if ($env:PROCESSOR_ARCHITEW6432) {
+    & (Join-Path $env:WINDIR 'Sysnative\WindowsPowerShell\v1.0\powershell.exe') -NoProfile `
+        -ExecutionPolicy Bypass -File $PSCommandPath -Tinto $Tinto
+    exit $LASTEXITCODE
+}
 $start = New-Object System.Diagnostics.ProcessStartInfo
 $start.FileName = $Tinto
 $start.Arguments = 'serve'

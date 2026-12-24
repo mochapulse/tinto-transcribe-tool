@@ -75,6 +75,7 @@ if(BUILD_TESTING)
       "configure with -DBUILD_TESTING=OFF to build without tests")
   endif()
   add_subdirectory(tests/support)
+  find_package(Threads REQUIRED)
   set(TINTO_TEST_ASR_MODEL "" CACHE FILEPATH "Local Whisper model for the cancellation test")
   if(TINTO_WITH_WHISPER AND TINTO_TEST_ASR_MODEL)
     add_executable(whisper-cancel-test tests/whisper-cancel.cpp)
@@ -143,6 +144,12 @@ if(BUILD_TESTING)
   add_executable(job-recorder-test tests/job-recorder.cpp)
   target_link_libraries(job-recorder-test PRIVATE tinto_core)
   add_test(NAME job-recorder COMMAND job-recorder-test "${CMAKE_CURRENT_BINARY_DIR}/test-job-recorder")
+  add_executable(live-signal-test tests/live-signal.cpp)
+  target_link_libraries(live-signal-test PRIVATE tinto_signal Threads::Threads)
+  add_test(NAME live-signal COMMAND live-signal-test)
+  add_executable(record-signal-test tests/record-signal.cpp)
+  target_link_libraries(record-signal-test PRIVATE tinto_core)
+  add_test(NAME record-signal COMMAND record-signal-test "${CMAKE_CURRENT_BINARY_DIR}/test-record-signal")
   add_executable(diarize-stage-test tests/diarize-stage.cpp)
   target_link_libraries(diarize-stage-test PRIVATE tinto_core)
   add_test(NAME diarize-stage COMMAND diarize-stage-test "${CMAKE_CURRENT_BINARY_DIR}/test-diarize-stage")
@@ -167,6 +174,9 @@ if(BUILD_TESTING)
   add_executable(job-update-test tests/job-update.cpp)
   target_link_libraries(job-update-test PRIVATE tinto_core)
   add_test(NAME job-update COMMAND job-update-test "${CMAKE_CURRENT_BINARY_DIR}/test-job-update")
+  add_executable(job-trash-test tests/job-trash.cpp)
+  target_link_libraries(job-trash-test PRIVATE tinto_core)
+  add_test(NAME job-trash COMMAND job-trash-test "${CMAKE_CURRENT_BINARY_DIR}/test-job-trash")
   add_executable(app-test tests/app.cpp)
   target_link_libraries(app-test PRIVATE tinto_test_support)
   target_include_directories(app-test PRIVATE core/vendor)
@@ -174,6 +184,31 @@ if(BUILD_TESTING)
     target_compile_options(app-test PRIVATE /utf-8)
   endif()
   add_test(NAME app COMMAND app-test "${CMAKE_CURRENT_BINARY_DIR}/test-app-home")
+  add_executable(alerts-test tests/alerts.cpp)
+  target_link_libraries(alerts-test PRIVATE tinto_client tinto_test_support)
+  target_include_directories(alerts-test PRIVATE app/src core/vendor)
+  if(MSVC)
+    target_compile_options(alerts-test PRIVATE /utf-8)
+  endif()
+  add_test(NAME alerts COMMAND alerts-test
+    "${CMAKE_CURRENT_BINARY_DIR}/test-alerts" $<TARGET_FILE:tinto-fake>)
+  set_tests_properties(alerts PROPERTIES TIMEOUT 120)
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(desktop-notify-test tests/desktop-notify.cpp)
+    target_link_libraries(desktop-notify-test PRIVATE tinto_app)
+    add_test(NAME desktop-notify COMMAND desktop-notify-test)
+    set_tests_properties(desktop-notify PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30)
+  endif()
+  add_executable(tray-client-test tests/tray-client.cpp)
+  target_link_libraries(tray-client-test PRIVATE tinto_client tinto_test_support)
+  add_test(NAME tray-client COMMAND tray-client-test
+    "${CMAKE_CURRENT_BINARY_DIR}/test-tray-client" $<TARGET_FILE:tinto-fake> ${TINTO_VERSION})
+  set_tests_properties(tray-client PROPERTIES TIMEOUT 120)
+  add_executable(companion-hook-test tests/companion-hook.cpp)
+  target_link_libraries(companion-hook-test PRIVATE tinto_test_support)
+  add_test(NAME companion-hook COMMAND companion-hook-test
+    "${CMAKE_CURRENT_BINARY_DIR}/test-companion-hook" $<TARGET_FILE:tinto-fake>)
+  set_tests_properties(companion-hook PROPERTIES TIMEOUT 60)
   # Layering (core <- app <- cli, ui, sandbox) and the no-fakes-in-the-product check, each with a
   # mutation test that must fail when the rule is violated.
   add_test(NAME layering COMMAND ${CMAKE_COMMAND}
@@ -221,6 +256,12 @@ if(BUILD_TESTING)
     -DTEST_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-json-home
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli-json.cmake)
   set_tests_properties(cli-json PROPERTIES TIMEOUT 180)
+  add_test(NAME cli-trash COMMAND ${CMAKE_COMMAND}
+    -DTINTO_FAKE_EXE=$<TARGET_FILE:tinto-fake>
+    -DJOB_FIXTURE=$<TARGET_FILE:job-fixture>
+    -DTEST_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-trash-home
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli-trash.cmake)
+  set_tests_properties(cli-trash PROPERTIES TIMEOUT 180)
   # T29a: the packaged layout (install of TintoRuntime) carries the bench table and tinto init uses it.
   add_test(NAME install-layout COMMAND ${CMAKE_COMMAND}
     -DBUILD_DIR=${CMAKE_CURRENT_BINARY_DIR} -DCONFIG=$<CONFIG> -DSHARED_LIBS=${BUILD_SHARED_LIBS}
@@ -243,6 +284,11 @@ if(BUILD_TESTING)
   if(TINTO_BUILD_SANDBOX)
     add_subdirectory(tests/sandbox)
   endif()
+endif()
+
+# The Windows notification-area companion (after the tests: it adds one of its own).
+if(WIN32)
+  add_subdirectory(ui/tray)
 endif()
 
 # Every executable this directory defines (the tests) runs next to the runtime DLLs it may need.

@@ -213,8 +213,7 @@ struct StageLock::Impl {
 };
 
 std::unique_ptr<StageLock> StageLock::TryAcquire(const std::string& id, Stage stage) {
-  std::error_code ec;
-  fs::create_directories(JobDir(id), ec);
+  // Fails for a missing job: a late worker must not bring back a deleted one.
   const fs::path lock_path = JobDir(id) / (std::string(ToString(stage)) + ".lock");
   auto impl = std::make_unique<Impl>();
 #ifdef _WIN32

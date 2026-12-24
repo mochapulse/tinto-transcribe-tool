@@ -1,5 +1,6 @@
 #include "fake_services.hpp"
 
+#include <fstream>
 #include <chrono>
 #include <cstdlib>
 #include <thread>
@@ -12,10 +13,14 @@ namespace {
 
 using namespace tinto::app;
 
-int EnvInt(const char* name, int fallback) {
+std::string Env(const char* name) {
   const char* v = std::getenv(name);
-  if (v == nullptr || *v == '\0') return fallback;
-  return std::atoi(v);
+  return v ? v : "";
+}
+
+int EnvInt(const char* name, int fallback) {
+  const auto v = Env(name);
+  return v.empty() ? fallback : std::atoi(v.c_str());
 }
 
 class FakeTranscriber : public tinto::ITranscriber {
@@ -122,6 +127,13 @@ Services MakeFakeServices() {
   Services services;
   services.models = std::make_shared<FakeModels>();
   services.recorder = std::make_shared<FakeRecorder>();
+  // Alerts go to a file the tests read, never to the desktop.
+  if (const auto file = Env("TINTO_TEST_ALERTS"); !file.empty()) {
+    services.notify = [path = file](const tinto::app::Alert& alert) {
+      std::ofstream out(path, std::ios::app | std::ios::binary);
+      out << alert.title << '|' << alert.body << '\n';
+    };
+  }
   return services;
 }
 

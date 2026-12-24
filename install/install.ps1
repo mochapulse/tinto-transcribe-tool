@@ -34,7 +34,7 @@
 .PARAMETER Update
     Install the latest release only when it is newer than what is installed.
 .PARAMETER Uninstall
-    Remove the installation and its PATH entry. Data in %USERPROFILE%\.tinto (or $env:TINTO_HOME) is kept.
+    Remove the installation, its PATH entry and its Start menu shortcut. Data in %USERPROFILE%\.tinto (or $env:TINTO_HOME) is kept.
     An install or update first removes every file of the installed version, then installs the
     new one; it never changes the data folder and never migrates data.
 .EXAMPLE
@@ -68,7 +68,7 @@ Usage: install.ps1 [-Minimal] [-Release TAG | -Main | -Branch NAME | -Package AR
   -p, -Package ARCHIVE  Install a local ZIP with its .sha256 file alongside.
   -Prefix DIR           Install under DIR\tinto (default %LOCALAPPDATA%\Programs\tinto).
   -Update               Install the latest release only when it is newer than the installed one.
-  -Uninstall            Remove tinto and its PATH entry; %USERPROFILE%\.tinto is kept.
+  -Uninstall            Remove tinto, its PATH entry and shortcut; %USERPROFILE%\.tinto is kept.
 Environment (for `irm | iex`): TINTO_BRANCH, TINTO_RELEASE, TINTO_PREFIX, TINTO_UPDATE=1,
 TINTO_UNINSTALL=1, TINTO_MINIMAL=1, GITHUB_TOKEN.
 TINTO_SKIP_OS_CHECK=1 skips the Windows 11 x64 check (for CI and unsupported systems only).
@@ -229,7 +229,96 @@ function Assert-NotRunning {
         } else {
             Test-InsideInstall $processPath $destination
         }
-        if ($inside) { throw 'Stop running tinto processes before changing an active installation.' }
+        if ($inside) { throw 'Stop running tinto processes before changing an active installation (quit the tray from its menu).' }
+    }
+}
+
+# The per-user Start menu entry of the notification-area companion.
+$shortcut = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\tinto.lnk'
+
+function Initialize-ShellLink {
+    if ('TintoInstaller.ShellLink' -as [type]) { return }
+    # IShellLinkW, unlike WScript.Shell, keeps paths outside the system code page.
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+using System.Text;
+
+namespace TintoInstaller {
+    [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IShellLinkW {
+        void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder file, int length, IntPtr data, uint flags);
+        void GetIDList(out IntPtr list);
+        void SetIDList(IntPtr list);
+        void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder name, int length);
+        void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string name);
+        void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder directory, int length);
+        void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string directory);
+        void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder arguments, int length);
+        void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string arguments);
+        void GetHotkey(out short hotkey);
+        void SetHotkey(short hotkey);
+        void GetShowCmd(out int command);
+        void SetShowCmd(int command);
+        void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder path, int length, out int icon);
+        void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string path, int icon);
+        void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string path, uint reserved);
+        void Resolve(IntPtr window, uint flags);
+        void SetPath([MarshalAs(UnmanagedType.LPWStr)] string file);
+    }
+
+    [ComImport, Guid("00021401-0000-0000-C000-000000000046")]
+    class ShellLinkObject { }
+
+    public static class ShellLink {
+        public static void Create(string shortcut, string target, string directory) {
+            var link = (IShellLinkW)new ShellLinkObject();
+            link.SetPath(target);
+            link.SetWorkingDirectory(directory);
+            link.SetDescription("tinto meeting recorder");
+            ((IPersistFile)link).Save(shortcut, true);
+        }
+
+        public static string Target(string shortcut) {
+            var link = (IShellLinkW)new ShellLinkObject();
+            ((IPersistFile)link).Load(shortcut, 0);
+            var path = new StringBuilder(32768);
+            link.GetPath(path, path.Capacity, IntPtr.Zero, 4);  // the stored path, unresolved
+            return path.ToString();
+        }
+    }
+}
+'@
+}
+
+# Removes the shortcut only when it points into this installation, never one of another prefix.
+function Remove-StartShortcut {
+    if (-not (Test-Path -LiteralPath $shortcut -PathType Leaf)) { return }
+    try {
+        Initialize-ShellLink
+        if (Test-InsideInstall ([TintoInstaller.ShellLink]::Target($shortcut)) $destination) {
+            Remove-Item -LiteralPath $shortcut -Force
+            Write-Output 'install: removed the Start menu shortcut'
+        }
+    } catch {
+        Write-Warning "install: could not remove the Start menu shortcut $shortcut ($($_.Exception.Message))"
+    }
+}
+
+function New-StartShortcut {
+    $tray = Join-Path $destination 'tinto-tray.exe'
+    if (-not (Test-Path -LiteralPath $tray -PathType Leaf)) {
+        Remove-StartShortcut  # an older package has no tray
+        return
+    }
+    try {
+        Initialize-ShellLink
+        New-Item -ItemType Directory -Path (Split-Path $shortcut) -Force | Out-Null
+        [TintoInstaller.ShellLink]::Create($shortcut, $tray, $destination)
+        Write-Output 'install: added the tinto tray to the Start menu'
+    } catch {
+        Write-Warning "install: could not create the Start menu shortcut ($($_.Exception.Message))"
     }
 }
 
@@ -251,6 +340,7 @@ if ($Uninstall) {
         Write-Output "install: no tinto installation at $destination"
     }
     Remove-UserPath
+    Remove-StartShortcut
     Write-Output 'install: done; %USERPROFILE%\.tinto was kept'
     return
 }
@@ -358,6 +448,7 @@ try {
     foreach ($item in Get-ChildItem -LiteralPath $bundle) {
         Copy-Item -LiteralPath $item.FullName -Destination $destination -Recurse -Force
     }
+    New-StartShortcut
     # An existing profile belongs to the user (it holds the calibrated picks): an update never
     # rewrites it, and an old-format one is reported by health, never converted.
     if (Test-Path -LiteralPath (Join-Path $dataDir 'profile.json') -PathType Leaf) {

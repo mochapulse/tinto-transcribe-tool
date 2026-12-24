@@ -60,6 +60,9 @@ struct JobSummary {
   std::string id;
   std::string created;
   bool valid = true;  // false when job.json cannot be read
+  std::string name;   // optional display name; empty means unnamed
+  bool audio_deleted = false;  // the recording is in the trash (or purged): not playable
+  bool auto_process = false;   // transcription and diarization run on their own
   std::array<StageView, 3> stages;
   std::string created_local;  // Human presentation; JSON keeps the stored UTC instant.
   const StageView& stage(Stage s) const { return stages[static_cast<std::size_t>(s)]; }
@@ -82,6 +85,44 @@ struct StatusResult {
   double committed_seconds = 0.0;
 };
 
+// Sets or changes a job's display name. Nothing else of the job changes.
+struct RenameRequest {
+  std::string job_id;
+  std::string name;  // UTF-8, at most 120 code points, not blank, no control characters
+};
+
+struct RenameResult {
+  Outcome outcome;
+  std::string job_id;  // set on success
+  std::string name;    // set on success
+};
+
+// ---- delete / restore ---------------------------------------------------------------
+
+// What a deletion moves to the trash: the whole job, or only its transcripts or its audio.
+enum class DeleteTarget { kJob, kTranscript, kAudio };
+const char* ToString(DeleteTarget target);
+// Accepts "transcript" or "audio"; the whole job is the absence of a target.
+std::optional<DeleteTarget> ParseDeleteTarget(const std::string& name);
+
+struct DeleteRequest {
+  std::string job_id;
+  DeleteTarget target = DeleteTarget::kJob;
+};
+
+struct RestoreRequest {
+  std::string job_id;
+  std::optional<DeleteTarget> target;  // empty restores the newest deletion of the job
+};
+
+// delete and restore share one result.
+struct TrashResult {
+  Outcome outcome;
+  std::string job_id;                         // set on success
+  DeleteTarget target = DeleteTarget::kJob;   // what was moved
+  std::string trash_id;  // entry under trash/; empty when only stage state had to be cleared
+};
+
 // ---- record / stages --------------------------------------------------------------
 
 enum class LaunchState { kNone, kStarted, kStarting };
@@ -92,6 +133,7 @@ struct RecordRequest {
   bool foreground = false;   // record in this process instead of a detached worker
   std::string job_id;        // an existing pending job to record into; empty creates one
   bool process = false;      // start transcription with capture, then diarize
+  std::optional<std::string> name;  // display name; same rules as RenameRequest::name
 };
 
 struct RecordResult {

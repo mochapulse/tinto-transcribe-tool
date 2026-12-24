@@ -46,10 +46,13 @@ with the server's `version` and `schema_version` in `error.data`:
 | `protocol_version` | `version`, `schema_version` (optional) | `{version, schema_version}` |
 | `jobs` | none | `tinto jobs --json` |
 | `status` | `job_id` | `tinto status <id> --json` |
+| `rename` | `job_id`, `name` | `tinto rename <id> --name N --json` |
+| `delete` | `job_id`; optional `target` (`transcript`, `audio`; default the whole job) | `tinto delete <id> [transcript\|audio] --json` |
+| `restore` | `job_id`; optional `target` (`transcript`, `audio`; default the newest deletion) | `tinto restore <id> [transcript\|audio] --json` |
 | `start`, `resume` | `job_id`, `stage` (`record`, `transcribe`, `diarize`); optional `model`, `lang`, `threads`, `speakers`, `source`, `device` | `tinto start\|resume <id> --stage S --json` |
 | `stop` | `job_id`, `stage` | `tinto stop <id> --stage S --json` |
 | `align` | `job_id`; optional `transcribe_run`, `diarize_run` | `tinto align <id> --json` |
-| `record` | optional `source` (`input`, `system`, `both`), `device`, `job_id`, `process` | `tinto record --json` |
+| `record` | optional `source` (`input`, `system`, `both`), `device`, `job_id`, `process`, `name` | `tinto record --json` |
 | `calibrate` | optional `lazy`, `verify`, `clip` | `tinto calibrate --json` (see the note below) |
 | `health` | optional `detailed` (verify checksums, like `doctor`) | `tinto health --json` |
 
@@ -76,6 +79,33 @@ The optional boolean `process` on `record` enables `tinto record --process`. The
 recording and transcription workers run independently. Diarization is started
 only after both stages are complete at 100%. A manually resumed transcription
 can still trigger diarization.
+
+## Job names
+
+A job may have a display name, set by the optional `name` param of `record` or by `rename`
+(`{outcome, job_id, name}`; `job_id` and `name` are empty when it fails). Every job in the `jobs`
+result and `job` in the `status` result carry `name`, an empty string for an unnamed job. A name
+is not an identifier: methods take the job ID. It is at most 120 Unicode code points, not blank
+and free of control characters (including the line and paragraph separators). A name that breaks
+these rules is a `usage` outcome, and `record` then creates no job. A `rename` without `name` is
+`invalid_params`; a request line that is not valid UTF-8 is a `parse_error`.
+
+## Delete and restore
+
+`delete` and `restore` answer `{outcome, job_id, target, trash_id}`. `target` is `job`,
+`transcript` or `audio`: what was moved. `trash_id` names the entry under `trash/`; it is empty
+when a transcript deletion had no files and only reset the stage. `job_id` and `trash_id` are
+empty when the operation fails. A running worker of the job, a restore that would overwrite data,
+a missing job and filesystem errors are `failed` outcomes. An unknown `target` is
+`invalid_params`.
+
+Every job in the `jobs` result and `job` in the `status` result carry `auto_process`: `true` when
+transcription and diarization follow the recording on their own (`record` with `process`).
+
+The same objects carry `audio_deleted`. When it
+is `true` the recording is not playable and `start` or `resume` fail.
+
+Deleted data is kept 15 days. Every request, like every command, then removes older entries.
 
 ## CUDA status
 
