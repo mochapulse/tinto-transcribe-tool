@@ -1,6 +1,6 @@
 # 2026-12-21_22:30 — tinto 0.3.4 to 0.3.7 desktop integration
 
-Plan revision: 9
+Plan revision: 10
 
 Implementation authorization: revision 7 authorizes T6 step 1 only (user request of 2026-12-24:
 "Hagamos una prueba pequeña"). T1 to T4 are pending.
@@ -375,3 +375,13 @@ locally does that to the real user PATH.
 T1, T3, T4 and T7 passed review and are merged in `feat/desktop-integration`; `main` is untouched.
 Next: confirm CI on the branch, rebuild the Windows test package, then T2, the final review of the
 whole plan (it covers the T4 fixes in a0342cd) and the human check on Windows 11 and Linux.
+
+## Revision 10 — one release
+
+The user on 2026-12-24: "Perfecto. Termina todo y saca 0.3.4", and on the scope question chose
+everything in 0.3.4. This overrides the release split of revision 7: job names, delete and trash,
+tray and Quick capture, branding and alerts ship together in 0.3.4. It also lifts the revision 9
+exclusion of the version bump, tag, release, push and merge to `main`, for 0.3.4 only.
+Order: T2, independent review, final review of the whole plan, CI, `VERSION` bump, merge, tag
+`v0.3.4`, verify the published assets.
+
