@@ -328,7 +328,7 @@ new behavior, and help text, README and `docs/serve-protocol.md` match it.
 
 - [x] T3 — Job names, as in "T3 — Job names" above and the decisions. Depends on: none.
   Touches: core job model, app/, cli/, docs, existing tests.
-- [ ] T7 — Live signal, as in "T7" above. Also builds with MSVC on Windows and its ring tests pass
+- [x] T7 — Live signal, as in "T7" above. Also builds with MSVC on Windows and its ring tests pass
   there. Depends on: none. Touches: core capture pipeline and new signal files, app/include,
   CMakeLists, new tests.
 - [ ] T4 — Delete, trash, restore and 15-day purge run by every CLI command, over CLI and serve.
@@ -358,3 +358,4 @@ Workstations: ~/.cache/drbe-agents/tinto-transcribe-tool/<branch-slug>/.
 | ID | Task | Round | Commit range | Verdict | Severity | Finding | Resolution |
 |---|---|---|---|---|---|---|---|
 | - | T3 | 1 | da2779a..bcbd2a4 | PASS | - | none; Windows not built | merged |
+| - | T7 | 1 | da2779a..b89def9 | PASS | - | none; `install-layout` also fails at base on Windows with diarization ON | merged; fix in T1 packaging |
