@@ -27,6 +27,8 @@ add_library(tinto_core STATIC
   src/whisper_info.cpp
   src/cuda_probe.cpp
   src/cuda_addon.cpp
+  src/cuda_install.cpp
+  src/cuda_pin.cpp
   src/job.cpp
   src/job_store.cpp
   src/timestamp.cpp

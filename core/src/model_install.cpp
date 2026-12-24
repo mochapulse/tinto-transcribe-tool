@@ -47,15 +47,17 @@ std::wstring Quote(const std::wstring& arg) {
   return quoted + L'\"';
 }
 
-fs::path CurlPath() {
+fs::path SystemTool(const wchar_t* name) {
   std::array<wchar_t, MAX_PATH + 1> folder{};
   const auto length = GetSystemDirectoryW(folder.data(), static_cast<UINT>(folder.size()));
   if (length == 0 || length >= folder.size()) return {};
-  return fs::path(folder.data()) / L"curl.exe";
+  return fs::path(folder.data()) / name;
 }
 
-bool RunCurl(const std::vector<fs::path>& args) {
-  const auto exe = CurlPath();
+fs::path CurlPath() { return SystemTool(L"curl.exe"); }
+
+bool RunSystemTool(const fs::path& exe, const std::vector<fs::path>& args,
+                   const wchar_t* directory = nullptr) {
   if (exe.empty()) return false;
   auto command = Quote(exe.native());
   for (const auto& arg : args) command += L" " + Quote(arg.native());
@@ -63,7 +65,7 @@ bool RunCurl(const std::vector<fs::path>& args) {
   startup.cb = sizeof startup;
   PROCESS_INFORMATION process{};
   if (!CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE, 0,
-                      nullptr, nullptr, &startup, &process)) return false;
+                      nullptr, directory, &startup, &process)) return false;
   CloseHandle(process.hThread);
   DWORD result = 1;
   const bool finished = WaitForSingleObject(process.hProcess, INFINITE) == WAIT_OBJECT_0 &&
@@ -71,6 +73,8 @@ bool RunCurl(const std::vector<fs::path>& args) {
   CloseHandle(process.hProcess);
   return finished && result == 0;
 }
+
+bool RunCurl(const std::vector<fs::path>& args) { return RunSystemTool(CurlPath(), args); }
 
 std::string Sha256(const fs::path& file) {
   struct Handles {
@@ -228,6 +232,24 @@ bool CurlFetch(const std::string& url, const fs::path& file, bool resume, std::u
   args.emplace_back(file);
   args.emplace_back(url);
   return RunCurl(args);
+}
+
+bool ExtractArchiveMembers(const fs::path& archive, const std::vector<std::string>& members,
+                           const fs::path& destination) {
+#ifdef _WIN32
+  // tar.exe converts its arguments to the ANSI code page. Running it inside `destination`
+  // with a relative archive path keeps a non-ASCII profile folder out of the command line.
+  std::vector<fs::path> args{"-xf", archive.lexically_relative(destination),
+                             "--strip-components=1"};
+  for (const auto& member : members) args.emplace_back(member);
+  return RunSystemTool(SystemTool(L"tar.exe"), args, destination.c_str());
+#else
+  // --force-local: GNU tar otherwise reads a ':' in the path as a remote host.
+  std::vector<std::string> command{"tar", "--force-local", "-xf", archive.string(),
+                                   "-C", destination.string(), "--strip-components=1"};
+  command.insert(command.end(), members.begin(), members.end());
+  return RunTool(std::move(command));
+#endif
 }
 
 bool ModelDownloaderAvailable() {
