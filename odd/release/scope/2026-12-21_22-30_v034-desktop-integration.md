@@ -361,5 +361,32 @@ Workstations: ~/.cache/drbe-agents/tinto-transcribe-tool/<branch-slug>/.
 | - | T7 | 1 | da2779a..b89def9 | PASS | - | none; `install-layout` also fails at base on Windows with diarization ON | merged; fix in T1 packaging |
 | R1 | T4 | 1 | 35a5402..2efff59 | PASS | minor | failed rollback drops the trash entry and its files | fixed in a0342cd; final review pending |
 | R2 | T4 | 1 | 35a5402..2efff59 | PASS | minor | linked trash directory breaks restore and purge | fixed in a0342cd; final review pending |
-| R3 | T1 | 1 | 1881241..3f1307f | FAIL | blocker | `tray.manifest` not committed (hidden by `*.manifest` in .gitignore); Windows cannot configure | open |
-| R4 | T1 | 1 | 1881241..3f1307f | FAIL | major | deleting a finished job's transcript shows it as transcribing forever | open |
+| R3 | T1 | 1 | 1881241..3f1307f | FAIL | blocker | `tray.manifest` not committed (hidden by `*.manifest` in .gitignore); Windows cannot configure | fixed in 1ee1f7b, not re-reviewed |
+| R4 | T1 | 1 | 1881241..3f1307f | FAIL | major | deleting a finished job's transcript shows it as transcribing forever | fixed in eb0d61f, not re-reviewed |
+
+## Where we stopped — 2026-12-24 13:05 (read this first)
+
+The user ended the session. Work is on `feat/desktop-integration`, pushed. `main` is untouched.
+
+| Task | State |
+| --- | --- |
+| T3 names | Done, review PASS, merged. Windows not built by the review. |
+| T7 live signal | Done, review PASS, merged. |
+| T4 delete and trash | Done, review PASS, merged; the two minor fixes (a0342cd) were not re-reviewed. |
+| T1 tray and Quick capture | Merged, **not passed**. Round 1 FAIL; fixes 1ee1f7b, eb0d61f and 8981697 (new icon GUID rule) are merged but their verification was interrupted and nothing confirms them. |
+| T2 alerts | Not started. |
+
+Next steps, in order:
+
+1. Check CI for this branch, above all the Windows job: it is the first clean build of the tray.
+2. Re-review T1 (range 1881241..feat/desktop-t1) with a fresh reviewer.
+3. Rebuild the test package. `%USERPROFILE%\Downloads\tinto-desktop-test\` was built at 12:47,
+   before the three fixes: it has the "Transcribing forever" bug and the old icon GUID.
+4. T2, then the final review of the whole plan, then the human check on Windows 11 and Linux.
+
+Left on the machine: a `NotifyIconSettings` registry entry for the old icon GUID, pointing to a
+deleted temporary path. Worktrees `desk-t1` and `desk-t1-review` remain under
+`~/.cache/drbe-agents/tinto-transcribe-tool/`.
+
+`feat/quick-capture-spike` and `feat/cpu-reserve` are merged into `main` and still exist; the
+`archive/*` branches must not be deleted.
