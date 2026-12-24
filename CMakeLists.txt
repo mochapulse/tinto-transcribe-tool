@@ -103,6 +103,23 @@ if(BUILD_TESTING)
   if(NOT GGML_CUDA)
     add_test(NAME cuda-probe-cpu COMMAND cuda-probe-test)
   endif()
+  add_executable(cuda-install-test tests/cuda-install.cpp)
+  target_link_libraries(cuda-install-test PRIVATE tinto_core)
+  if(MSVC)
+    target_compile_options(cuda-install-test PRIVATE /utf-8)
+  endif()
+  add_test(NAME cuda-install COMMAND cuda-install-test
+    "${CMAKE_CURRENT_BINARY_DIR}/test-cuda-install" "${CMAKE_COMMAND}")
+  set_tests_properties(cuda-install PROPERTIES TIMEOUT 60)
+  # The pinned ggml-cuda must match the whisper.cpp commit and CUDA version of this source.
+  add_test(NAME cuda-pin COMMAND ${CMAKE_COMMAND}
+    -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check-cuda-pin.cmake)
+  foreach(value WHISPER_COMMIT CUDA_VERSION)
+    add_test(NAME cuda-pin-mutation-${value} COMMAND ${CMAKE_COMMAND}
+      -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR} -DMUTATE=${value}
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check-cuda-pin.cmake)
+    set_tests_properties(cuda-pin-mutation-${value} PROPERTIES WILL_FAIL TRUE)
+  endforeach()
   if(UNIX)
     add_executable(cuda-probe-isolation-test tests/cuda-probe-isolation.cpp)
     target_link_libraries(cuda-probe-isolation-test PRIVATE tinto_core)
@@ -115,8 +132,7 @@ if(BUILD_TESTING)
     set_target_properties(cuda-driver-fixture PROPERTIES OUTPUT_NAME cuda SOVERSION 1
       LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/cuda-driver-fixture")
     add_test(NAME cuda-addon COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/cuda-addon.sh"
-      "$<TARGET_FILE:tinto>" "$<TARGET_FILE:tinto-cuda-probe>" "$<TARGET_FILE:cuda-driver-fixture>"
-      "${CMAKE_CURRENT_SOURCE_DIR}" "${TINTO_VERSION}")
+      "$<TARGET_FILE:tinto>" "$<TARGET_FILE:tinto-cuda-probe>" "$<TARGET_FILE:cuda-driver-fixture>")
   endif()
   add_executable(bench-table-test tests/bench-table.cpp)
   target_link_libraries(bench-table-test PRIVATE tinto_core)
