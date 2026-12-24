@@ -1,6 +1,6 @@
 # 2026-12-21_22:30 — tinto 0.3.4 to 0.3.7 desktop integration
 
-Plan revision: 8
+Plan revision: 9
 
 Implementation authorization: revision 7 authorizes T6 step 1 only (user request of 2026-12-24:
 "Hagamos una prueba pequeña"). T1 to T4 are pending.
@@ -263,7 +263,7 @@ Style decision (2026-12-24): draft B, compact, with a waveform of the real audio
 ## T7 — Live signal from the recorder (0.3.6)
 
 Decided by the user on 2026-12-24: the recorder shares its own signal; the panel opens no audio
-device. Implementation authorization: pending.
+device.
 
 - The record worker copies each captured block, per source (microphone and system), into a ring
   buffer in shared memory: 16 kHz mono float, a few seconds long. The copy happens in the capture
@@ -294,4 +294,63 @@ Requested by the user on 2026-12-24: the dark tile looks odd on the taskbar. The
 uses a transparent cup, crema on a dark taskbar and espresso on a light one, swapped live. The
 executable and Start menu keep the tiled icon. Prototyped in tools/ui-spike; the user checks it on
 the real taskbar.
+
+## Revision 9 — execution
+
+Implementation authorization: approved for revision 9. The user on 2026-12-24: "Arranca con
+subagentes el plan. Ve de manera automática lo más posible. Solo informa cuando haya un problema
+grave, o hayas terminado por completo todas las funcionalidades para el final HITL".
+
+Out of scope: version bumps, tags, releases, pushes and merges to `main`.
+
+### Decisions taken for execution (orchestrator assumptions)
+
+- T3: names are limited to 120 Unicode code points, must be valid UTF-8, not blank and free of
+  control characters. The optional job field does not bump the job format version.
+- T4: trash entries live under `~/.tinto/trash/`, one directory per deletion with its metadata.
+  Whole and partial deletions are both restorable. Restore fails, changing nothing, if it would
+  overwrite existing data. A deleted or restored job is never recreated empty by a late worker,
+  and a queued worker whose job was deleted exits instead of creating a new job. Deleted audio
+  makes later operations that need it fail with a clear error.
+- T1: the tray is `tinto-tray.exe` under `ui/tray/`, includes only `tinto/app/` headers, drives
+  tinto through a `tinto serve` child and links neither whisper nor sherpa. It reads the live
+  signal through a small app header backed by a library without those dependencies.
+- T1: `jobs` and `status` JSON gain the job name and an `auto_process` flag.
+- T2: Linux uses sd-bus loaded at run time with `dlopen`, so no new hard dependency; Windows alerts
+  come from the tray with `NIF_INFO`. One alert per job completion and per stage failure.
+
+### Tasks, criteria and boundaries
+
+Every task: Linux configure with `-DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF
+-DTINTO_WITH_DIARIZATION=ON`, build without new warnings, full `ctest --output-on-failure
+--timeout 300` passing (rerun a timing-only installer failure once and report it). Tests cover the
+new behavior, and help text, README and `docs/serve-protocol.md` match it.
+
+- [ ] T3 — Job names, as in "T3 — Job names" above and the decisions. Depends on: none.
+  Touches: core job model, app/, cli/, docs, existing tests.
+- [ ] T7 — Live signal, as in "T7" above. Also builds with MSVC on Windows and its ring tests pass
+  there. Depends on: none. Touches: core capture pipeline and new signal files, app/include,
+  CMakeLists, new tests.
+- [ ] T4 — Delete, trash, restore and 15-day purge run by every CLI command, over CLI and serve.
+  "T4" above applies except that deletion moves to the trash. Depends on: T3.
+  Touches: core store, app/, cli/, docs, tests.
+- [ ] T1 — Windows tray and Quick capture (draft B of tools/ui-spike), as in "T1", "Quick capture
+  design ideas" and "T5 change" above: names, rename, delete via the menu, live signal per source,
+  theme button remembered, auto-start from `tinto record`, packaged in the Windows ZIP with a Start
+  menu shortcut from install.ps1. Builds with MSVC `/W4`; a render-to-PNG option shows the panel in
+  light and dark. Depends on: T3, T4, T7. Touches: ui/tray/, app/, cli/record, CMakeLists, install/,
+  CI packaging checks, docs, tests.
+- [ ] T2 — Alerts on completion and failure, on Windows and Linux. A missing bus or notification
+  server leaves the job result intact, with a diagnostic. Depends on: T1.
+  Touches: core/app worker completion, ui/tray, docs, tests.
+
+Final human check: the user on Windows 11 (tray, panel, live signal, names, trash, alerts) and on a
+Linux desktop (alerts).
+
+### Execution
+
+Plan branch: feat/desktop-integration (from main at 0c4a697).
+- Wave 1: T3 and T7, in parallel; T3 does not edit CMakeLists.
+- Wave 2: T4. Wave 3: T1. Wave 4: T2.
+Workstations: ~/.cache/drbe-agents/tinto-transcribe-tool/<branch-slug>/.
 
