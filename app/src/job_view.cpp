@@ -68,6 +68,7 @@ JobView JobTracker::Update(const std::vector<app::JobSummary>& jobs, Pending pen
     interrupted_id_.clear();
   }
 
+  std::string handoff;  // set below while an automatic stage is about to start
   JobView view;
   if (pending == Pending::kStart && !recording) view.phase = Phase::kStarting;
   if (!shown) return view;
@@ -101,13 +102,25 @@ JobView JobTracker::Update(const std::vector<app::JobSummary>& jobs, Pending pen
       view.phase = Phase::kFailed;
     } else if (has("paused")) {
       view.phase = Phase::kPaused;
-    } else if (shown->auto_process && view.stages[kRecord].complete) {
-      // Between two automatic stages the next worker has not started yet.
-      if (shown->stages[kTranscribe].state == "pending") view.phase = Phase::kTranscribing;
+    } else if (shown->auto_process && view.stages[kRecord].complete &&
+               !view.stages[kDiarize].complete) {
+      // Between two automatic stages the next worker has not started yet. A finished
+      // diarization means the flow already ran (its transcript may have been deleted since).
+      Phase next = Phase::kReady;
+      if (shown->stages[kTranscribe].state == "pending") next = Phase::kTranscribing;
       else if (view.stages[kTranscribe].complete && shown->stages[kDiarize].state == "pending")
-        view.phase = Phase::kDiarizing;
+        next = Phase::kDiarizing;
+      if (next != Phase::kReady) {
+        handoff = shown->id + ' ' + ToString(next);
+        if (handoff_ != handoff) {
+          handoff_ = handoff;
+          handoff_since_ms_ = now_ms;
+        }
+        if (now_ms - handoff_since_ms_ < kHandoffGraceMs) view.phase = next;
+      }
     }
   }
+  if (handoff.empty()) handoff_.clear();
   for (const auto& stage : shown->stages) {
     if (stage.state == "failed" && !stage.error.empty()) {
       view.problem = stage.error;

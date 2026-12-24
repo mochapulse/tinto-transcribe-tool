@@ -52,6 +52,10 @@ struct JobView {
 // itself yet); it is shown as starting until that lasts longer than this.
 inline constexpr std::int64_t kInterruptedGraceMs = 5000;
 
+// The next automatic stage is shown as under way only this long while its worker has not
+// started: a pending stage can also mean a deleted transcript or a worker that never came.
+inline constexpr std::int64_t kHandoffGraceMs = 30000;
+
 // Picks the recording job, else the newest job with a running stage, else the newest job.
 // `jobs` is oldest first, as `tinto jobs` returns it.
 class JobTracker {
@@ -61,6 +65,8 @@ class JobTracker {
  private:
   std::string interrupted_id_;
   std::int64_t interrupted_since_ms_ = 0;
+  std::string handoff_;  // job and pending stage being waited for
+  std::int64_t handoff_since_ms_ = 0;
 };
 
 // Seconds since the Unix epoch of a stored "YYYY-MM-DDTHH:MM:SS[.mmm]Z" instant.

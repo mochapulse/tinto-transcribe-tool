@@ -163,6 +163,22 @@ void TestViews() {
   view = tracker.Update({starting}, Pending::kNone, 1000 + kInterruptedGraceMs);
   CHECK(view.phase == Phase::kFailed && !view.problem.empty() && !view.busy);
 
+  // Deleting the transcript of a finished automatic job leaves transcription pending for good.
+  JobTracker finished;
+  view = finished.Update({Job("d", "complete", "pending", "complete")}, Pending::kNone, 0);
+  CHECK(view.phase == Phase::kReady && !view.busy);
+  // Without a finished diarization the wait for the next worker is limited.
+  const auto waiting = Job("w", "complete", "pending", "pending");
+  CHECK(finished.Update({waiting}, Pending::kNone, 1000).phase == Phase::kTranscribing);
+  CHECK(finished.Update({waiting}, Pending::kNone, 1000 + kHandoffGraceMs - 1).phase ==
+        Phase::kTranscribing);
+  CHECK(finished.Update({waiting}, Pending::kNone, 1000 + kHandoffGraceMs).phase == Phase::kReady);
+  CHECK(finished.Update({waiting}, Pending::kNone, 5000 + kHandoffGraceMs).phase == Phase::kReady);
+  // The next handoff of the same job gets its own wait.
+  CHECK(finished.Update({Job("w", "complete", "complete", "pending")}, Pending::kNone,
+                        9000 + kHandoffGraceMs)
+            .phase == Phase::kDiarizing);
+
   // An unreadable job is never shown.
   JobSummary invalid;
   invalid.id = "broken";
