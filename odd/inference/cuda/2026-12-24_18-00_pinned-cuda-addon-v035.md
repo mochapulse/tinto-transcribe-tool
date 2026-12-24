@@ -37,12 +37,13 @@ before that test.
 Branch `feat/cuda-pinned-addon` (local, not pushed): T1 implemented (3883592) and merged (8175c7a),
 `VERSION` 0.3.5. v0.3.4 is the published release.
 
-1. Independent review of `51a41ee..3883592`: running. Record its verdict here.
+1. Independent review of `51a41ee..3883592`: stopped by the user (slow connection, large
+   downloads), no verdict. Unconfirmed lead: the `alerts` test failed 2/2 at the head and passed 4/4
+   at the base on the reviewer's machine; the change does not touch alerts code.
 2. If it passes, push the branch; CI publishes the pre-release `branch-feat-cuda-pinned-addon`.
 3. Windows test with the user: install that package and run a CUDA transcription. The add-on already
    in `~/.tinto/cuda/0.3.3` should be reused. A fresh add-on install was not tried on Windows.
 4. Only after that test: PR into `main`, tag `v0.3.5`.
 
 Follow-ups: the pin test does not watch `cmake/whisper-cancel.patch`; `cuda-v0.3.3` must stay
-published; delete the `tinto-*` folders in the Windows `%TEMP%` once the review ends (user
-approved); the user wants to compact the WSL disk (C: nearly full), which ends the session.
+published; the `tinto-*` folders in the Windows `%TEMP%` were deleted; the user wants to compact the WSL disk (C: nearly full), which ends the session.
