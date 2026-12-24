@@ -1,8 +1,8 @@
 # 2026-12-21_22:30 — tinto 0.3.4 desktop integration
 
-Plan revision: 1
+Plan revision: 6
 
-Implementation authorization: pending
+Brand preparation and preview authorized. Native integration pending.
 
 ## Scope and order
 
@@ -23,12 +23,24 @@ after `TaskbarCreated`, restore focus after the menu closes, and remove the icon
 companion exits. Use one companion per Windows session. Install a per-user Start menu
 shortcut so the user can run it explicitly.
 
+When a Windows user starts a recording through any valid `tinto record` option
+combination, also start the companion if it is not already running in that session.
+This includes foreground and background capture, with or without `--process`, and
+JSON output. Start it once the job is accepted and before a foreground recording
+blocks. The companion discovers the active job from the shared job state, so a CLI
+recording appears in its menu without creating a second job. Reuse the existing
+session instance when present. If the desktop or companion is unavailable, recording
+continues and JSON output remains valid. A failed or invalid record request must not
+start the companion. Closing the companion leaves recording and other workers running.
+An explicit later `tinto record` may start it again.
+
 Initial menu:
 
 - **Start recording** — Create a normal tinto job with automatic processing enabled.
 - **Stop recording** — Close capture on the active job and let transcription and
   diarization finish according to the recorded job state.
 - **Job status** — Show capture, transcription and diarization state for the selected job.
+- **Rename job** — Set or change the selected job's display name.
 - **Open job folder** — Open the selected job directory in Explorer.
 - **Quit tinto tray** — Close the icon and its protocol child. Detached job workers keep running.
 
@@ -48,6 +60,11 @@ stop a recording from its menu, observe the same job from the CLI, and verify th
 result. Exercise repeated launches, a recording started from the terminal, tray exit
 during work, Explorer restart, keyboard interaction, and install/upgrade/uninstall in a
 prefix with spaces and non-ASCII characters.
+
+Also exercise CLI recordings in foreground and background, with `--process` and
+`--json`, and confirm that the icon shows the same active job without duplicate
+companions. Verify invalid requests, a missing companion, and exiting the tray during
+capture. Confirm recording remains usable and JSON remains parseable in each case.
 
 References: [Windows notification area](https://learn.microsoft.com/en-us/windows/win32/shell/notification-area),
 [taskbar recreation](https://learn.microsoft.com/en-us/windows/win32/shell/taskbar),
@@ -74,31 +91,87 @@ configuration. The development WSL session has a bus but no
 
 Reference: [freedesktop D-Bus notification protocol](https://specifications.freedesktop.org/notification/latest/protocol.html).
 
-## T3 — Branding and palette
+## T3 — Job names
 
-Define the lowercase `tinto` wordmark and an icon mark that is recognizable in the
-notification area. Produce a Windows `.ico` with small sizes and a matching Linux
-notification icon. Preview the mark at 16, 20 and 24 pixels against light, dark and
-high-contrast backgrounds. Leave native menus and notifications under system theme
-control. Use the palette in branded assets and as design tokens for a later UI.
+Allow an optional display name at creation with `tinto record --name "Project meeting"`
+and allow renaming existing jobs with `tinto rename <id> --name "New name"`.
+Expose the same operations through `tinto serve` and the Windows companion. Display
+the name alongside the ID in job lists and status. Unnamed jobs keep their existing
+timestamp and ID presentation. Names are plain text, support Unicode, and are never
+used as paths or identifiers. Reject empty or whitespace-only names and control
+characters, and impose a documented length limit.
 
-Candidate palette for review:
+Persist the optional name in job metadata, treating its absence as unnamed so older
+jobs remain readable. Set it before recording starts, including foreground recording.
+Use the existing locked job update for renames so concurrent stage checkpoints do
+not overwrite the name or lose progress. Renaming preserves the job ID, timestamps,
+audio, transcripts, stage state and directory. Propagate the field through typed app
+results and JSON serialization, and keep CLI and UI on the same app use case.
 
-| Role | Light | Dark |
-| --- | --- | --- |
-| Background | `#FBF8F5` | `#161217` |
-| Surface | `#FFFFFF` | `#211B22` |
-| Main text | `#231B20` | `#F6EEF3` |
-| Secondary text | `#625561` | `#BAA9B7` |
-| Brand accent | `#8C2448` | `#F08AAF` |
-| Text on accent | `#FFFFFF` | `#28111B` |
-| Success | `#23664D` | `#84D7AC` |
-| Error | `#A12630` | `#FFACAA` |
+Verify named and unnamed creation, Unicode names, validation errors, renaming old
+jobs and jobs with active stages, concurrent checkpoint updates, CLI and JSON-RPC
+parity, persistence after restart, and unchanged audio and stage artifacts. Exercise
+the Windows menu against the same job visible in the CLI.
 
-The sampled main text pairs measure 15.89:1 and 16.28:1. The accent button
-text pairs measure 8.53:1 and 7.55:1. Review any additional rendered state with
-its actual background. Pair color with an icon or text label for recording,
-success and failure. Approval of the icon and palette is a design deliverable.
+## T4 — Delete jobs and artifacts
+
+Add these commands to the shared app API and CLI, and expose the same use cases through
+`tinto serve` for the Windows companion:
+
+- `tinto delete <id>` removes the entire job directory, including metadata, audio,
+  transcripts, diarization results and checkpoints.
+- `tinto delete <id> transcript` removes all transcription runs and transcript-bearing
+  alignment outputs while preserving the WAV, job metadata and diarization results.
+  Clear the transcription stage state and checkpoints so it can be started again.
+- `tinto delete <id> audio` removes the recorded WAV while retaining transcripts,
+  metadata and other job artifacts. Mark audio as unavailable, and report a clear
+  error when an operation needs it. Do not report a removed recording as playable.
+
+Keep IDs and timestamps unchanged for partial deletion. Prevent deletion while a
+worker for the job is active, with a clear error, and coordinate the worker check
+and deletion with job and stage locks to avoid races with new workers. Do not follow
+symlinks or junctions outside the job directory. Report missing jobs and filesystem
+errors accurately. The listed commands work in noninteractive use. JSON output must
+remain machine-readable.
+
+Test each command on jobs with multiple transcript and alignment runs, on older jobs,
+and while each stage is active. Verify preserved artifacts byte-for-byte, restart and
+status behavior, missing audio errors, concurrent launches, paths with spaces and
+Unicode, link boundaries, and CLI and JSON-RPC parity on Windows and Linux.
+
+## T5 — Branding and palette
+
+The [development kit](../../../src/branding/README.md) uses the supplied espresso,
+amber and crema identity. It replaces the provisional burgundy palette.
+The Windows ICO includes a small cup variant for 16, 20 and 24 px. Use the
+256 px PNG for Linux notifications. Keep OS menus and notifications native.
+
+The [interactive review](../../../src/branding/review.html) compares a compact capture
+flyout and a job library. Both are design options pending review. The mock data,
+waveforms and custom panels do not change T1 or the protocol. Check the installed
+icon on real taskbars at different scaling factors before release.
+
+### Windows icon and color plan
+
+1. Embed [tinto.rc](../../../src/branding/windows/tinto.rc) in the Windows
+   companion. Use the executable's first icon for its Start shortcut and
+   `IDI_TINTO` for the notification area. Load the small system metric with
+   [LoadIconMetric](https://learn.microsoft.com/en-us/windows/win32/api/commctrl/nf-commctrl-loadiconmetric)
+   and pass the handle to `Shell_NotifyIconW` with `NIF_ICON`. Restore the same
+   branded icon after Explorer restarts. Release owned handles on replacement or exit.
+2. Keep the espresso tile (#1C1917), crema cup (#F5F0E6) and amber band (#D97706)
+   across themes. Expose job state in the tooltip and menu text. Leave taskbar
+   background, native menu colors and system alerts under Windows control.
+3. If a custom panel is approved, use the matching light or dark tokens from
+   [palette.hpp](../../../src/branding/windows/palette.hpp). Honor theme changes
+   and use system colors in high contrast. Keep the native menu usable by keyboard.
+4. In Windows CPU CI, check the embedded icon group and shortcut target.
+   On Windows 11, inspect the icon at 100%, 125%, 150% and 200% scaling in
+   both themes and a contrast theme. Check the overflow area too.
+
+A standalone Windows SDK and MSVC smoke test compiled the resource and C++17
+palette from a path with spaces and loaded all nine sizes from the test executable.
+Verification in the installed companion remains pending.
 
 Reference: [WCAG 2.2 minimum text contrast](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html).
 

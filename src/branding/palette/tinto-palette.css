@@ -1,0 +1,139 @@
+/**
+ * tinto — Brand & UI Color Palette (Light & Dark)
+ * Transcribe IN, Text Out
+ *
+ * Core brand colors:
+ *   Espresso: #1C1917   (icon container, primary light foreground)
+ *   Amber:    #D97706   (roasted amber brand accent)
+ *   Crema:    #F5F0E6   (cup highlight, primary dark foreground)
+ *   Slate:    #27272A   (supporting charcoal neutral)
+ *   Light BG: #F7F6F3   (warm neutral canvas)
+ *   Dark BG:  #151312   (deep roasted canvas)
+ */
+
+:root {
+  /* ---- Core Brand Tokens (Theme-Invariant) ---- */
+  --tinto-espresso: #1C1917;
+  --tinto-espresso-deep: #151312;
+  --tinto-slate: #27272A;
+  --tinto-crema: #F5F0E6;
+  --tinto-amber: #D97706;
+  --tinto-amber-dark: #B45309;
+  --tinto-amber-light: #F59E0B;
+  --tinto-paper: #F7F6F3;
+
+  /* ---- Radius & Elevation Reference ---- */
+  --tinto-icon-radius: 21.5%;
+}
+
+/* =========================================================
+ * LIGHT THEME (Default)
+ * ========================================================= */
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* Backgrounds & Surfaces */
+  --bg-canvas: #F7F6F3;
+  --bg-surface: #FFFFFF;
+  --bg-surface-subtle: #F5F0E6;
+  --bg-surface-elevated: #FFFFFF;
+  --bg-code: #EFECE5;
+
+  /* Borders & Dividers */
+  --border-subtle: #E5E1D8;
+  --border-strong: #D0C9BC;
+
+  /* Typography */
+  --text-primary: #1C1917;
+  --text-secondary: #27272A;
+  --text-muted: #57534E;
+  --text-on-accent: #1C1917;
+  --text-on-espresso: #F5F0E6;
+
+  /* Interactive & Brand Accents */
+  --accent: #D97706;             /* Use accent-text for small labels. */
+  --accent-text: #9A4608;
+  --accent-hover: #F59E0B;
+  --accent-soft: rgba(217, 119, 6, 0.14);
+  --focus-ring: #B45309;
+
+  /* Icon / Logo Surface Helpers */
+  --icon-bg: #1C1917;
+  --icon-border: transparent;
+  --mark-body: #1C1917;
+  --mark-accent: #D97706;
+}
+
+/* =========================================================
+ * DARK THEME (Manual override via data-theme="dark")
+ * ========================================================= */
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Backgrounds & Surfaces */
+  --bg-canvas: #151312;
+  --bg-surface: #1C1917;
+  --bg-surface-subtle: #23201D;
+  --bg-surface-elevated: #27272A;
+  --bg-code: #23201D;
+
+  /* Borders & Dividers */
+  --border-subtle: #2E2A26;
+  --border-strong: #44403C;
+
+  /* Typography */
+  --text-primary: #F5F0E6;
+  --text-secondary: #D6D3CD;
+  --text-muted: #A8A29E;
+  --text-on-accent: #1C1917;
+  --text-on-espresso: #F5F0E6;
+
+  /* Interactive & Brand Accents */
+  --accent: #D97706;
+  --accent-text: #F59E0B;
+  --accent-hover: #F59E0B;
+  --accent-soft: rgba(217, 119, 6, 0.20);
+  --focus-ring: #F59E0B;
+
+  /* Icon / Logo Surface Helpers */
+  --icon-bg: #1C1917;
+  --icon-border: #332F2B;
+  --mark-body: #F5F0E6;
+  --mark-accent: #D97706;
+}
+
+/* =========================================================
+ * DARK THEME (Automatic system preference unless forced light)
+ * ========================================================= */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+
+    --bg-canvas: #151312;
+    --bg-surface: #1C1917;
+    --bg-surface-subtle: #23201D;
+    --bg-surface-elevated: #27272A;
+    --bg-code: #23201D;
+
+    --border-subtle: #2E2A26;
+    --border-strong: #44403C;
+
+    --text-primary: #F5F0E6;
+    --text-secondary: #D6D3CD;
+    --text-muted: #A8A29E;
+    --text-on-accent: #1C1917;
+    --text-on-espresso: #F5F0E6;
+
+    --accent: #D97706;
+    --accent-text: #F59E0B;
+    --accent-hover: #F59E0B;
+    --accent-soft: rgba(217, 119, 6, 0.20);
+    --focus-ring: #F59E0B;
+
+    --icon-bg: #1C1917;
+    --icon-border: #332F2B;
+    --mark-body: #F5F0E6;
+    --mark-accent: #D97706;
+  }
+}
