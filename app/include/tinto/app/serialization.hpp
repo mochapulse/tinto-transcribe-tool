@@ -19,6 +19,7 @@ std::string ToJson(const Outcome& value);
 std::string ToJson(const JobsResult& value);
 std::string ToJson(const StatusResult& value);
 std::string ToJson(const RecordResult& value);
+std::string ToJson(const RenameResult& value);
 std::string ToJson(const StageResult& value);
 std::string ToJson(const StopResult& value);
 std::string ToJson(const AlignResult& value);
@@ -28,6 +29,7 @@ std::string ToJson(const HealthResult& value);
 
 std::string ToJson(const StatusRequest& value);
 std::string ToJson(const RecordRequest& value);
+std::string ToJson(const RenameRequest& value);
 std::string ToJson(const StageRequest& value);
 std::string ToJson(const StopRequest& value);
 std::string ToJson(const AlignRequest& value);
@@ -36,6 +38,7 @@ std::string ToJson(const HealthRequest& value);
 
 bool FromJson(const std::string& text, StatusRequest& out, std::string& error);
 bool FromJson(const std::string& text, RecordRequest& out, std::string& error);
+bool FromJson(const std::string& text, RenameRequest& out, std::string& error);
 bool FromJson(const std::string& text, StageRequest& out, std::string& error);
 bool FromJson(const std::string& text, StopRequest& out, std::string& error);
 bool FromJson(const std::string& text, AlignRequest& out, std::string& error);

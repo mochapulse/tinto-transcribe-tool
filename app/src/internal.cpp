@@ -113,6 +113,7 @@ StageView ViewOf(const tinto::Job& job, tinto::Stage stage) {
 JobSummary SummaryOf(const tinto::Job& job) {
   JobSummary summary;
   summary.id = job.id;
+  summary.name = job.name;
   summary.created = job.created;
   if (const auto instant = tinto::time::ParseUtc(job.created))
     summary.created_local = tinto::time::FormatLocal(*instant);

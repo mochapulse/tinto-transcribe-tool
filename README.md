@@ -145,6 +145,8 @@ tinto record                               # record speech into a new job; print
 tinto record --process                     # transcribe during recording and diarize after both stages finish
 tinto jobs                                 # every job with the state and percent of each stage
 tinto status <id>                          # one job in detail
+tinto record --name "Project meeting"      # record into a named job
+tinto rename <id> --name "Project meeting" # set or change a job's name
 tinto start <id> --stage transcribe        # may run while the recording continues
 tinto stop <id> --stage record             # finish the recording
 tinto resume <id> --stage transcribe       # continue a paused or interrupted stage
@@ -188,6 +190,12 @@ New job and stage-run IDs use the local date and time with three millisecond dig
 (`2026-12-21_08-19-34.123`). Existing IDs continue to work. The CLI and generated
 Markdown show local wall times with explicit offsets, while stored metadata retains UTC.
 Aligning a run preserves the transcript's wall times even after a change to the machine's time zone.
+
+A job can carry a display name, shown by `tinto jobs` and `tinto status` next to its ID.
+Set it with `tinto record --name` or change it at any time with `tinto rename`, also while
+stages run; nothing else about the job changes, and commands still take the ID. A name is
+plain Unicode text of at most 120 characters (code points), not blank and without control
+characters.
 
 Exit codes: `0` success, `1` the operation failed (unknown job, stage in the wrong
 state, runtime error), `2` usage error. The old live options (`record --mode`,

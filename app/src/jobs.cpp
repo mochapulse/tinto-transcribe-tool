@@ -1,4 +1,4 @@
-// Use cases that read or finish jobs: list, status, stop, align.
+// Use cases that read, rename or finish jobs: list, status, rename, stop, align.
 #include <chrono>
 #include <utility>
 
@@ -7,6 +7,7 @@
 #include "tinto/app/app.hpp"
 #include "tinto/job_process.hpp"
 #include "tinto/job_store.hpp"
+#include "tinto/job_update.hpp"
 
 namespace tinto::app {
 
@@ -43,6 +44,30 @@ StatusResult App::Status(const StatusRequest& request) {
   result.job = internal::SummaryOf(*job);
   result.committed_frames = job->committed_frames;
   result.committed_seconds = static_cast<double>(job->committed_frames) / 16000.0;
+  return result;
+}
+
+RenameResult App::Rename(const RenameRequest& request) {
+  RenameResult result;
+  if (const auto invalid = tinto::JobNameError(request.name); !invalid.empty()) {
+    result.outcome = Usage("rename: " + invalid);
+    return result;
+  }
+  std::string error;
+  if (!FindJob("rename", request.job_id, error)) {
+    result.outcome = Failure(error);
+    return result;
+  }
+  // The locked update keeps the progress stage workers checkpoint at the same time.
+  if (!tinto::jobs::UpdateJob(request.job_id, [&](tinto::Job& job) {
+        job.name = request.name;
+        return true;
+      })) {
+    result.outcome = Failure("rename: could not update job " + request.job_id);
+    return result;
+  }
+  result.job_id = request.job_id;
+  result.name = request.name;
   return result;
 }
 

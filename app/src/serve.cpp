@@ -117,6 +117,14 @@ json Dispatch(App& app, const std::string& method, const json& params) {
     Require(params, "status", {"job_id"});
     return Parsed(ToJson(app.Status(ParseParams<StatusRequest>(params, "status"))));
   }
+  if (method == "rename") {
+    Require(params, "rename", {"job_id"});
+    // An empty name is the use case's usage error, as on the command line.
+    if (!params.contains("name") || params["name"].is_null()) {
+      throw Error(kErrInvalidParams, "rename: missing param 'name'");
+    }
+    return Parsed(ToJson(app.Rename(ParseParams<RenameRequest>(params, "rename"))));
+  }
   if (method == "start" || method == "resume") {
     Require(params, method.c_str(), {"job_id", "stage"});
     const auto request = ParseParams<StageRequest>(params, method.c_str());

@@ -8,7 +8,8 @@ namespace tinto::cli {
 
 namespace {
 
-// Parse -f/--foreground, -s/--source and -d/--device. Returns false and sets `error`.
+// Parse -f/--foreground, --process, --name, -s/--source and -d/--device. Returns false and sets
+// `error`.
 bool ParseRecordOptions(const std::vector<std::string>& args, tinto::app::RecordRequest& request,
                         std::string& error) {
   for (std::size_t i = 0; i < args.size(); ++i) {
@@ -25,6 +26,10 @@ bool ParseRecordOptions(const std::vector<std::string>& args, tinto::app::Record
       request.foreground = true;
     } else if (a == "--process") {
       request.process = true;
+    } else if (a == "--name") {
+      std::string value;
+      if (!next(value)) return false;
+      request.name = value;
     } else if (a == "--device" || a == "-d") {
       if (!next(request.device)) return false;
     } else if (a == "--source" || a == "-s") {

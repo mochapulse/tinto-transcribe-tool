@@ -33,6 +33,20 @@ int main(int argc, char** argv) {
   constexpr int kWorkers = 4;
   constexpr int kIncrements = 150;
 
+  // One more process renames the job while the workers checkpoint it.
+  const pid_t renamer = fork();
+  if (renamer < 0) return 1;
+  if (renamer == 0) {
+    for (int i = 0; i < kIncrements; ++i) {
+      const bool ok = tinto::jobs::UpdateJob(job.id, [i](tinto::Job& j) {
+        j.name = "name " + std::to_string(i);
+        return true;
+      });
+      if (!ok) _exit(3);
+    }
+    _exit(0);
+  }
+
   pid_t children[kWorkers];
   for (int w = 0; w < kWorkers; ++w) {
     children[w] = fork();
@@ -49,6 +63,12 @@ int main(int argc, char** argv) {
     }
   }
   int failures = 0;
+  int renamed = 0;
+  waitpid(renamer, &renamed, 0);
+  if (!WIFEXITED(renamed) || WEXITSTATUS(renamed) != 0) {
+    std::cerr << "FAIL: the renamer could not update job.json\n";
+    ++failures;
+  }
   for (int w = 0; w < kWorkers; ++w) {
     int status = 0;
     waitpid(children[w], &status, 0);
@@ -62,6 +82,10 @@ int main(int argc, char** argv) {
   if (!loaded || loaded->committed_frames != expected) {
     std::cerr << "FAIL: expected " << expected << " updates, job.json holds "
               << (loaded ? loaded->committed_frames : 0) << "\n";
+    ++failures;
+  }
+  if (!loaded || loaded->name != "name " + std::to_string(kIncrements - 1)) {
+    std::cerr << "FAIL: the name was overwritten by a checkpoint update\n";
     ++failures;
   }
   fs::remove_all(home);
