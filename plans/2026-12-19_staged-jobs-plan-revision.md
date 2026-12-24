@@ -143,3 +143,9 @@ terminal setup and optional CUDA package follow the release checkpoint.
 The persisted formats are new, so changes become migrations (keep the `version` fields). The WAV
 has one concurrent writer and one reader, so the watermark contract is the guard. Large models
 raise RAM and disk needs: `status` shows the model used and failures are reported clearly.
+
+## 2026-12-24: desktop releases
+
+The desktop scope ships as 0.3.4 to 0.3.7, and the Windows UI is hand-written Win32, Direct2D and
+DirectWrite. See revision 7 of
+[the desktop plan](../odd/release/scope/2026-12-21_22-30_v034-desktop-integration.md).

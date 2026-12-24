@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" role="img" aria-label="tinto tray icon without background, on-light taskbar">
+  <g transform="translate(8 8) scale(1.35) translate(-8.2 -8)">
+    <path d="M11 4.75C14.9 4.75 14.9 8.25 11 8.25" fill="none" stroke="#1C1917" stroke-width="1.5"/>
+    <path fill="#1C1917" d="M2.5 3H12L11.5 5H3ZM4.5 11H10L9.75 12Q9.5 13 8.5 13H6Q5 13 4.75 12Z"/>
+    <path fill="#D97706" d="M3.25 6.5H11.25L10.5 9.5H4Z"/>
+  </g>
+</svg>

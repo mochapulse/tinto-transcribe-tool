@@ -1,8 +1,80 @@
-# 2026-12-21_22:30 — tinto 0.3.4 desktop integration
+# 2026-12-21_22:30 — tinto 0.3.4 to 0.3.7 desktop integration
 
-Plan revision: 6
+Plan revision: 8
 
-Brand preparation and preview authorized. Native integration pending.
+Implementation authorization: revision 7 authorizes T6 step 1 only (user request of 2026-12-24:
+"Hagamos una prueba pequeña"). T1 to T4 are pending.
+
+## Revision 7 — release split and native UI
+
+Decided by the user on 2026-12-24. This section overrides older text below where they differ.
+
+### Releases
+
+Each release is tested on its own, including the upgrade from the previous one.
+
+| Release | Content | How it is tested |
+| --- | --- | --- |
+| 0.3.4 | Automatic processing (merged), T3 job names | CLI on Windows and Linux |
+| 0.3.5 | T4 delete with trash | CLI, with backdated trash entries |
+| 0.3.6 | T1 Windows tray and Quick capture, T5 branding | Windows 11, by hand |
+| 0.3.7 | Notifications on Windows and Linux (T2) | Windows 11 and a real Linux desktop |
+
+The Job Library (design B) moves to the later native desktop UI.
+
+### T4 changes: trash
+
+- `tinto delete` moves data to `~/.tinto/trash/`, for a whole job, its audio or its transcripts.
+- Each entry records when it was deleted. Every CLI command compares that time with now and purges
+  entries older than 15 days. Nothing is purged if no command runs.
+- `tinto restore <id>` brings an entry back. Proposed by Claude; the user has not objected.
+
+### Notification changes
+
+Notify when a job completes and when a stage fails, on Windows and Linux.
+
+### Windows UI stack
+
+Hand-written Win32, Direct2D, DirectWrite and DWM, compiled natively. No UI framework, web view or
+script engine: the priority is low resource use with full control of the design. Working rules are
+in [the tinto-win32-ui skill](../../../.agents/skills/tinto-win32-ui/SKILL.md).
+
+The cost is accepted: hover, focus, animation, DPI and UI Automation are written by hand.
+
+### Quick capture design ideas
+
+Starting point: design A in [review.html](../../../src/branding/review.html). It is not approved;
+T6 step 3 picks the style.
+
+- Opens on right click of the tray icon; left click and keyboard selection do the same.
+- About 385 DIP wide, rounded, 22 DIP padding.
+- Header with the tinto mark and a state pill (Recording, Transcribing, Diarizing, Ready).
+- Large tabular-figure clock, with job name and date below.
+- Waveform in the accent color.
+- Full-width primary button: Start or Stop recording, disabled while the job finishes.
+- One row per stage with its state or percent.
+- Footer with "Open job folder"; a `⋯` button holds "Open folder" and "Quit".
+- Rename and job status, from the T1 menu, live in the panel.
+- Follows the system light or dark theme; a button cycles System, Light and Dark, and is remembered.
+- "All jobs" from the mock is dropped until the Job Library exists.
+
+### T6 — Native UI spike
+
+Code in [tools/ui-spike](../../../tools/ui-spike/README.md), standalone and never shipped.
+
+- [x] Step 1: minimal tray icon and flyout that builds with MSVC on Windows.
+- [x] Step 2 (human in the loop): the user ran it on Windows and sent a screenshot of the flyout
+  open in dark theme at 100% scale (2026-12-24). The other checklist items were not reported.
+- [x] Step 3 (the user picked draft B on 2026-12-24): two or three compiled drafts of Quick capture with simulated data, in light and dark.
+  The user picks a style before any product code. Starts after step 2 passes.
+
+Evidence, step 1 (2026-12-24): MSVC 19.51 built it with `/W4` and no source warnings; 498 KB
+executable with a static runtime; it stayed alive for 3 seconds with a 1.8 MB private set and an
+11.6 MB working set, flyout not yet opened. Nothing visual has been verified.
+
+Evidence, step 3 (2026-12-24): three drafts built with `/W4` and no source warnings, and rendered
+to PNG in light and dark. Live behavior of the drafts awaits the user. The focus ring now shows only
+after keyboard use.
 
 ## Scope and order
 
@@ -185,3 +257,41 @@ Reference: [WCAG 2.2 minimum text contrast](https://www.w3.org/WAI/WCAG22/Unders
   CUDA add-on separately before advertising it for 0.3.4.
 - [ ] Bump `VERSION` on the release branch, merge into main, create `v0.3.4` there, and
   verify the published assets. Until then, `v0.3.3` remains the stable release.
+
+Style decision (2026-12-24): draft B, compact, with a waveform of the real audio signal.
+
+## T7 — Live signal from the recorder (0.3.6)
+
+Decided by the user on 2026-12-24: the recorder shares its own signal; the panel opens no audio
+device. Implementation authorization: pending.
+
+- The record worker copies each captured block, per source (microphone and system), into a ring
+  buffer in shared memory: 16 kHz mono float, a few seconds long. The copy happens in the capture
+  callback, before the mixer and the speech gate, so silence is visible.
+- The copy never blocks or allocates on the audio thread. One writer and one ring per source; a
+  reader that is slow, gone or crashed cannot affect recording.
+- A header carries the layout version, a running sample count and a last-write time, so a reader
+  detects overwritten data and a dead writer.
+- The mapping is named after the job ID, local to the user's session, and vanishes with its
+  processes. No audio goes to disk, the network or `tinto serve`. Any process of the same user
+  could read it, as it could open the microphone itself.
+- OS code stays behind one core boundary. Windows first; other platforms publish nothing yet.
+- The flyout reads about 30 times per second, only while visible, and draws each source in its own
+  color (min and max per pixel column).
+
+Acceptance:
+
+- Unit tests for the ring: wrap-around, overwrite detection, concurrent writer and reader, dead
+  writer. A recorder test with the fake capture shows both sources and leaves `audio.wav` and the
+  time map byte-identical to the baseline.
+- Recording works unchanged when the mapping cannot be created.
+- On Windows 11 (human in the loop): the panel follows speech and system audio while
+  `tinto record` runs, and goes flat when it stops.
+
+## T5 change: tray icon without a background
+
+Requested by the user on 2026-12-24: the dark tile looks odd on the taskbar. The notification area
+uses a transparent cup, crema on a dark taskbar and espresso on a light one, swapped live. The
+executable and Start menu keep the tiled icon. Prototyped in tools/ui-spike; the user checks it on
+the real taskbar.
+

@@ -2,5 +2,7 @@
 #define TINTO_BRANDING_RESOURCE_H
 
 #define IDI_TINTO 101
+#define IDI_TRAY_ON_DARK 102
+#define IDI_TRAY_ON_LIGHT 103
 
 #endif
