@@ -243,6 +243,18 @@ running. Closing it leaves recordings and processing running. See
 
 The CLI has every feature; the tray drives the same jobs through `tinto serve`.
 
+## Desktop alerts
+
+tinto tells you when a job completes (recording, transcript and speaker labels all done) and when
+a stage fails. An alert names the job and never carries transcript text.
+
+- **Linux:** the stage worker sends it to your desktop's notification server
+  (`org.freedesktop.Notifications` on the session D-Bus). It needs `libsystemd.so.0` at run time;
+  it is not a package dependency. Without it, a session bus or a notification server, the job is
+  unaffected and the stage log says `notification not delivered: <reason>`. A worker that is
+  killed or crashes cannot report its own failure.
+- **Windows:** the tray shows it, so there are no alerts while the tray is not running.
+
 ## Speaker labels
 
 The release builds include the optional local speaker engine. For source builds,

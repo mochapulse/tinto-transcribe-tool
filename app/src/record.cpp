@@ -193,11 +193,10 @@ RecordResult App::RecordJob(const RecordRequest& request, const Progress& progre
           stage.job_id = id;
           stage.stage = Stage::kTranscribe;
           const auto result = StartStage(stage);
-          internal::ReportStageLaunchFailure(id, tinto::Stage::kTranscribe, result.outcome);
+          ReportLaunchFailure(id, Stage::kTranscribe, result.outcome);
         });
       } catch (const std::exception& error) {
-        internal::ReportStageLaunchFailure(job.id, tinto::Stage::kTranscribe,
-                                           Failure(error.what()));
+        ReportLaunchFailure(job.id, Stage::kTranscribe, Failure(error.what()));
       }
     };
   }
@@ -215,16 +214,17 @@ RecordResult App::RecordJob(const RecordRequest& request, const Progress& progre
     }
     if (start_transcription) start_transcription();
   };
-  if (!services_.recorder->Run(run, error)) {
-    drop_unstarted_job();
+  const bool ran = services_.recorder->Run(run, error);
+  if (!ran) drop_unstarted_job();
+  AlertStageEnd(job.id, Stage::kRecord);  // says nothing unless the recording failed
+  if (!ran) {
     return fail(error.empty() ? std::string() : "record: " + error);
   }
   if (transcription.valid()) {
     try {
       transcription.get();
     } catch (const std::exception& error) {
-      internal::ReportStageLaunchFailure(job.id, tinto::Stage::kTranscribe,
-                                         Failure(error.what()));
+      ReportLaunchFailure(job.id, Stage::kTranscribe, Failure(error.what()));
     }
   }
   result.recorded = true;

@@ -20,6 +20,10 @@ if(NOT EXISTS "${prefix}/bench-table.json")
   message(FATAL_ERROR "the TintoRuntime component does not install bench-table.json")
 endif()
 
+if(NOT WIN32 AND NOT EXISTS "${prefix}/tinto.png")
+  message(FATAL_ERROR "the TintoRuntime component does not install the notification icon")
+endif()
+
 if(BACKEND_DL)
   if(WIN32)
     set(cpu_module "${prefix}/ggml-cpu.dll")

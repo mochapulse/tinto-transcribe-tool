@@ -280,9 +280,27 @@ class Tray : public IAccessibleHost {
     Shell_NotifyIconW(NIM_MODIFY, &data);
   }
 
+  // A notification from the icon (NIF_INFO). Windows may hold it back (quiet time, disabled
+  // notifications); the job result does not depend on it.
+  void ShowAlert(const app::Alert& alert) {
+    NOTIFYICONDATAW data = IconData();
+    data.uFlags |= NIF_INFO;
+    data.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON | NIIF_RESPECT_QUIET_TIME;
+    data.hBalloonIcon = mark_;
+    wcsncpy_s(data.szInfoTitle, Widen(alert.title).c_str(), _TRUNCATE);
+    wcsncpy_s(data.szInfo, Widen(alert.body).c_str(), _TRUNCATE);
+    if (!Shell_NotifyIconW(NIM_MODIFY, &data)) {
+      std::error_code ec;
+      fs::create_directories(client::DataDir() / "logs", ec);
+      std::ofstream log(client::DataDir() / "logs" / "tinto.log", std::ios::app);
+      log << "tray: notification not delivered: " << alert.title << "\n";
+    }
+  }
+
   // --- State ----------------------------------------------------------------------------
 
   void Update() {
+    for (const auto& alert : backend_->TakeAlerts()) ShowAlert(alert);
     const Snapshot snapshot = backend_->Get();
     const client::JobView& view = snapshot.view;
     const bool was_recording = !recording_id_.empty();

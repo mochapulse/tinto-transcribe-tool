@@ -34,7 +34,11 @@ StageView ViewOf(const tinto::Job& job, tinto::Stage stage);
 JobSummary SummaryOf(const tinto::Job& job);
 bool AutomaticProcessing(const tinto::Job& job);
 bool ReadyForAutomaticDiarization(const tinto::Job& job);
-void ReportStageLaunchFailure(const std::string& id, tinto::Stage stage, const Outcome& outcome);
+// Returns true when the stage was still pending and is now recorded as failed.
+bool ReportStageLaunchFailure(const std::string& id, tinto::Stage stage, const Outcome& outcome);
+// True once per completion of the whole job, across processes: the runs that completed it are
+// remembered in <job>/alerted.
+bool ClaimCompletionAlert(const std::string& id);
 
 // Percent with `decimals` digits and a trailing '%'.
 std::string Percent(double percent, int decimals);

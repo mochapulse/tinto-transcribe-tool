@@ -2,6 +2,8 @@
 
 #include <windows.h>
 
+#include <ctime>
+#include <iterator>
 #include <utility>
 #include <vector>
 
@@ -160,6 +162,11 @@ Snapshot Backend::Get() const {
   return snapshot_;
 }
 
+std::vector<app::Alert> Backend::TakeAlerts() {
+  std::lock_guard lock(mutex_);
+  return std::exchange(alerts_, {});
+}
+
 void Backend::SetWatched(bool watched) {
   std::lock_guard lock(mutex_);
   watched_ = watched;
@@ -249,6 +256,7 @@ client::Client* Backend::Connect(Channel& channel, app::Outcome& outcome) {
 
 void Backend::Poll() {
   client::JobTracker tracker;
+  client::AlertTracker alert_tracker;
   std::unique_lock lock(mutex_);
   while (!quit_) {
     poll_now_ = false;
@@ -272,7 +280,10 @@ void Backend::Poll() {
 
     client::JobView view;
     double seconds = 0.0;
+    std::vector<app::Alert> alerts;
     if (outcome.ok()) {
+      alerts = alert_tracker.Update(jobs.jobs, now_ms,
+                                    static_cast<std::int64_t>(std::time(nullptr)));
       view = tracker.Update(jobs.jobs, pending, now_ms);
       if (!view.job_id.empty() && view.recording_id.empty()) {
         seconds = client->Status(view.job_id).committed_seconds;
@@ -302,6 +313,8 @@ void Backend::Poll() {
       snapshot_.recorded_seconds = seconds;
       snapshot_.ready = true;
     }
+    alerts_.insert(alerts_.end(), std::make_move_iterator(alerts.begin()),
+                   std::make_move_iterator(alerts.end()));
     snapshot_.error = command_error_.empty() ? connection_error_ : command_error_;
     lock.unlock();
     changed_();

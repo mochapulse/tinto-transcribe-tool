@@ -9,6 +9,7 @@
 #include <string>
 
 #include "tinto/capture.hpp"
+#include "tinto/app/alerts.hpp"
 #include "tinto/app/types.hpp"
 #include "tinto/daemon.hpp"
 #include "tinto/diarize_stage.hpp"
@@ -88,7 +89,15 @@ struct Services {
   // Starts the desktop companion once a recording is accepted; empty when the platform has
   // none. It must not print, block for long or affect the recording.
   std::function<void()> start_companion;
+  // Tells the user that a job completed or a stage failed; empty when this process has nothing
+  // to send it with. It must be bounded in time and must not throw for a missing service.
+  std::function<void(const Alert&)> notify;
 };
+
+// Sends `alert` to the desktop's notification server (org.freedesktop.Notifications), waiting at
+// most `timeout`. Linux only. On failure sets `error` and returns false.
+bool SendDesktopNotification(const Alert& alert, std::chrono::milliseconds timeout,
+                             std::string& error);
 
 // Starts `tinto-tray.exe` next to the running executable unless one already runs in this
 // session. Does nothing when there is none, and elsewhere than Windows.
