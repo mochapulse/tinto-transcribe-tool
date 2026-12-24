@@ -1,8 +1,75 @@
-# 2026-12-21_22:30 — tinto 0.3.4 desktop integration
+# 2026-12-21_22:30 — tinto 0.3.4 to 0.3.7 desktop integration
 
-Plan revision: 6
+Plan revision: 7
 
-Brand preparation and preview authorized. Native integration pending.
+Implementation authorization: revision 7 authorizes T6 step 1 only (user request of 2026-12-24:
+"Hagamos una prueba pequeña"). T1 to T4 are pending.
+
+## Revision 7 — release split and native UI
+
+Decided by the user on 2026-12-24. This section overrides older text below where they differ.
+
+### Releases
+
+Each release is tested on its own, including the upgrade from the previous one.
+
+| Release | Content | How it is tested |
+| --- | --- | --- |
+| 0.3.4 | Automatic processing (merged), T3 job names | CLI on Windows and Linux |
+| 0.3.5 | T4 delete with trash | CLI, with backdated trash entries |
+| 0.3.6 | T1 Windows tray and Quick capture, T5 branding | Windows 11, by hand |
+| 0.3.7 | Notifications on Windows and Linux (T2) | Windows 11 and a real Linux desktop |
+
+The Job Library (design B) moves to the later native desktop UI.
+
+### T4 changes: trash
+
+- `tinto delete` moves data to `~/.tinto/trash/`, for a whole job, its audio or its transcripts.
+- Each entry records when it was deleted. Every CLI command compares that time with now and purges
+  entries older than 15 days. Nothing is purged if no command runs.
+- `tinto restore <id>` brings an entry back. Proposed by Claude; the user has not objected.
+
+### Notification changes
+
+Notify when a job completes and when a stage fails, on Windows and Linux.
+
+### Windows UI stack
+
+Hand-written Win32, Direct2D, DirectWrite and DWM, compiled natively. No UI framework, web view or
+script engine: the priority is low resource use with full control of the design. Working rules are
+in [the tinto-win32-ui skill](../../../.agents/skills/tinto-win32-ui/SKILL.md).
+
+The cost is accepted: hover, focus, animation, DPI and UI Automation are written by hand.
+
+### Quick capture design ideas
+
+Starting point: design A in [review.html](../../../src/branding/review.html). It is not approved;
+T6 step 3 picks the style.
+
+- Opens on right click of the tray icon; left click and keyboard selection do the same.
+- About 385 DIP wide, rounded, 22 DIP padding.
+- Header with the tinto mark and a state pill (Recording, Transcribing, Diarizing, Ready).
+- Large tabular-figure clock, with job name and date below.
+- Waveform in the accent color.
+- Full-width primary button: Start or Stop recording, disabled while the job finishes.
+- One row per stage with its state or percent.
+- Footer with "Open job folder"; a `⋯` button holds "Open folder" and "Quit".
+- Rename and job status, from the T1 menu, live in the panel.
+- Follows the system light or dark theme; a button cycles System, Light and Dark, and is remembered.
+- "All jobs" from the mock is dropped until the Job Library exists.
+
+### T6 — Native UI spike
+
+Code in [tools/ui-spike](../../../tools/ui-spike/README.md), standalone and never shipped.
+
+- [x] Step 1: minimal tray icon and flyout that builds with MSVC on Windows.
+- [ ] Step 2 (human in the loop): the user runs the README checklist on Windows. Stop here.
+- [ ] Step 3: two or three compiled drafts of Quick capture with simulated data, in light and dark.
+  The user picks a style before any product code. Starts after step 2 passes.
+
+Evidence, step 1 (2026-12-24): MSVC 19.51 built it with `/W4` and no source warnings; 498 KB
+executable with a static runtime; it stayed alive for 3 seconds with a 1.8 MB private set and an
+11.6 MB working set, flyout not yet opened. Nothing visual has been verified.
 
 ## Scope and order
 
