@@ -149,6 +149,14 @@ app::TrashResult Client::Delete(const std::string& job_id) {
   return out;
 }
 
+bool IsDefaultInstallDir(const std::filesystem::path& exe_dir,
+                         const std::filesystem::path& local_app_data) {
+  if (local_app_data.empty()) return false;
+  std::error_code ec;
+  // Compares the folders themselves, whatever the spelling; false when one does not exist.
+  return std::filesystem::equivalent(exe_dir, local_app_data / "Programs" / "tinto", ec) && !ec;
+}
+
 std::filesystem::path DataDir() {
   namespace fs = std::filesystem;
   // The same order as core's tinto::paths::home().

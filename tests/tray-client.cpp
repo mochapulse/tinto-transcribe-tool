@@ -179,6 +179,16 @@ void TestViews() {
                         9000 + kHandoffGraceMs)
             .phase == Phase::kDiarizing);
 
+  // Only the default install folder may use the icon GUID.
+  const auto root = fs::temp_directory_path() / "tinto-tray-client-install";
+  fs::create_directories(root / "Programs" / "tinto");
+  fs::create_directories(root / "elsewhere");
+  CHECK(IsDefaultInstallDir(root / "Programs" / "." / "tinto", root));
+  CHECK(!IsDefaultInstallDir(root / "elsewhere", root));
+  CHECK(!IsDefaultInstallDir(root / "Programs" / "tinto", root / "elsewhere"));
+  CHECK(!IsDefaultInstallDir(root / "Programs" / "tinto", {}));
+  fs::remove_all(root);
+
   // An unreadable job is never shown.
   JobSummary invalid;
   invalid.id = "broken";

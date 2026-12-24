@@ -34,8 +34,9 @@ constexpr UINT kInvokeMessage = WM_APP + 3;
 constexpr UINT kTrayId = 1;
 constexpr UINT_PTR kFrameTimer = 1;
 constexpr UINT kFrameMs = 33;
-// {714DA79D-6E6C-4096-80DE-CEF7BF6CEEA6}
-constexpr GUID kTrayGuid = {0x714da79d, 0x6e6c, 0x4096, {0x80, 0xde, 0xce, 0xf7, 0xbf, 0x6c, 0xee, 0xa6}};
+// {8A6947C0-3E1C-480A-9835-431DEB32FB5F}. Only the installed tray uses it (UsesIconGuid): Windows ties it to the path
+// that first registers it, so a test or development run must never do so.
+constexpr GUID kTrayGuid = {0x8a6947c0, 0x3e1c, 0x480a, {0x98, 0x35, 0x43, 0x1d, 0xeb, 0x32, 0xfb, 0x5f}};
 
 enum MenuId : int { kMenuRecord = 1, kMenuRename, kMenuFolder, kMenuDelete, kMenuQuit };
 
@@ -62,6 +63,15 @@ fs::path ExecutableDir() {
   std::wstring buffer(32768, L'\0');
   const DWORD length = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
   return fs::path(buffer.substr(0, length)).parent_path();
+}
+
+bool UsesIconGuid() {
+  wchar_t* local = nullptr;
+  std::size_t size = 0;
+  if (_wdupenv_s(&local, &size, L"LOCALAPPDATA") != 0 || !local) return false;
+  const fs::path app_data(local);
+  free(local);
+  return client::IsDefaultInstallDir(ExecutableDir(), app_data);
 }
 
 // The remembered theme lives with the other tinto data.
@@ -243,9 +253,10 @@ class Tray : public IAccessibleHost {
   }
 
   void AddTrayIcon() {
-    // Windows ties a GUID to the path of the executable that first used it; fall back to the
-    // window and ID for a copy installed elsewhere.
+    // Windows ties a GUID to the path of the executable that first used it; any other copy,
+    // or a refused GUID, uses the window and ID.
     for (const bool guid : {true, false}) {
+      if (guid && !UsesIconGuid()) continue;
       use_guid_ = guid;
       NOTIFYICONDATAW data = IconData();
       FillIcon(data);
@@ -704,7 +715,7 @@ class Tray : public IAccessibleHost {
   HICON icon_ = nullptr;  // tray
   HICON mark_ = nullptr;  // drawn in the panel
   UINT taskbar_created_ = 0;
-  bool use_guid_ = true;
+  bool use_guid_ = false;
   std::wstring tooltip_ = L"tinto";
   Painter painter_;
   PanelModel model_;

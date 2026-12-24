@@ -46,6 +46,10 @@ class Client {
   bool broken_ = false;
 };
 
+// True when `exe_dir` is install.ps1's default folder, <local app data>/Programs/tinto.
+bool IsDefaultInstallDir(const std::filesystem::path& exe_dir,
+                         const std::filesystem::path& local_app_data);
+
 // The data folder, resolved as the CLI does: TINTO_HOME, else <user profile>/.tinto.
 std::filesystem::path DataDir();
 std::filesystem::path JobDir(const std::string& job_id);

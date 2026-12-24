@@ -17,6 +17,9 @@ in the Windows ZIP next to `tinto.exe`; `install.ps1` adds it to the Start menu 
   Delete job (to the trash, restorable for 15 days with `tinto restore`) and Quit tinto tray.
 - The theme button cycles System, Light and Dark. The choice is kept in `~/.tinto/tray.ini`.
 
+Only the tray in the default install folder (`%LOCALAPPDATA%\Programs\tinto`) registers the icon
+GUID; other copies identify the icon by window and ID.
+
 Quit removes the icon and ends the tray's `tinto serve` children. Recording and processing keep
 running. The tray and the command line see the same jobs only when they use the same
 `TINTO_HOME`.
