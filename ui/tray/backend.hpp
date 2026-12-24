@@ -12,7 +12,9 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
+#include "tinto/app/alerts.hpp"
 #include "tinto/app/client.hpp"
 #include "tinto/app/job_view.hpp"
 
@@ -36,6 +38,7 @@ class Backend {
   Backend& operator=(const Backend&) = delete;
 
   Snapshot Get() const;
+  std::vector<app::Alert> TakeAlerts();  // completions and failures seen since the last call
   void SetWatched(bool watched);  // a watched backend polls every second, else every 5 seconds
   void ClearError();
 
@@ -61,6 +64,7 @@ class Backend {
   std::condition_variable wake_;
   std::deque<Command> commands_;
   Snapshot snapshot_;
+  std::vector<app::Alert> alerts_;
   client::Pending pending_ = client::Pending::kNone;
   std::string started_job_;  // the job a pending start created
   std::chrono::steady_clock::time_point pending_since_;

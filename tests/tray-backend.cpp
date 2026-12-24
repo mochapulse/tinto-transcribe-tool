@@ -65,6 +65,9 @@ int wmain(int argc, wchar_t** argv) {
       return backend.Get().view.phase == Phase::kReady && backend.Get().view.stages[2].complete;
     }));
     CHECK(backend.Get().recorded_seconds > 0.0 && backend.Get().error.empty());
+    const auto alerts = backend.TakeAlerts();
+    CHECK(alerts.size() == 1 && alerts[0].title == "tinto: job complete");
+    CHECK(backend.TakeAlerts().empty());
     backend.Rename(job, "Weekly sync");
     CHECK(Wait([&] { return backend.Get().view.name == "Weekly sync"; }));
     backend.Rename(job, " ");
