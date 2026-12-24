@@ -35,7 +35,7 @@ std::string Stage(const CudaPin& pin, const fs::path& downloads, const fs::path&
     fs::remove_all(scratch);
     fs::create_directories(scratch);
     if (!ExtractArchiveMembers(downloads / archive.download.name, members, scratch))
-      return "could not extract " + archive.download.name + " (tar is required)";
+      return "could not extract " + archive.download.name + " (tar is required, with xz on Linux)";
     for (const auto& member : archive.members) {
       // The extraction drops the archive root directory.
       const auto source = scratch / fs::u8path(member.path.substr(member.path.find('/') + 1));

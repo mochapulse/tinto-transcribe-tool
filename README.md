@@ -123,11 +123,9 @@ The staged directory contains the executable and any required runtime libraries.
 Run its `tinto init` to prepare the local profile and models. Omit the
 diarization option for a build without speaker labeling.
 
-For CUDA builds, CI adds `-DBUILD_SHARED_LIBS=ON -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON
--DGGML_CUDA=ON` and points CMake at CUDA 13.1 Update 1. Use the Visual Studio 2022 C++ toolchain
-on Windows and a host compiler from NVIDIA's supported range on Linux. With C++17 enabled, the
-CI configuration sets `CMAKE_CUDA_ARCHITECTURES` to `75;80;86;89;90;100;120`.
-[Package build configurations](.github/workflows/ci.yml) ·
+CI does not build CUDA. To build the `ggml-cuda` backend, see
+[`docs/cuda-addon.md`](docs/cuda-addon.md). Use the Visual Studio 2022 C++ toolchain on Windows and a
+host compiler from NVIDIA's supported range on Linux.
 [NVIDIA's Windows compiler guide](https://docs.nvidia.com/cuda/archive/13.1.1/cuda-installation-guide-microsoft-windows/index.html#system-requirements) ·
 [NVIDIA's Linux compiler guide](https://docs.nvidia.com/cuda/archive/13.1.1/cuda-installation-guide-linux/index.html#host-compiler-support-policy)
 

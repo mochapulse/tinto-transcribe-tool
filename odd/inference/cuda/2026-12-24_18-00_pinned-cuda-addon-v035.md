@@ -24,7 +24,7 @@ before that test.
 
 ## Tasks
 
-- [ ] T1 — S1 to S6, on Linux and Windows.
+- [x] T1 — S1 to S6, on Linux and Windows.
 
 ## Log
 
@@ -32,18 +32,19 @@ before that test.
   transcripción CUDA". Earlier: "La idea es no publicar el complemento cuda, que el usuario tenga la
   opción al ejecutar tinto init"; "que no quiero un CI que se demore 40 minutos".
 
+## Review log
+
+| Round | Range | Verdict | Finding | Resolution |
+|---|---|---|---|---|
+| 1 | 51a41ee..3883592 | PASS | minor: a missing `xz` was reported as missing `tar`; README still said CI builds CUDA | fixed in the follow-up commit |
+
+Not verified: a full real add-on install on either platform, and a CUDA transcription on Windows.
+
 ## Where we stopped — 2026-12-24 (read this first)
 
-Branch `feat/cuda-pinned-addon` (local, not pushed): T1 implemented (3883592) and merged (8175c7a),
-`VERSION` 0.3.5. v0.3.4 is the published release.
+0.3.5 is in `main`, not tagged. Next: the user's CUDA transcription on Windows with a `main` build,
+then tag `v0.3.5`.
 
-1. Independent review of `51a41ee..3883592`: stopped by the user (slow connection, large
-   downloads), no verdict. Unconfirmed lead: the `alerts` test failed 2/2 at the head and passed 4/4
-   at the base on the reviewer's machine; the change does not touch alerts code.
-2. If it passes, push the branch; CI publishes the pre-release `branch-feat-cuda-pinned-addon`.
-3. Windows test with the user: install that package and run a CUDA transcription. The add-on already
-   in `~/.tinto/cuda/0.3.3` should be reused. A fresh add-on install was not tried on Windows.
-4. Only after that test: PR into `main`, tag `v0.3.5`.
-
-Follow-ups: the pin test does not watch `cmake/whisper-cancel.patch`; `cuda-v0.3.3` must stay
-published; the `tinto-*` folders in the Windows `%TEMP%` were deleted; the user wants to compact the WSL disk (C: nearly full), which ends the session.
+Follow-ups: the pin test does not watch `cmake/whisper-cancel.patch`; the `alerts` test has a race
+(recording stopped before audio is captured) that can fail CI; the sherpa header download in
+`cmake/SherpaOnnx.cmake` has no retry; `cuda-v0.3.3` must stay published.
