@@ -154,8 +154,12 @@ std::filesystem::path DataDir() {
   // The same order as core's tinto::paths::home().
 #ifdef _WIN32
   const auto env = [](const wchar_t* name) -> fs::path {
-    const wchar_t* value = _wgetenv(name);
-    return value ? fs::path(value) : fs::path();
+    wchar_t* value = nullptr;
+    std::size_t size = 0;
+    if (_wdupenv_s(&value, &size, name) != 0 || !value) return {};
+    fs::path path(value);
+    free(value);
+    return path;
   };
   if (auto home = env(L"TINTO_HOME"); !home.empty()) return home;
   auto user = env(L"HOME");

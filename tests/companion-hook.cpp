@@ -85,27 +85,18 @@ int main(int argc, char** argv) {
 
   const auto foreground = app.Record(request);
   CHECK(foreground.outcome.ok() && foreground.recorded && started == 1);
-  request.process = true;
-  CHECK(app.Record(request).outcome.ok() && started == 2);
 
   // The detached worker inherits the job from the command that launched it, which already
   // started the companion.
   RecordRequest create;
   create.foreground = true;
   const auto pending = app.Record(create);
-  CHECK(started == 3 && pending.outcome.ok());
+  CHECK(started == 2 && pending.outcome.ok());
   SetEnvVar("TINTO_RECORD_JOB", pending.job_id);
   RecordRequest worker;
   worker.foreground = true;
   const auto adopted = app.Record(worker);
-  CHECK(adopted.outcome.ok() && adopted.job_id == pending.job_id && started == 3);
-
-  // A detached launch starts it once, after the worker is launched.
-  RecordRequest detached;
-  const auto launched = app.Record(detached);
-  CHECK(launched.outcome.ok() && launched.launch != LaunchState::kNone && started == 4);
-  CHECK(app.Status({launched.job_id}).job.auto_process == false);
-  CHECK(ToJson(app.Status({launched.job_id})).find(R"("auto_process":false)") != std::string::npos);
+  CHECK(adopted.outcome.ok() && adopted.job_id == pending.job_id && started == 2);
 
   // A companion that fails to start changes nothing.
   auto throwing = make(argv[2]);
@@ -118,10 +109,32 @@ int main(int argc, char** argv) {
 
   // No worker to launch: the request fails and the companion is not started.
   App broken(make({}));
-  CHECK(!broken.Record({}).outcome.ok() && started == 4);
+  CHECK(!broken.Record({}).outcome.ok() && started == 2);
 
-  // Let the detached fake worker finish its launch before the folder goes away.
+  // A detached launch starts it once, after the worker is launched.
+  RecordRequest detached;
+  const auto launched = app.Record(detached);
+  CHECK(launched.outcome.ok() && launched.launch != LaunchState::kNone && started == 3);
+  CHECK(app.Status({launched.job_id}).job.auto_process == false);
+  CHECK(ToJson(app.Status({launched.job_id})).find(R"("auto_process":false)") != std::string::npos);
+
+  // Stop the detached recording (on Windows it has published itself by now; elsewhere the
+  // fork may still be starting).
+  bool stopped = false;
+  for (int i = 0; i < 100 && !stopped; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    stopped = app.StopStage({launched.job_id, Stage::kRecord}).outcome.ok();
+  }
+  CHECK(stopped);
+
+  // With automatic processing too. Last: it launches a transcription worker, whose fork can hold
+  // the recording lock for a moment.
+  request = {};
+  request.foreground = true;
+  request.process = true;
+  CHECK(app.Record(request).outcome.ok() && started == 4);
   std::this_thread::sleep_for(std::chrono::seconds(1));
+
   if (g_failures) {
     std::cerr << g_failures << " check(s) failed\n";
     return 1;
