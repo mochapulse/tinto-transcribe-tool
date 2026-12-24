@@ -26,6 +26,10 @@ $env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'Us
 $prefix = Join-Path $Scratch 'prefix'
 $aliasPrefix = Join-Path $Scratch 'prefix junction'
 $env:TINTO_HOME = Join-Path $Scratch 'home'
+# The Start menu shortcut goes under this scratch folder, not the user's.
+$env:APPDATA = Join-Path $Scratch 'appdata'
+$shortcut = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\tinto.lnk'
+function Get-ShortcutTarget { (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut).TargetPath }
 $savedSkip = $env:TINTO_SKIP_OS_CHECK
 Remove-Item Env:TINTO_SKIP_OS_CHECK -ErrorAction SilentlyContinue
 foreach ($name in 'TINTO_PREFIX', 'TINTO_UPDATE', 'TINTO_UNINSTALL', 'TINTO_BRANCH', 'TINTO_RELEASE', 'TINTO_MINIMAL') {
@@ -105,7 +109,7 @@ try {
     if ($savedSkip -eq '1') { $env:TINTO_SKIP_OS_CHECK = '1' }
 
     $oldZip = New-TestPackage 'old' @('licenses\OLD-LICENSE', 'lib\libold.dll', 'old-only.txt', 'bench-table.json')
-    $newZip = New-TestPackage 'new' @('licenses\NEW-LICENSE', 'bench-table.json')
+    $newZip = New-TestPackage 'new' @('licenses\NEW-LICENSE', 'bench-table.json', 'tinto-tray.exe')
 
     # Absence of any UI-less option.
     $source = Get-Content -LiteralPath $Installer -Raw
@@ -120,6 +124,7 @@ try {
     foreach ($f in 'tinto.exe', 'licenses\OLD-LICENSE', 'lib\libold.dll', 'old-only.txt', 'bench-table.json') {
         if (-not (Test-Path -LiteralPath (Join-Path $installDir $f))) { Fail "old install is missing $f" }
     }
+    if (Test-Path -LiteralPath $shortcut) { Fail 'a package without the tray created a shortcut' }
     $profile = Join-Path $env:TINTO_HOME 'profile.json'
     if (-not (Test-Path -LiteralPath $profile)) { Fail 'init did not write the profile' }
 
@@ -196,7 +201,8 @@ try {
         if (Test-Path -LiteralPath (Join-Path $installDir $f)) { Fail "update left $f of the old version behind" }
     }
     $files = (Get-ChildItem -LiteralPath $installDir -Recurse -File | ForEach-Object { $_.FullName.Substring($installDir.Length + 1) } | Sort-Object) -join ' '
-    $expected = (@('bench-table.json', 'licenses\NEW-LICENSE', 'tinto.exe') + @(Get-ChildItem -LiteralPath (Split-Path $Tinto) -File | Where-Object { $_.Extension -in '.dll', '.manifest' } | ForEach-Object Name) | Sort-Object) -join ' '
+    if ((Get-ShortcutTarget) -ne (Join-Path $installDir 'tinto-tray.exe')) { Fail "the Start menu shortcut does not start the installed tray: $(Get-ShortcutTarget)" }
+    $expected = (@('bench-table.json', 'licenses\NEW-LICENSE', 'tinto-tray.exe', 'tinto.exe') + @(Get-ChildItem -LiteralPath (Split-Path $Tinto) -File | Where-Object { $_.Extension -in '.dll', '.manifest' } | ForEach-Object Name) | Sort-Object) -join ' '
     if ($files -ne $expected) { Fail "the install does not hold exactly the new package: $files (expected $expected)" }
     if ((Get-Content -LiteralPath (Join-Path $installDir 'bench-table.json') -Raw).Trim() -ne 'new') { Fail 'the update did not replace the bench table' }
     if ((Get-DataHash) -ne $before) { Fail 'the data folder changed during the update' }
@@ -205,9 +211,28 @@ try {
     $r = Invoke-Installer @('-Uninstall', '-Prefix', $aliasPrefix)
     if ($r.Code -ne 0) { Fail "uninstall failed: $($r.Output)" }
     if (Test-Path -LiteralPath $installDir) { Fail 'uninstall left files behind' }
+    if (Test-Path -LiteralPath $shortcut) { Fail 'uninstall left the Start menu shortcut behind' }
     if ((Get-DataHash) -ne $before) { Fail 'the data folder changed during the uninstall' }
     $r = Invoke-Installer @('-Uninstall', '-Prefix', $prefix)
     if ($r.Code -ne 0 -or $r.Output -notmatch 'no tinto installation') { Fail 'a second uninstall is not a clean no-op' }
+
+    # A prefix with spaces and characters outside the system code page: install, upgrade, uninstall.
+    $unicodePrefix = Join-Path $Scratch ('pr' + [char]0xE9 + 'fix ' + [char]0x65E5 + [char]0x672C)
+    $unicodeTray = Join-Path $unicodePrefix 'tinto\tinto-tray.exe'
+    foreach ($attempt in 1, 2) {
+        $r = Invoke-Installer @('-Minimal', '-Prefix', $unicodePrefix, '-Package', $newZip)
+        if ($r.Code -ne 0) { Fail "install into a non-ASCII prefix failed: $($r.Output)" }
+    }
+    if (-not (Test-Path -LiteralPath $shortcut) -or -not (Test-Path -LiteralPath $unicodeTray)) {
+        Fail 'no shortcut or tray in the non-ASCII prefix'
+    }
+    # Uninstalling another prefix keeps this shortcut.
+    $r = Invoke-Installer @('-Uninstall', '-Prefix', $prefix)
+    if ($r.Code -ne 0 -or -not (Test-Path -LiteralPath $shortcut)) { Fail "another prefix removed the shortcut: $($r.Output)" }
+    $r = Invoke-Installer @('-Uninstall', '-Prefix', $unicodePrefix)
+    if ($r.Code -ne 0 -or (Test-Path -LiteralPath $shortcut) -or (Test-Path -LiteralPath (Join-Path $unicodePrefix 'tinto'))) {
+        Fail "uninstall from a non-ASCII prefix left something behind: $($r.Output)"
+    }
 
     # Uninstall removes the whole folder even when tinto.exe is missing, and keeps the data.
     New-Item -ItemType Directory -Path (Join-Path $installDir 'lib') -Force | Out-Null

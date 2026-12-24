@@ -88,6 +88,8 @@ Use `tinto health` to check your models and audio devices.
 | `--update` | `-Update` | Install the latest release only if newer |
 | `--uninstall` | `-Uninstall` | Remove tinto; `~/.tinto` is kept |
 
+On Windows, quit the tray from its menu before an update or uninstall.
+
 Upgrades replace the install and never migrate data. An install or update first removes every
 file of the installed version (the `tinto` folder: binaries, libraries and licences, and the
 command link or PATH entry), then installs the new one; there is no UI-less install. Your data
@@ -231,7 +233,15 @@ can still record. To override the defaults:
 On Windows, a recording also shares a live signal of each source in memory, so that a viewer can
 draw its waveform. No audio leaves the machine; see [docs/live-signal.md](docs/live-signal.md).
 
-**CLI only for now; a UI will come later, reusing the same core.**
+## Windows tray
+
+The Windows package includes `tinto-tray.exe`, a notification-area icon with a Quick capture
+panel: start and stop, the live signal, the stages, and rename, open folder and delete for the
+shown job. Open it from the Start menu (**tinto**); a `tinto record` also starts it when it is not
+running. Closing it leaves recordings and processing running. See
+[ui/tray/README.md](ui/tray/README.md).
+
+The CLI has every feature; the tray drives the same jobs through `tinto serve`.
 
 ## Speaker labels
 
