@@ -46,7 +46,57 @@ bool GetString(const json& j, const char* key, std::string& out) {
   out = it->get<std::string>();
   return true;
 }
+
+// Decode the UTF-8 sequence at `at` and advance past it. False on a truncated, overlong,
+// surrogate or out-of-range sequence.
+bool NextCodePoint(const std::string& text, std::size_t& at, char32_t& code) {
+  const auto lead = static_cast<unsigned char>(text[at++]);
+  if (lead < 0x80) {
+    code = lead;
+    return true;
+  }
+  const int extra = lead >= 0xF0 && lead <= 0xF4 ? 3
+                    : (lead & 0xF0) == 0xE0      ? 2
+                    : lead >= 0xC2 && lead <= 0xDF ? 1
+                                                   : 0;
+  if (extra == 0 || at + extra > text.size()) return false;
+  code = lead & (0x3F >> extra);
+  for (int i = 0; i < extra; ++i) {
+    const auto next = static_cast<unsigned char>(text[at++]);
+    if ((next & 0xC0) != 0x80) return false;
+    code = (code << 6) | (next & 0x3F);
+  }
+  const char32_t smallest = extra == 1 ? 0x80 : extra == 2 ? 0x800 : 0x10000;
+  return code >= smallest && code <= 0x10FFFF && !(code >= 0xD800 && code <= 0xDFFF);
+}
+
+// C0, DEL, C1 and the line and paragraph separators, which would break a one-line display.
+bool IsControl(char32_t c) {
+  return c < 0x20 || (c >= 0x7F && c <= 0x9F) || c == 0x2028 || c == 0x2029;
+}
+
+// The Unicode space separators; the other white space characters are control characters.
+bool IsSpace(char32_t c) {
+  return c == 0x20 || c == 0xA0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200A) || c == 0x202F ||
+         c == 0x205F || c == 0x3000;
+}
 }  // namespace
+
+std::string JobNameError(const std::string& name) {
+  std::size_t length = 0;
+  bool blank = true;
+  for (std::size_t at = 0; at < name.size(); ++length) {
+    char32_t code = 0;
+    if (!NextCodePoint(name, at, code)) return "name must be valid UTF-8";
+    if (IsControl(code)) return "name must not contain control characters";
+    if (!IsSpace(code)) blank = false;
+  }
+  if (blank) return "name must not be empty or blank";
+  if (length > kMaxJobNameLength) {
+    return "name is longer than " + std::to_string(kMaxJobNameLength) + " characters";
+  }
+  return {};
+}
 
 const char* ToString(Stage stage) { return kStageNames[static_cast<int>(stage)]; }
 const char* ToString(JobState state) { return kStateNames[static_cast<int>(state)]; }
@@ -108,16 +158,17 @@ bool TransitionStage(Job& job, Stage s, JobState to, const std::string& error) {
 std::string ToJson(const Job& job) {
   json stages = json::object();
   for (Stage s : kAllStages) stages[ToString(s)] = StageToJson(job.stage(s));
-  const json doc = {{"version", job.version},
-                    {"tinto_version", job.tinto_version},
-                    {"id", job.id},
-                    {"created", job.created},
-                    {"config", job.config_snapshot},
-                    {"committed_frames", job.committed_frames},
-                    {"models",
-                     {{"transcription", job.transcription_model},
-                      {"diarization", job.diarization_model}}},
-                    {"stages", stages}};
+  json doc = {{"version", job.version},
+              {"tinto_version", job.tinto_version},
+              {"id", job.id},
+              {"created", job.created},
+              {"config", job.config_snapshot},
+              {"committed_frames", job.committed_frames},
+              {"models",
+               {{"transcription", job.transcription_model},
+                {"diarization", job.diarization_model}}},
+              {"stages", stages}};
+  if (!job.name.empty()) doc["name"] = job.name;
   return doc.dump(2) + "\n";
 }
 
@@ -138,6 +189,8 @@ std::optional<Job> FromJson(const std::string& text) {
       !GetString(doc, "config", job.config_snapshot)) {
     return std::nullopt;
   }
+  // Optional: jobs created without a name, or by an earlier version, do not have it.
+  if (doc.contains("name") && !GetString(doc, "name", job.name)) return std::nullopt;
   const auto frames = doc.find("committed_frames");
   if (frames == doc.end() || !frames->is_number_unsigned()) return std::nullopt;
   job.committed_frames = frames->get<std::uint64_t>();

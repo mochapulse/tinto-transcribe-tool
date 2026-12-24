@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -21,6 +22,14 @@ inline constexpr std::array<JobState, 5> kAllJobStates = {
 
 // Current on-disk format version written into job.json.
 inline constexpr int kJobFormatVersion = 1;
+
+// Longest job name, in Unicode code points.
+inline constexpr std::size_t kMaxJobNameLength = 120;
+
+// Why `name` cannot be a job name, or an empty string when it can. A name is valid UTF-8 of
+// at most kMaxJobNameLength code points, not blank and without control characters. It is
+// display text only, never a path or an identifier.
+std::string JobNameError(const std::string& name);
 
 const char* ToString(Stage stage);
 const char* ToString(JobState state);
@@ -53,6 +62,7 @@ struct Job {
   std::uint64_t committed_frames = 0;  // record's committed-frames watermark
   std::string transcription_model;   // may be empty
   std::string diarization_model;     // may be empty
+  std::string name;                  // optional display name; empty means unnamed
   StageStatus record;
   StageStatus transcribe;
   StageStatus diarize;

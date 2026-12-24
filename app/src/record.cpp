@@ -29,6 +29,13 @@ RecordResult App::Record(const RecordRequest& request, const Progress& progress)
     result.outcome = Usage("record: " + invalid);
     return result;
   }
+  if (request.name) {
+    if (const auto invalid = tinto::JobNameError(*request.name); !invalid.empty()) {
+      RecordResult result;
+      result.outcome = Usage("record: " + invalid);
+      return result;
+    }
+  }
   return RecordJob(request, progress);
 }
 
@@ -74,10 +81,18 @@ RecordResult App::RecordJob(const RecordRequest& request, const Progress& progre
     nlohmann::json config{{"source", ToString(request.source)}};
     if (request.process) config["auto_process"] = true;
     job.config_snapshot = config.dump();
+    job.name = request.name.value_or("");
     if (!tinto::jobs::CreateJob(job)) {
       return fail("record: cannot create a job under " + tinto::jobs::JobsDir().string());
     }
     if (progress.job_created) progress.job_created(job.id);
+  }
+  if (adopted && request.name) {
+    if (!tinto::jobs::UpdateJob(job.id, [&](tinto::Job& existing) {
+          if (existing.record.state != tinto::JobState::kPending) return false;
+          existing.name = job.name = *request.name;
+          return true;
+        })) return fail("record: could not name job " + job.id);
   }
   if (adopted && request.process && !internal::AutomaticProcessing(job)) {
     if (!tinto::jobs::UpdateJob(job.id, [&](tinto::Job& existing) {

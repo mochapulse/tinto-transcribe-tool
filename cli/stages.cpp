@@ -1,4 +1,4 @@
-// jobs, status, start, resume, stop and align: argv in, text out.
+// jobs, status, rename, start, resume, stop and align: argv in, text out.
 #include <algorithm>
 #include <charconv>
 #include <cstdio>
@@ -177,6 +177,11 @@ int Jobs(tinto::app::App& app, const std::vector<std::string>& args, bool json) 
     return 0;
   }
   std::vector<std::vector<std::string>> rows = {{"ID", "CREATED", "RECORD", "TRANSCRIBE", "DIARIZE"}};
+  // The name column appears only when some job has one. It is last so that no padding
+  // depends on the display width of Unicode text.
+  const bool named = std::any_of(result.jobs.begin(), result.jobs.end(),
+                                 [](const auto& job) { return !job.name.empty(); });
+  if (named) rows[0].push_back("NAME");
   for (const auto& job : result.jobs) {
     if (!job.valid) {
       rows.push_back({job.id, "?", "invalid job.json", "", ""});
@@ -186,6 +191,7 @@ int Jobs(tinto::app::App& app, const std::vector<std::string>& args, bool json) 
                     Cell(job.stage(Stage::kRecord), Stage::kRecord),
                     Cell(job.stage(Stage::kTranscribe), Stage::kTranscribe),
                     Cell(job.stage(Stage::kDiarize), Stage::kDiarize)});
+    if (!job.name.empty()) rows.back().push_back(job.name);
   }
   std::vector<std::size_t> width(5, 0);
   for (const auto& row : rows) {
@@ -193,9 +199,9 @@ int Jobs(tinto::app::App& app, const std::vector<std::string>& args, bool json) 
   }
   for (const auto& row : rows) {
     std::string line;
-    for (std::size_t i = 0; i < 5; ++i) {
+    for (std::size_t i = 0; i < row.size(); ++i) {
       line += row[i];
-      if (i + 1 < 5) line += std::string(width[i] - row[i].size() + 2, ' ');
+      if (i + 1 < row.size()) line += std::string(width[i] - row[i].size() + 2, ' ');
     }
     while (!line.empty() && line.back() == ' ') line.pop_back();
     std::cout << line << "\n";
@@ -217,8 +223,9 @@ int Status(tinto::app::App& app, const std::vector<std::string>& args, bool json
   const auto& job = result.job;
   char seconds[32];
   std::snprintf(seconds, sizeof seconds, "%.1f", result.committed_seconds);
-  std::cout << "job " << job.id << "\n"
-            << "  created   : " << (job.created_local.empty() ? job.created : job.created_local) << "\n"
+  std::cout << "job " << job.id << "\n";
+  if (!job.name.empty()) std::cout << "  name      : " << job.name << "\n";
+  std::cout << "  created   : " << (job.created_local.empty() ? job.created : job.created_local) << "\n"
             << "  audio     : " << seconds << " s of speech committed\n";
   for (const Stage stage : tinto::app::kAllStages) {
     const auto& v = job.stage(stage);
@@ -238,6 +245,43 @@ int Status(tinto::app::App& app, const std::vector<std::string>& args, bool json
     }
     std::cout << "\n";
   }
+  return 0;
+}
+
+int Rename(tinto::app::App& app, const std::vector<std::string>& args, bool json) {
+  tinto::app::RenameRequest request;
+  bool has_name = false;
+  std::string error;
+  for (std::size_t i = 0; i < args.size() && error.empty(); ++i) {
+    const std::string& a = args[i];
+    if (a == "--name") {
+      if (i + 1 >= args.size()) {
+        error = "missing value for " + a;
+      } else {
+        request.name = args[++i];
+        has_name = true;
+      }
+    } else if (!a.empty() && a[0] == '-') {
+      error = "unknown option: " + a;
+    } else if (request.job_id.empty()) {
+      request.job_id = a;
+    } else {
+      error = "unexpected argument: " + a;
+    }
+  }
+  if (error.empty() && request.job_id.empty()) error = "missing job ID";
+  if (error.empty() && !has_name) error = "missing --name";
+  if (!error.empty()) {
+    std::cerr << "rename: " << error << "\n";
+    return 2;
+  }
+  const auto result = app.Rename(request);
+  if (json) {
+    std::cout << tinto::app::ToJson(result) << "\n";
+    return Finish(result.outcome);
+  }
+  if (!result.outcome.ok()) return Finish(result.outcome);
+  std::cout << "rename: job " << result.job_id << " is now named \"" << result.name << "\"\n";
   return 0;
 }
 

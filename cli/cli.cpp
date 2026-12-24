@@ -48,7 +48,7 @@ int Run(const std::vector<std::string>& args, tinto::app::App& app) {
   const bool has_result = command == "init" || command == "calibrate" || command == "record" ||
                           command == "jobs" || command == "status" || command == "start" ||
                           command == "resume" || command == "stop" || command == "align" ||
-                          command == "health" || command == "doctor";
+                          command == "health" || command == "doctor" || command == "rename";
   if (has_result) {
     const auto end = std::remove(rest.begin(), rest.end(), "--json");
     json = end != rest.end();
@@ -63,6 +63,8 @@ int Run(const std::vector<std::string>& args, tinto::app::App& app) {
     return Jobs(app, rest, json);
   } else if (command == "status") {
     return Status(app, rest, json);
+  } else if (command == "rename") {
+    return Rename(app, rest, json);
   } else if (command == "start") {
     return Start(app, rest, json);
   } else if (command == "resume") {

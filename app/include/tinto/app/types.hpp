@@ -60,6 +60,7 @@ struct JobSummary {
   std::string id;
   std::string created;
   bool valid = true;  // false when job.json cannot be read
+  std::string name;   // optional display name; empty means unnamed
   std::array<StageView, 3> stages;
   std::string created_local;  // Human presentation; JSON keeps the stored UTC instant.
   const StageView& stage(Stage s) const { return stages[static_cast<std::size_t>(s)]; }
@@ -82,6 +83,18 @@ struct StatusResult {
   double committed_seconds = 0.0;
 };
 
+// Sets or changes a job's display name. Nothing else of the job changes.
+struct RenameRequest {
+  std::string job_id;
+  std::string name;  // UTF-8, at most 120 code points, not blank, no control characters
+};
+
+struct RenameResult {
+  Outcome outcome;
+  std::string job_id;  // set on success
+  std::string name;    // set on success
+};
+
 // ---- record / stages --------------------------------------------------------------
 
 enum class LaunchState { kNone, kStarted, kStarting };
@@ -92,6 +105,7 @@ struct RecordRequest {
   bool foreground = false;   // record in this process instead of a detached worker
   std::string job_id;        // an existing pending job to record into; empty creates one
   bool process = false;      // start transcription with capture, then diarize
+  std::optional<std::string> name;  // display name; same rules as RenameRequest::name
 };
 
 struct RecordResult {

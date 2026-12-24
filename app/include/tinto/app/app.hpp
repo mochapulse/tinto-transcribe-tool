@@ -32,6 +32,7 @@ class App {
 
   JobsResult ListJobs();
   StatusResult Status(const StatusRequest& request);
+  RenameResult Rename(const RenameRequest& request);
 
   // `start` runs a pending or complete stage, `resume` a paused or failed one. Unless
   // `request.foreground` the stage runs in a detached worker (the sibling `tinto`).

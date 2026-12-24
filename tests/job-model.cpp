@@ -130,6 +130,46 @@ int main() {
   bad.replace(bad.find("12.5"), 4, "112.5");
   Check(!tinto::FromJson(bad), "percent > 100 rejected");
 
+  // The optional name: absent means unnamed (older jobs), present round trips without a
+  // format bump.
+  Check(text.find("\"name\"") == std::string::npos, "unnamed job writes no name field");
+  Check(back && back->name.empty(), "a job without name is unnamed");
+  job.name = "Reunión \"A\" 会議";
+  const auto named = tinto::FromJson(tinto::ToJson(job));
+  Check(named && named->name == job.name, "name kept");
+  Check(named && named->version == 1, "a name does not bump the format version");
+  bad = tinto::ToJson(job);
+  const auto name_at = bad.find("\"name\": ") + 8;
+  bad.replace(name_at, bad.find('\n', name_at) - name_at, "7,");
+  Check(!tinto::FromJson(bad), "non-string name rejected");
+
+  // Name validation.
+  const auto valid = [](const std::string& name) { return tinto::JobNameError(name).empty(); };
+  const auto repeat = [](const std::string& piece, int n) {
+    std::string out;
+    for (int i = 0; i < n; ++i) out += piece;
+    return out;
+  };
+  Check(valid("a") && valid("Project meeting") && valid(" padded ") && valid("..") &&
+            valid("a/b\\c") && valid("Reunión 会議 \xF0\x9F\x8E\x99"),
+        "plain Unicode text accepted");
+  Check(valid(repeat("x", 120)) && valid(repeat("\xF0\x9F\x8E\x99", 120)),
+        "120 code points accepted, whatever their byte length");
+  Check(!valid(repeat("x", 121)) && !valid(repeat("é", 121)), "121 code points rejected");
+  for (const char* blank : {"", " ", "   ", "\xC2\xA0", "\xE3\x80\x80", "\xE2\x80\x83 "}) {
+    Check(!valid(blank), std::string("blank rejected: '") + blank + "'");
+  }
+  for (const std::string control : {std::string(1, '\0'), std::string("\n"), std::string("\t"),
+                                    std::string("\x1b"), std::string("\x7f"),
+                                    std::string("\xC2\x85"), std::string("\xC2\x9F"),
+                                    std::string("\xE2\x80\xA8"), std::string("\xE2\x80\xA9")}) {
+    Check(!valid("a" + control + "b"), "control character rejected");
+  }
+  for (const char* broken : {"\xff", "a\x80", "\xc3", "\xc0\xaf", "\xe0\x80\x80",
+                             "\xed\xa0\x80", "\xf4\x90\x80\x80", "\xe2\x28\xa1"}) {
+    Check(!valid(broken), "invalid UTF-8 rejected");
+  }
+
   if (failures != 0) return 1;
   std::cout << "job-model ok\n";
   return 0;
