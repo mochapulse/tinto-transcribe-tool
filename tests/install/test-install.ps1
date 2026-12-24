@@ -201,7 +201,8 @@ try {
         if (Test-Path -LiteralPath (Join-Path $installDir $f)) { Fail "update left $f of the old version behind" }
     }
     $files = (Get-ChildItem -LiteralPath $installDir -Recurse -File | ForEach-Object { $_.FullName.Substring($installDir.Length + 1) } | Sort-Object) -join ' '
-    if ((Get-ShortcutTarget) -ne (Join-Path $installDir 'tinto-tray.exe')) { Fail "the Start menu shortcut does not start the installed tray: $(Get-ShortcutTarget)" }
+    # The shortcut, like the PATH entry, keeps the prefix as the user gave it, not the junction's target.
+    if ((Get-ShortcutTarget) -ne (Join-Path $aliasPrefix 'tinto\tinto-tray.exe')) { Fail "the Start menu shortcut does not start the installed tray: $(Get-ShortcutTarget)" }
     $expected = (@('bench-table.json', 'licenses\NEW-LICENSE', 'tinto-tray.exe', 'tinto.exe') + @(Get-ChildItem -LiteralPath (Split-Path $Tinto) -File | Where-Object { $_.Extension -in '.dll', '.manifest' } | ForEach-Object Name) | Sort-Object) -join ' '
     if ($files -ne $expected) { Fail "the install does not hold exactly the new package: $files (expected $expected)" }
     if ((Get-Content -LiteralPath (Join-Path $installDir 'bench-table.json') -Raw).Trim() -ne 'new') { Fail 'the update did not replace the bench table' }
