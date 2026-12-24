@@ -2,6 +2,7 @@
 // The product services: real models and the real capture pipeline.
 #include "tinto/app/real_services.hpp"
 
+#include <iostream>
 #include <filesystem>
 #include <utility>
 
@@ -153,6 +154,14 @@ Services MakeRealServices(CaptureFactory capture, std::function<bool()> source_f
   };
   services.models = std::make_shared<RealModels>();
   services.recorder = std::make_shared<RealRecorder>(std::move(capture), std::move(source_finished));
+#ifdef __linux__
+  services.notify = [](const Alert& alert) {
+    std::string error;
+    if (!SendDesktopNotification(alert, std::chrono::seconds(3), error)) {
+      std::cerr << "notification not delivered: " << error << '\n';
+    }
+  };
+#endif
   return services;
 }
 

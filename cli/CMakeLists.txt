@@ -20,6 +20,11 @@ else()
   target_compile_options(tinto PRIVATE -Wall -Wextra)
 endif()
 install(TARGETS tinto RUNTIME DESTINATION . COMPONENT TintoRuntime)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  # The icon of the desktop notifications, looked up next to the executable.
+  install(FILES "${PROJECT_SOURCE_DIR}/src/branding/linux/tinto.png" DESTINATION .
+    COMPONENT TintoRuntime)
+endif()
 if(TINTO_WITH_WHISPER AND GGML_BACKEND_DL)
   set(ggml_library_dir lib)
   if(WIN32)

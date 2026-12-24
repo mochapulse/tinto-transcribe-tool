@@ -1,5 +1,6 @@
 #include "fake_services.hpp"
 
+#include <fstream>
 #include <chrono>
 #include <cstdlib>
 #include <thread>
@@ -122,6 +123,13 @@ Services MakeFakeServices() {
   Services services;
   services.models = std::make_shared<FakeModels>();
   services.recorder = std::make_shared<FakeRecorder>();
+  // Alerts go to a file the tests read, never to the desktop.
+  if (const char* file = std::getenv("TINTO_TEST_ALERTS")) {
+    services.notify = [path = std::string(file)](const tinto::app::Alert& alert) {
+      std::ofstream out(path, std::ios::app | std::ios::binary);
+      out << alert.title << '|' << alert.body << '\n';
+    };
+  }
   return services;
 }
 

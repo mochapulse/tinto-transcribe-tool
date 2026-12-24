@@ -65,6 +65,10 @@ class App {
   StageResult RunWorker(const char* verb, const StageRequest& request, const ResolvedModel& model);
   RecordResult RecordJob(const RecordRequest& request, const Progress& progress);
   void StartCompanion();
+  // After a worker's stage ended: announces its failure, or the completion of the whole job.
+  void AlertStageEnd(const std::string& job_id, Stage stage);
+  // Records that an automatic stage could not be launched, and announces it.
+  void ReportLaunchFailure(const std::string& job_id, Stage stage, const Outcome& outcome);
 
   Services services_;
 };
