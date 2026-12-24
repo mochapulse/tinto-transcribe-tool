@@ -38,6 +38,8 @@ int main(int argc, char** argv) {
   std::vector<std::string> args(argv + 1, argv + argc);
   auto services = tinto::testsupport::MakeFakeServices();
   services.worker_executable = SelfPath(argv[0]);
+  // Like the product: the companion next to this executable, if any.
+  services.start_companion = tinto::app::LaunchCompanion;
   tinto::app::App app(std::move(services));
   return tinto::cli::Run(args, app);
 }

@@ -1,0 +1,53 @@
+#pragma once
+
+#include <cstdint>
+#include <filesystem>
+#include <string>
+
+#include "tinto/app/types.hpp"
+
+// A client of `tinto serve` (docs/serve-protocol.md) for a user interface. It depends on no core
+// library: the UI supplies the pipes through ITransport.
+namespace tinto::client {
+
+// Held by the running tray: one per Windows logon session.
+inline constexpr const wchar_t* kTrayMutex = L"Local\\tinto-tray";
+
+// One line-delimited channel to a `tinto serve` process.
+class ITransport {
+ public:
+  virtual ~ITransport() = default;
+  virtual bool WriteLine(const std::string& line) = 0;
+  virtual bool ReadLine(std::string& line) = 0;  // false at end of stream
+};
+
+// Calls block until the server answers. A use case that fails and a broken channel both come back
+// as a failed outcome; after the latter, broken() is true and the channel must be replaced.
+class Client {
+ public:
+  explicit Client(ITransport& transport) : transport_(transport) {}
+
+  // The version handshake: fails when the server was built from another version.
+  app::Outcome Handshake(const std::string& version);
+  app::JobsResult Jobs();
+  app::StatusResult Status(const std::string& job_id);
+  // Records into a new job with automatic processing.
+  app::RecordResult Record();
+  app::StopResult StopRecording(const std::string& job_id);
+  app::RenameResult Rename(const std::string& job_id, const std::string& name);
+  app::TrashResult Delete(const std::string& job_id);
+
+  bool broken() const { return broken_; }
+
+ private:
+  struct Call;
+  ITransport& transport_;
+  int next_id_ = 0;
+  bool broken_ = false;
+};
+
+// The data folder, resolved as the CLI does: TINTO_HOME, else <user profile>/.tinto.
+std::filesystem::path DataDir();
+std::filesystem::path JobDir(const std::string& job_id);
+
+}  // namespace tinto::client

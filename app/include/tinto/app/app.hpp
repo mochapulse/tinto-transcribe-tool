@@ -64,6 +64,7 @@ class App {
                             const Progress& progress);
   StageResult RunWorker(const char* verb, const StageRequest& request, const ResolvedModel& model);
   RecordResult RecordJob(const RecordRequest& request, const Progress& progress);
+  void StartCompanion();
 
   Services services_;
 };

@@ -109,6 +109,8 @@ int PrintHelp(std::ostream& out, std::string_view command) {
         << "  -h, --help           Show this help\n\n"
         << "Without -f, record runs in the background. Finish it with\n"
         << "'tinto stop <id> --stage record'. Only one recording can run at a time.\n"
+        << "On Windows, a recording also starts the tinto notification-area icon (tinto-tray)\n"
+        << "when it is installed next to tinto and not already running.\n"
         << "Recording needs the VAD model downloaded by 'tinto init'.\n"
         << "The legacy options --mode, --quality, --lang, --threads, --out and --diarize\n"
         << "were removed.\n\n"

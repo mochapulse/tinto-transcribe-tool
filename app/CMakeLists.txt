@@ -14,6 +14,7 @@ add_library(tinto_app STATIC
   src/audio_import.cpp
   src/serialization.cpp
   src/serve.cpp
+  src/companion.cpp
 )
 target_include_directories(tinto_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_include_directories(tinto_app PRIVATE ${PROJECT_SOURCE_DIR}/core/vendor)

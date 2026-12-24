@@ -42,7 +42,7 @@ json Out(const JobSummary& v) {
   json stages = json::object();
   for (const Stage s : kAllStages) stages[ToString(s)] = Out(v.stage(s));
   return {{"id", v.id}, {"created", v.created}, {"valid", v.valid}, {"name", v.name},
-          {"audio_deleted", v.audio_deleted}, {"stages", stages}};
+          {"audio_deleted", v.audio_deleted}, {"auto_process", v.auto_process}, {"stages", stages}};
 }
 
 json Out(const ProfileInfo& v) {

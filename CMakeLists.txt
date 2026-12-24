@@ -184,6 +184,11 @@ if(BUILD_TESTING)
     target_compile_options(app-test PRIVATE /utf-8)
   endif()
   add_test(NAME app COMMAND app-test "${CMAKE_CURRENT_BINARY_DIR}/test-app-home")
+  add_executable(companion-hook-test tests/companion-hook.cpp)
+  target_link_libraries(companion-hook-test PRIVATE tinto_test_support)
+  add_test(NAME companion-hook COMMAND companion-hook-test
+    "${CMAKE_CURRENT_BINARY_DIR}/test-companion-hook" $<TARGET_FILE:tinto-fake>)
+  set_tests_properties(companion-hook PROPERTIES TIMEOUT 60)
   # Layering (core <- app <- cli, ui, sandbox) and the no-fakes-in-the-product check, each with a
   # mutation test that must fail when the rule is violated.
   add_test(NAME layering COMMAND ${CMAKE_COMMAND}
