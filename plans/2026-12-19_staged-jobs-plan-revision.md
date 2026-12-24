@@ -27,7 +27,7 @@ schedules offline diarization after both upstream stages complete.
 
 The [0.3.4 desktop plan](../odd/release/scope/2026-12-21_22-30_v034-desktop-integration.md)
 proposes a Windows notification-area client over `tinto serve`, native Linux desktop
-notifications, and a shared icon and palette.
+notifications, and a [shared icon and palette](../src/branding/README.md).
 
 ## Philosophy
 
