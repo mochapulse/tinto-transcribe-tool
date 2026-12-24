@@ -331,7 +331,7 @@ new behavior, and help text, README and `docs/serve-protocol.md` match it.
 - [x] T7 — Live signal, as in "T7" above. Also builds with MSVC on Windows and its ring tests pass
   there. Depends on: none. Touches: core capture pipeline and new signal files, app/include,
   CMakeLists, new tests.
-- [ ] T4 — Delete, trash, restore and 15-day purge run by every CLI command, over CLI and serve.
+- [x] T4 — Delete, trash, restore and 15-day purge run by every CLI command, over CLI and serve.
   "T4" above applies except that deletion moves to the trash. Depends on: T3.
   Touches: core store, app/, cli/, docs, tests.
 - [ ] T1 — Windows tray and Quick capture (draft B of tools/ui-spike), as in "T1", "Quick capture
@@ -359,3 +359,5 @@ Workstations: ~/.cache/drbe-agents/tinto-transcribe-tool/<branch-slug>/.
 |---|---|---|---|---|---|---|---|
 | - | T3 | 1 | da2779a..bcbd2a4 | PASS | - | none; Windows not built | merged |
 | - | T7 | 1 | da2779a..b89def9 | PASS | - | none; `install-layout` also fails at base on Windows with diarization ON | merged; fix in T1 packaging |
+| R1 | T4 | 1 | 35a5402..2efff59 | PASS | minor | failed rollback drops the trash entry and its files | fixed in a0342cd; final review pending |
+| R2 | T4 | 1 | 35a5402..2efff59 | PASS | minor | linked trash directory breaks restore and purge | fixed in a0342cd; final review pending |
