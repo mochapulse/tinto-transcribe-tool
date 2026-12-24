@@ -271,6 +271,11 @@ if(BUILD_TESTING)
   endif()
 endif()
 
+# The Windows notification-area companion (after the tests: it adds one of its own).
+if(WIN32)
+  add_subdirectory(ui/tray)
+endif()
+
 # Every executable this directory defines (the tests) runs next to the runtime DLLs it may need.
 # add_custom_command(TARGET) works only in the directory that created the target, so the
 # subdirectories call tinto_copy_diarization_dlls themselves.

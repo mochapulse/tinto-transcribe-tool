@@ -9,6 +9,8 @@ null and recording is unaffected.
 
 ## Reading
 
+The Windows tray ([ui/tray](../ui/tray/README.md)) draws it in its panel.
+
 Include `tinto/app/live_signal.hpp` and link `tinto_signal`, which depends on nothing else.
 
 ```cpp
