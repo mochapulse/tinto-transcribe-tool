@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.5
+
+### Changed
+
+- The optional CUDA add-on no longer depends on the tinto version. tinto pins the `ggml-cuda`
+  module published for 0.3.3 and downloads the CUDA runtime and cuBLAS libraries with their
+  license notices from NVIDIA, verified by size and SHA-256. An add-on installed by 0.3.3 is used
+  without downloading it again.
+- The download size shown by `tinto init` includes the complete NVIDIA archives. Installing the
+  add-on needs the system `tar` (with `xz` on Linux).
+
 ## 0.3.4
 
 ### Added

@@ -30,6 +30,14 @@ std::string Sha256OfFile(const std::filesystem::path& file);
 // already in `file` (HTTP range). Returns false on any failure.
 bool CurlFetch(const std::string& url, const std::filesystem::path& file, bool resume, std::uintmax_t max_bytes = 0);
 
+// Extracts the named regular-file members of a .zip or .tar.xz archive into the existing
+// directory `destination` with the system tar, dropping each member's first path component.
+// Only the named members are written. The caller passes a hash-verified archive and checks
+// the extracted files. Returns false on any failure.
+bool ExtractArchiveMembers(const std::filesystem::path& archive,
+                           const std::vector<std::string>& members,
+                           const std::filesystem::path& destination);
+
 // Populate the model cache for the features compiled into this binary.
 // Downloads only absent or invalid files and never publishes a partial file.
 void InstallModels(std::ostream& progress);

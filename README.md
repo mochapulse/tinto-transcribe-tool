@@ -71,7 +71,7 @@ See [the CUDA add-on guide](docs/cuda-addon.md) for compatibility and removal.
 ### Local inference
 
 The Linux and Windows 11 base packages run Whisper transcription, Silero speech detection,
-and speaker diarization on the CPU. A separate CUDA add-on is planned for a future release.
+and speaker diarization on the CPU. Whisper can use the optional CUDA add-on described above.
 Use `tinto health` to check your models and audio devices.
 
 <details>

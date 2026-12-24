@@ -3,8 +3,6 @@ set -euo pipefail
 binary=$(realpath "$1")
 helper=$(realpath "$2")
 driver_dir=$(dirname "$(realpath "$3")")
-source=$(realpath "$4")
-version=$5
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 
@@ -20,31 +18,29 @@ for pair in compatible:0 old:4 no-device:3 unsupported:5; do
     check_exit "${pair#*:}" "$helper" --hardware
 done
 
-mkdir -p "$root/install" "$root/bin" "$root/stage/lib" "$root/stage/licenses"
+# The command line around the add-on. Downloads are pinned by size and sha256, so a fixture
+# cannot complete one here: the installation itself is covered by tests/cuda-install.cpp.
+mkdir -p "$root/install" "$root/bin"
 cp "$binary" "$root/install/tinto"
 export LD_LIBRARY_PATH="$(dirname "$binary")/../bin:$driver_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export PATH="$root/bin:$PATH"
 export TINTO_HOME="$root/data with spaces"
-export CUDA_FIXTURE_ASSETS="$root/assets"
 export CUDA_FIXTURE_TRANSFER_LOG="$root/transfers"
-export CUDA_FIXTURE_VERSION="$version"
 tinto="$root/install/tinto"
-active="$TINTO_HOME/cuda/$version/linux-x86_64/active"
+addon="$TINTO_HOME/cuda/0.3.3/linux-x86_64"
+active="$addon/active"
 
 cat > "$root/install/tinto-cuda-probe" <<'HELPER'
 #!/bin/sh
 case ${1:-} in
   --hardware) exit "${CUDA_FIXTURE_HARDWARE:-0}" ;;
   --module-dir)
-    test "${CUDA_FIXTURE_REJECT:-0}" = 0 &&
-      test -s "$2/libggml-cuda.so" &&
-      test -s "$2/libcudart.so.13" &&
-      test -s "$2/libcublas.so.13" &&
-      test -s "$2/libcublasLt.so.13" ;;
+    test "${CUDA_FIXTURE_REJECT:-0}" = 0 && test -s "$2/libggml-cuda.so" ;;
   *) exit 1 ;;
 esac
 HELPER
 
+# Never touches the network: logs the URL and writes a few bytes.
 cat > "$root/bin/curl" <<'CURL'
 #!/usr/bin/env bash
 set -eu
@@ -52,29 +48,14 @@ if [[ $1 == --version ]]; then exit 0; fi
 while [[ $1 != --output ]]; do shift; done
 output=$2
 url=$3
-prefix="https://github.com/mochapulse/tinto-transcribe-tool/releases/download/cuda-v$CUDA_FIXTURE_VERSION/"
-[[ $url == "$prefix"* ]]
-name=${url#"$prefix"}
-printf '%s\n' "$name" >> "$CUDA_FIXTURE_TRANSFER_LOG"
-if [[ $name == *libggml-cuda.so && ${CUDA_FIXTURE_INTERRUPTED:-0} == 1 ]]; then
-  head -c 2 "$CUDA_FIXTURE_ASSETS/$name" > "$output"
+printf '%s\n' "$url" >> "$CUDA_FIXTURE_TRANSFER_LOG"
+if [[ ${CUDA_FIXTURE_INTERRUPTED:-0} == 1 ]]; then
+  printf 'li' > "$output"
   exit 1
 fi
-if [[ $name == *libggml-cuda.so && -f $output && ${CUDA_FIXTURE_EXPECT_PARTIAL:-0} == 1 ]]; then
-  test "$(cat "$output")" = li
-fi
-cp "$CUDA_FIXTURE_ASSETS/$name" "$output"
+printf 'wrong content' > "$output"
 CURL
 chmod +x "$root/bin/curl" "$root/install/tinto-cuda-probe"
-
-for name in libggml-cuda.so libcudart.so.13 libcublas.so.13 libcublasLt.so.13; do
-  printf '%s\n' "$name" > "$root/stage/lib/$name"
-done
-for name in NVIDIA-CUDA-RUNTIME-LICENSE.txt NVIDIA-CUBLAS-LICENSE.txt; do
-  printf '%s\n' "$name" > "$root/stage/licenses/$name"
-done
-cmake -DSTAGE="$root/stage" -DOUTPUT="$CUDA_FIXTURE_ASSETS" -DPLATFORM=linux-x86_64 \
-  -P "$source/install/prepare-cuda-addon.cmake"
 
 CUDA_FIXTURE_HARDWARE=3 check_exit 1 "$tinto" init --cuda
 test ! -e "$CUDA_FIXTURE_TRANSFER_LOG"
@@ -84,47 +65,43 @@ printf 'profile sentinel\n' > "$TINTO_HOME/profile.json"
 mkdir -p "$TINTO_HOME/jobs/example" "$TINTO_HOME/models"
 printf 'job sentinel\n' > "$TINTO_HOME/jobs/example/keep"
 printf 'model sentinel\n' > "$TINTO_HOME/models/keep"
+check_unchanged() {
+  test "$(cat "$TINTO_HOME/profile.json")" = 'profile sentinel'
+  test "$(cat "$TINTO_HOME/jobs/example/keep")" = 'job sentinel'
+  test "$(cat "$TINTO_HOME/models/keep")" = 'model sentinel'
+}
 
-manifest="$CUDA_FIXTURE_ASSETS/tinto-cuda-linux-x86_64-manifest.json"
-cp "$manifest" "$root/manifest"
-sed -i "s/\"$version\"/\"0.0.0\"/" "$manifest"
-check_exit 1 "$tinto" init --cuda
-test ! -e "$active"
-cp "$root/manifest" "$manifest"
+# 340628696 + 1549648 + 798288312 pinned bytes.
+"$tinto" init --cuda --json > "$root/result" 2>&1 && exit 1
+printf '{"jsonrpc":"2.0","id":1,"method":"cuda_setup","params":{}}\n' |
+  "$tinto" serve | grep -q '"download_bytes":1140466656'
 
 CUDA_FIXTURE_INTERRUPTED=1 check_exit 1 "$tinto" init --cuda
 test ! -e "$active"
-CUDA_FIXTURE_EXPECT_PARTIAL=1 CUDA_FIXTURE_REJECT=1 check_exit 1 "$tinto" init --cuda
-test ! -e "$active"
-
-payload="$CUDA_FIXTURE_ASSETS/tinto-cuda-linux-x86_64-libggml-cuda.so"
-mv "$payload" "$root/backend"
-printf 'wrong checksum\n' > "$payload"
-rm "$TINTO_HOME/cuda/$version/linux-x86_64/download/libggml-cuda.so"
+test "$(cat "$addon/download/libggml-cuda.so.part")" = li
+grep -qx 'https://github.com/mochapulse/tinto-transcribe-tool/releases/download/cuda-v0.3.3/tinto-cuda-linux-x86_64-libggml-cuda.so' \
+  "$CUDA_FIXTURE_TRANSFER_LOG"
 check_exit 1 "$tinto" init --cuda
 test ! -e "$active"
-mv "$root/backend" "$payload"
+test ! -e "$addon/download/libggml-cuda.so"
+check_unchanged
 
+# An add-on installed by tinto 0.3.3 is used as it is: no transfer.
+mkdir -p "$active"
+printf 'installed by 0.3.3\n' > "$active/libggml-cuda.so"
+cp "$CUDA_FIXTURE_TRANSFER_LOG" "$root/previous-transfers"
 "$tinto" init --cuda --json > "$root/result"
 grep -q '"available":true' "$root/result"
 grep -q '"installed":true' "$root/result"
-test -s "$active/NVIDIA-CUBLAS-LICENSE.txt"
-test "$(cat "$TINTO_HOME/profile.json")" = 'profile sentinel'
-test "$(cat "$TINTO_HOME/jobs/example/keep")" = 'job sentinel'
-test "$(cat "$TINTO_HOME/models/keep")" = 'model sentinel'
-cp "$CUDA_FIXTURE_TRANSFER_LOG" "$root/previous-transfers"
-"$tinto" init --cuda
+CUDA_FIXTURE_REJECT=1 check_exit 1 "$tinto" init --cuda
 cmp "$CUDA_FIXTURE_TRANSFER_LOG" "$root/previous-transfers"
-
-printf '{"jsonrpc":"2.0","id":1,"method":"cuda_setup","params":{}}\n' |
-  "$tinto" serve | grep -q '"installed":true'
+test "$(cat "$active/libggml-cuda.so")" = 'installed by 0.3.3'
+check_unchanged
 
 if command -v script >/dev/null; then
   rm -r "$active"
   printf '0\n' | script -qec "$tinto init" /dev/null > "$root/menu"
-  grep -q 'Download and enable CUDA' "$root/menu"
+  grep -q 'Download and enable CUDA (1087.6 MiB)' "$root/menu"
   test ! -e "$active"
-  printf '2\n0\n' | script -qec "$tinto init" /dev/null > "$root/menu"
-  grep -q 'CUDA is ready' "$root/menu"
-  test -s "$active/libggml-cuda.so"
+  cmp "$CUDA_FIXTURE_TRANSFER_LOG" "$root/previous-transfers"
 fi
