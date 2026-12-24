@@ -17,5 +17,5 @@ cp "$repo"/tools/ui-spike/{CMakeLists.txt,main.cpp} "$work/tools/ui-spike/"
 cp "$repo"/src/branding/windows/* "$work/src/branding/windows/"
 "$cmake" -S "$work_win\\tools\\ui-spike" -B "$work_win\\build"
 "$cmake" --build "$work_win\\build" --config Release
-cp "$work/build/Release/tinto-ui-spike.exe" "$out/"
-echo "Built: $out_win\\tinto-ui-spike.exe"
+cp "$work/build/Release/tinto-ui-spike.exe" "$out/tinto-ui-drafts.exe"
+echo "Built: $out_win\\tinto-ui-drafts.exe"

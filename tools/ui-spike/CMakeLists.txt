@@ -11,4 +11,5 @@ target_include_directories(tinto-ui-spike PRIVATE "${branding}")
 target_compile_features(tinto-ui-spike PRIVATE cxx_std_17)
 target_compile_definitions(tinto-ui-spike PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_compile_options(tinto-ui-spike PRIVATE /W4 /utf-8)
-target_link_libraries(tinto-ui-spike PRIVATE d2d1 dwrite dwmapi shell32 comctl32 advapi32)
+target_link_libraries(tinto-ui-spike PRIVATE d2d1 dwrite dwmapi shell32 comctl32 advapi32
+                      ole32 windowscodecs)

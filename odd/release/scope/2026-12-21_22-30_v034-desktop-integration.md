@@ -63,13 +63,18 @@ T6 step 3 picks the style.
 Code in [tools/ui-spike](../../../tools/ui-spike/README.md), standalone and never shipped.
 
 - [x] Step 1: minimal tray icon and flyout that builds with MSVC on Windows.
-- [ ] Step 2 (human in the loop): the user runs the README checklist on Windows. Stop here.
-- [ ] Step 3: two or three compiled drafts of Quick capture with simulated data, in light and dark.
+- [x] Step 2 (human in the loop): the user ran it on Windows and sent a screenshot of the flyout
+  open in dark theme at 100% scale (2026-12-24). The other checklist items were not reported.
+- [ ] Step 3 (drafts built, style pick pending): two or three compiled drafts of Quick capture with simulated data, in light and dark.
   The user picks a style before any product code. Starts after step 2 passes.
 
 Evidence, step 1 (2026-12-24): MSVC 19.51 built it with `/W4` and no source warnings; 498 KB
 executable with a static runtime; it stayed alive for 3 seconds with a 1.8 MB private set and an
 11.6 MB working set, flyout not yet opened. Nothing visual has been verified.
+
+Evidence, step 3 (2026-12-24): three drafts built with `/W4` and no source warnings, and rendered
+to PNG in light and dark. Live behavior of the drafts awaits the user. The focus ring now shows only
+after keyboard use.
 
 ## Scope and order
 
