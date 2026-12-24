@@ -160,6 +160,8 @@ You may use these skills when relevant. Existing repository instructions still a
   implement, and verify a change, or resume an existing ODD plan.
 - **[drbe-git-flow](.agents/skills/drbe-git-flow/SKILL.md)** — prepare branches,
   commits, pushes, and pull requests against `main`, and manage `VERSION`, tags, and releases.
+- **[tinto-win32-ui](.agents/skills/tinto-win32-ui/SKILL.md)** — rules for the native Windows tray and
+  flyout code.
 - **[drbe-stack](.agents/skills/drbe-stack/SKILL.md)** — preferred layout, entry points,
   tools, stack, logger, and deployment for new projects.
 - **[drbe-agents-orchestrator](.agents/skills/drbe-agents-orchestrator/SKILL.md)** — turn
