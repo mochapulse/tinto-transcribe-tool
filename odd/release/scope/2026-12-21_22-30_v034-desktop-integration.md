@@ -361,3 +361,5 @@ Workstations: ~/.cache/drbe-agents/tinto-transcribe-tool/<branch-slug>/.
 | - | T7 | 1 | da2779a..b89def9 | PASS | - | none; `install-layout` also fails at base on Windows with diarization ON | merged; fix in T1 packaging |
 | R1 | T4 | 1 | 35a5402..2efff59 | PASS | minor | failed rollback drops the trash entry and its files | fixed in a0342cd; final review pending |
 | R2 | T4 | 1 | 35a5402..2efff59 | PASS | minor | linked trash directory breaks restore and purge | fixed in a0342cd; final review pending |
+| R3 | T1 | 1 | 1881241..3f1307f | FAIL | blocker | `tray.manifest` not committed (hidden by `*.manifest` in .gitignore); Windows cannot configure | open |
+| R4 | T1 | 1 | 1881241..3f1307f | FAIL | major | deleting a finished job's transcript shows it as transcribing forever | open |
