@@ -340,7 +340,7 @@ new behavior, and help text, README and `docs/serve-protocol.md` match it.
   menu shortcut from install.ps1. Builds with MSVC `/W4`; a render-to-PNG option shows the panel in
   light and dark. Depends on: T3, T4, T7. Touches: ui/tray/, app/, cli/record, CMakeLists, install/,
   CI packaging checks, docs, tests.
-- [ ] T2 — Alerts on completion and failure, on Windows and Linux. A missing bus or notification
+- [x] T2 — Alerts on completion and failure, on Windows and Linux. A missing bus or notification
   server leaves the job result intact, with a diagnostic. Depends on: T1.
   Touches: core/app worker completion, ui/tray, docs, tests.
 
@@ -365,6 +365,8 @@ Workstations: ~/.cache/drbe-agents/tinto-transcribe-tool/<branch-slug>/.
 | R4 | T1 | 1 | 1881241..3f1307f | FAIL | major | deleting a finished job's transcript shows it as transcribing forever | fixed in eb0d61f, confirmed in round 2 |
 | R5 | T1 | 2 | 1881241..8981697 | FAIL | blocker | `install-ps1` expects the shortcut under the junction target | fixed in 50095fe, confirmed in round 3 |
 | - | T1 | 3 | 8981697..8d4bee5 | PASS | - | bounded recheck of R5 | merged |
+| R6 | T2 | 1 | 48c35a5..a78d45d | PASS | minor | on Linux a killed or crashed worker sends no alert | documented limit in README |
+| R7 | all | final | 0c4a697..df45536 | PASS | minor | CHANGELOG omits most of the release | fixed in the release commit |
 
 Open follow-up (inferred from the code, not tested): `install.ps1` reads the user PATH expanded and
 writes it back, which may turn `%VAR%` entries into literal text. Running `test-install.ps1`
@@ -372,9 +374,9 @@ locally does that to the real user PATH.
 
 ## Where we stopped — 2026-12-24 (read this first)
 
-T1, T3, T4 and T7 passed review and are merged in `feat/desktop-integration`; `main` is untouched.
-Next: confirm CI on the branch, rebuild the Windows test package, then T2, the final review of the
-whole plan (it covers the T4 fixes in a0342cd) and the human check on Windows 11 and Linux.
+All tasks passed review, including the final review of the whole plan. Releasing 0.3.4 (revision
+10). Still open: visible alerts on Windows 11 and a Linux desktop (human check), and the CUDA
+add-on for 0.3.4.
 
 ## Revision 10 — one release
 
