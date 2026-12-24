@@ -1,6 +1,6 @@
 # 2026-12-21_22:30 — tinto 0.3.4 to 0.3.7 desktop integration
 
-Plan revision: 7
+Plan revision: 8
 
 Implementation authorization: revision 7 authorizes T6 step 1 only (user request of 2026-12-24:
 "Hagamos una prueba pequeña"). T1 to T4 are pending.
@@ -258,5 +258,32 @@ Reference: [WCAG 2.2 minimum text contrast](https://www.w3.org/WAI/WCAG22/Unders
 - [ ] Bump `VERSION` on the release branch, merge into main, create `v0.3.4` there, and
   verify the published assets. Until then, `v0.3.3` remains the stable release.
 
-Style decision (2026-12-24): draft B, compact. The user wants the waveform to show the real audio
-signal. How to feed it is not approved yet.
+Style decision (2026-12-24): draft B, compact, with a waveform of the real audio signal.
+
+## T7 — Live signal from the recorder (0.3.6)
+
+Decided by the user on 2026-12-24: the recorder shares its own signal; the panel opens no audio
+device. Implementation authorization: pending.
+
+- The record worker copies each captured block, per source (microphone and system), into a ring
+  buffer in shared memory: 16 kHz mono float, a few seconds long. The copy happens in the capture
+  callback, before the mixer and the speech gate, so silence is visible.
+- The copy never blocks or allocates on the audio thread. One writer and one ring per source; a
+  reader that is slow, gone or crashed cannot affect recording.
+- A header carries the layout version, a running sample count and a last-write time, so a reader
+  detects overwritten data and a dead writer.
+- The mapping is named after the job ID, local to the user's session, and vanishes with its
+  processes. No audio goes to disk, the network or `tinto serve`. Any process of the same user
+  could read it, as it could open the microphone itself.
+- OS code stays behind one core boundary. Windows first; other platforms publish nothing yet.
+- The flyout reads about 30 times per second, only while visible, and draws each source in its own
+  color (min and max per pixel column).
+
+Acceptance:
+
+- Unit tests for the ring: wrap-around, overwrite detection, concurrent writer and reader, dead
+  writer. A recorder test with the fake capture shows both sources and leaves `audio.wav` and the
+  time map byte-identical to the baseline.
+- Recording works unchanged when the mapping cannot be created.
+- On Windows 11 (human in the loop): the panel follows speech and system audio while
+  `tinto record` runs, and goes flat when it stops.
