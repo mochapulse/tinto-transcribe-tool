@@ -34,8 +34,8 @@ constexpr UINT kInvokeMessage = WM_APP + 3;
 constexpr UINT kTrayId = 1;
 constexpr UINT_PTR kFrameTimer = 1;
 constexpr UINT kFrameMs = 33;
-// {6B0E5B0E-2F3D-4C55-9B57-7E1B1C3A9D41}
-constexpr GUID kTrayGuid = {0x6b0e5b0e, 0x2f3d, 0x4c55, {0x9b, 0x57, 0x7e, 0x1b, 0x1c, 0x3a, 0x9d, 0x41}};
+// {714DA79D-6E6C-4096-80DE-CEF7BF6CEEA6}
+constexpr GUID kTrayGuid = {0x714da79d, 0x6e6c, 0x4096, {0x80, 0xde, 0xce, 0xf7, 0xbf, 0x6c, 0xee, 0xa6}};
 
 enum MenuId : int { kMenuRecord = 1, kMenuRename, kMenuFolder, kMenuDelete, kMenuQuit };
 
