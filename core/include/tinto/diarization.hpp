@@ -39,6 +39,25 @@ class SpeakerLabels {
 LabeledTranscript LabelTranscript(const std::string& markdown,
                                   std::vector<SpeakerTurn> turns);
 
+// Noise floor added to the audio the segmentation model reads, as a share of its
+// RMS. Without it the int8 pyannote model misses most speech in some recordings.
+inline constexpr float kSegmentationDither = 0.25f;
+// Cosine distance up to which automatic counting merges two groups of turns.
+inline constexpr float kSpeakerMergeDistance = 0.45f;
+
+// `samples` plus deterministic noise of standard deviation `share` * RMS.
+std::vector<float> Dither(std::vector<float> samples, float share);
+
+// Automatic speaker count. `embeddings[i]` is the voice embedding of `turns[i]`
+// (empty when the turn is too short to have one). Turns of 1.5 s or more are
+// grouped by average linkage up to `merge_distance`; groups with little speech
+// (under 1% of it, at least 5 s and at most 30 s) are not speakers, and every turn
+// goes to the closest remaining one. Returns the turns with new cluster numbers,
+// overlapping or touching turns of one speaker joined.
+std::vector<SpeakerTurn> ReclusterSpeakers(std::vector<SpeakerTurn> turns,
+                                           std::vector<std::vector<float>> embeddings,
+                                           float merge_distance);
+
 // Offline local inference on mono 16 kHz PCM. Pass zero for automatic counting.
 std::vector<SpeakerTurn> AnalyzeSpeakers(const std::vector<float>& samples,
                                          const std::filesystem::path& models,
