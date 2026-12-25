@@ -276,7 +276,8 @@ block; transcripts made before 0.3.6 are labelled per 30-second window. A block 
 when it spans both voices, or `Unknown speaker` when no turn matches. `tinto start <id> --stage diarize
 --speakers 2` fixes the speaker count when it is known. Without it tinto counts the voices itself
 and does not count one with very little speech (under 1% of the speech, between 5 and 30 seconds) as
-a speaker.
+a speaker. It first reads a recording longer than 20 minutes in blocks of at most 20 minutes, which
+bounds the memory it needs, and then matches the voices across the whole recording.
 
 ## Platforms
 

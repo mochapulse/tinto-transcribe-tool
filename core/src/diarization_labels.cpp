@@ -169,6 +169,18 @@ std::vector<std::vector<std::size_t>> Group(const std::vector<const std::vector<
 
 }  // namespace
 
+std::vector<std::pair<std::size_t, std::size_t>> AnalysisBlocks(std::size_t samples,
+                                                                int speaker_count) {
+  constexpr std::size_t limit = kAnalysisBlockSeconds * 16000;
+  const std::size_t count =
+      speaker_count != 0 || samples <= limit ? 1 : (samples - 1) / limit + 1;
+  std::vector<std::pair<std::size_t, std::size_t>> blocks;
+  for (std::size_t i = 0; i < count; ++i) {
+    blocks.emplace_back(samples * i / count, samples * (i + 1) / count);
+  }
+  return blocks;
+}
+
 std::vector<std::pair<double, double>> EmbeddingWindows(double start_sec, double end_sec) {
   std::vector<std::pair<double, double>> windows;
   const double length = end_sec - start_sec;

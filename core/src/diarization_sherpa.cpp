@@ -100,25 +100,33 @@ std::vector<SpeakerTurn> AnalyzeSpeakers(const std::vector<float>& samples,
   if (!diarizer) throw std::runtime_error("could not initialize the speaker models");
 
   const auto input = dither > 0 ? Dither(samples, dither) : samples;
-  const std::unique_ptr<const SherpaOnnxOfflineSpeakerDiarizationResult,
-                        decltype(&SherpaOnnxOfflineSpeakerDiarizationDestroyResult)> result(
-      SherpaOnnxOfflineSpeakerDiarizationProcess(diarizer.get(), input.data(),
-                                                 static_cast<std::int32_t>(input.size())),
-      SherpaOnnxOfflineSpeakerDiarizationDestroyResult);
-  if (!result) throw std::runtime_error("speaker diarization failed");
-  const auto count = SherpaOnnxOfflineSpeakerDiarizationResultGetNumSegments(result.get());
-  if (count <= 0) return {};
-
-  const std::unique_ptr<const SherpaOnnxOfflineSpeakerDiarizationSegment[],
-                        decltype(&SherpaOnnxOfflineSpeakerDiarizationDestroySegment)> segments(
-      SherpaOnnxOfflineSpeakerDiarizationResultSortByStartTime(result.get()),
-      SherpaOnnxOfflineSpeakerDiarizationDestroySegment);
-  if (!segments) throw std::runtime_error("could not read speaker turns");
   std::vector<SpeakerTurn> turns;
-  turns.reserve(static_cast<std::size_t>(count));
-  for (std::int32_t i = 0; i < count; ++i) {
-    turns.push_back({segments[i].start, segments[i].end, segments[i].speaker});
+  int first_cluster = 0;  // the blocks' groups are unrelated until reclustered
+  for (const auto& [from, to] : AnalysisBlocks(input.size(), speaker_count)) {
+    const std::unique_ptr<const SherpaOnnxOfflineSpeakerDiarizationResult,
+                          decltype(&SherpaOnnxOfflineSpeakerDiarizationDestroyResult)> result(
+        SherpaOnnxOfflineSpeakerDiarizationProcess(diarizer.get(), input.data() + from,
+                                                   static_cast<std::int32_t>(to - from)),
+        SherpaOnnxOfflineSpeakerDiarizationDestroyResult);
+    if (!result) throw std::runtime_error("speaker diarization failed");
+    const auto count = SherpaOnnxOfflineSpeakerDiarizationResultGetNumSegments(result.get());
+    if (count <= 0) continue;
+
+    const std::unique_ptr<const SherpaOnnxOfflineSpeakerDiarizationSegment[],
+                          decltype(&SherpaOnnxOfflineSpeakerDiarizationDestroySegment)> segments(
+        SherpaOnnxOfflineSpeakerDiarizationResultSortByStartTime(result.get()),
+        SherpaOnnxOfflineSpeakerDiarizationDestroySegment);
+    if (!segments) throw std::runtime_error("could not read speaker turns");
+    const double offset = from / 16000.0;
+    int clusters = 0;
+    for (std::int32_t i = 0; i < count; ++i) {
+      turns.push_back({offset + segments[i].start, offset + segments[i].end,
+                       first_cluster + segments[i].speaker});
+      clusters = std::max(clusters, segments[i].speaker + 1);
+    }
+    first_cluster += clusters;
   }
+  if (turns.empty()) return turns;
   if (speaker_count != 0) return turns;
   // The clustering above splits a long meeting into tens of speakers.
   auto embeddings = EmbedTurns(samples, turns, embedding_path.c_str(), threads);

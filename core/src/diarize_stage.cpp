@@ -570,7 +570,10 @@ class SherpaDiarizer : public IDiarizer {
                   {"threshold", 0.5},
                   {"segmentation", segmentation.file.filename().string()},
                   {"dither", segmentation.dither}};
-    if (speakers_ == 0) settings["merge_distance"] = kSpeakerMergeDistance;
+    if (speakers_ == 0) {
+      settings["merge_distance"] = kSpeakerMergeDistance;
+      settings["block_seconds"] = kAnalysisBlockSeconds;
+    }
     return settings.dump();
   }
   std::optional<std::vector<SpeakerTurn>> Diarize(

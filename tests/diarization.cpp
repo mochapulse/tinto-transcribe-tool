@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "tinto/diarization.hpp"
+#include "tinto/diarize_stage.hpp"
 #include "tinto/storage.hpp"
 
 int main(int argc, char** argv) {
@@ -100,6 +101,27 @@ int main(int argc, char** argv) {
     std::cerr << "The wrong segmentation model was chosen\n";
     return 1;
   }
+
+  // Automatic counting reads a long recording in equal blocks of at most 20 minutes,
+  // so that the first pass fits in memory; a known speaker count reads it at once.
+  constexpr std::size_t minute = 60 * 16000;
+  using Blocks = std::vector<std::pair<std::size_t, std::size_t>>;
+  if (tinto::AnalysisBlocks(20 * minute, 0) != Blocks{{0, 20 * minute}} ||
+      tinto::AnalysisBlocks(minute, 0) != Blocks{{0, minute}} ||
+      tinto::AnalysisBlocks(50 * minute, 0) !=
+          Blocks{{0, 1000 * 16000}, {1000 * 16000, 2000 * 16000}, {2000 * 16000, 50 * minute}} ||
+      tinto::AnalysisBlocks(125 * minute, 4) != Blocks{{0, 125 * minute}}) {
+    std::cerr << "A long recording was not split into analysis blocks\n";
+    return 1;
+  }
+#ifdef TINTO_WITH_DIARIZATION
+  if (tinto::MakeSherpaDiarizer({}, 1, 0)->Settings().find("\"block_seconds\":1200") ==
+          std::string::npos ||
+      tinto::MakeSherpaDiarizer({}, 1, 4)->Settings().find("block_seconds") != std::string::npos) {
+    std::cerr << "The run settings do not record the block length\n";
+    return 1;
+  }
+#endif
 
   const std::filesystem::path path(argv[1]);
   tinto::WavWriter writer;

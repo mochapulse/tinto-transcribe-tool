@@ -74,6 +74,14 @@ std::vector<SpeakerTurn> ReclusterSpeakers(std::vector<SpeakerTurn> turns,
                                            std::vector<std::vector<float>> embeddings,
                                            float merge_distance);
 
+// The first pass needs memory that grows with the audio length times the number of
+// groups it finds, so automatic counting reads a long recording in blocks.
+inline constexpr std::size_t kAnalysisBlockSeconds = 20 * 60;
+// Equal [from, to) sample ranges, none longer than a block, covering `samples`. One
+// range for a known speaker count, which only the single pass can honour.
+std::vector<std::pair<std::size_t, std::size_t>> AnalysisBlocks(std::size_t samples,
+                                                                int speaker_count);
+
 // Offline local inference on mono 16 kHz PCM. Pass zero for automatic counting.
 std::vector<SpeakerTurn> AnalyzeSpeakers(const std::vector<float>& samples,
                                          const std::filesystem::path& models,
