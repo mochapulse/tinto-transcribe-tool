@@ -133,8 +133,10 @@ bool AutomaticProcessing(const tinto::Job& job) {
 }
 
 bool ReadyForAutomaticDiarization(const tinto::Job& job) {
-  return job.record.state == tinto::JobState::kComplete && job.record.percent == 100.0 &&
-         job.transcribe.state == tinto::JobState::kComplete && job.transcribe.percent == 100.0;
+  const bool recorded =
+      (job.record.state == tinto::JobState::kComplete && job.record.percent == 100.0) ||
+      tinto::jobs::RecordInterrupted(job.id);
+  return recorded && job.transcribe.state == tinto::JobState::kComplete && job.transcribe.percent == 100.0;
 }
 
 bool ReportStageLaunchFailure(const std::string& id, tinto::Stage stage, const Outcome& outcome) {

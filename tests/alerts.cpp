@@ -333,6 +333,41 @@ void TestKilledWorker(const fs::path& worker) {
   CHECK(alerts == failed);
   SetEnv("TINTO_TEST_FAKE_DELAY_MS", "");
 }
+
+// A killed recorder: the automatic stages process what was committed and end. The record worker
+// is not collected here, as under a long-running `tinto serve`, so it stays a zombie.
+void TestKilledRecorder(const fs::path& home, const fs::path& worker) {
+  const auto file = home / "killed-alerts.txt";
+  SetEnv("TINTO_TEST_ALERTS", file.string());
+  auto services = tinto::testsupport::MakeFakeServices();
+  services.worker_executable = worker;
+  App app(std::move(services));
+  RecordRequest record;
+  record.process = true;
+  record.name = "Crashed";
+  const auto recorded = app.Record(record);
+  CHECK(recorded.outcome.ok());
+  const auto id = recorded.job_id;
+  const auto state = [&](Stage stage) { return app.Status({id}).job.stage(stage); };
+  CHECK(Wait([&] {
+    return app.Status({id}).committed_frames > 0 && state(Stage::kTranscribe).pid > 0;
+  }));
+  CHECK(kill(recorded.worker_pid, SIGKILL) == 0);
+  CHECK(Wait([&] {
+    return state(Stage::kDiarize).state == "complete" && state(Stage::kDiarize).pid == 0;
+  }));
+  CHECK(state(Stage::kRecord).state == "failed" && state(Stage::kRecord).interrupted);
+  CHECK(state(Stage::kRecord).pid == 0);
+  CHECK(state(Stage::kTranscribe).state == "complete");
+  StopRequest stop;
+  stop.job_id = id;
+  stop.stage = Stage::kRecord;
+  CHECK(!app.StopStage(stop).outcome.ok());  // refused, not waited for
+  CHECK(Wait([&] { return !Lines(file).empty(); }));
+  CHECK(Lines(file) == std::vector<std::string>{"tinto: recording failed|Crashed"});
+  CHECK(waitpid(recorded.worker_pid, nullptr, 0) == recorded.worker_pid);
+  SetEnv("TINTO_TEST_ALERTS", "");
+}
 #endif
 
 // Never writes audio: a recording stopped before anything was captured.
@@ -393,6 +428,7 @@ int main(int argc, char** argv) {
   TestEmptyRecording(home, argv[2]);
 #ifndef _WIN32
   TestKilledWorker(argv[2]);
+  TestKilledRecorder(home, argv[2]);
 #endif
   if (g_failures) {
     std::cerr << g_failures << " check(s) failed\n";

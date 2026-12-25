@@ -183,7 +183,8 @@ recording is a **job** with three independent stages, `record`, `transcribe` and
   diarize pause and keep a checkpoint; `tinto resume <id> --stage <stage>` continues
   without redoing finished work. Stopping or crashing one stage never touches
   another. A worker that died while `running` is shown as `failed (interrupted)` and
-  can be resumed.
+  can be resumed. A recording cannot be resumed: when its worker dies, transcription and
+  diarization process the audio it had saved and finish.
 - Every transcribe or diarize run is immutable and versioned under
   `transcribe/<run>/` or `diarize/<run>/`. Starting a finished stage again (for
   example with another `--model`) creates a new run and leaves the previous one

@@ -257,4 +257,15 @@ StageLock::~StageLock() {
 #endif
 }
 
+bool RecordInterrupted(const std::string& id) {
+  const auto running = [&] {
+    const auto job = LoadJob(id);
+    return job && job->record.state == JobState::kRunning;
+  };
+  if (!running()) return false;
+  const auto lock = StageLock::TryAcquire(id, Stage::kRecord);
+  // Read again while holding it: a recorder writes its final state before releasing the lock.
+  return lock && running();
+}
+
 }  // namespace tinto::jobs

@@ -220,6 +220,8 @@ StageResult App::RunWorker(const char* verb, const StageRequest& request,
 
   result = RunTranscribeWorker(*services_.models, request, model, worker);
   const auto job = tinto::jobs::LoadJob(request.job_id);
+  // The stage may have outlived a recorder that was killed; say so without waiting for a command.
+  if (job) AlertInterrupted(internal::SummaryOf(*job));
   if (!job || !internal::AutomaticProcessing(*job)) return result;
   internal::ReportStageLaunchFailure(job->id, tinto::Stage::kTranscribe, result.outcome);
   if (result.outcome.ok() && internal::ReadyForAutomaticDiarization(*job) &&

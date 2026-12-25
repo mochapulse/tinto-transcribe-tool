@@ -387,8 +387,14 @@ bool IsProcessAlive(std::int32_t pid) {
   return WaitNamedPipeW(pipe.c_str(), NMPWAIT_NOWAIT) ||
          GetLastError() == ERROR_SEM_TIMEOUT;
 #else
-  if (kill(pid, 0) == 0) return true;
-  return errno == EPERM;
+  if (kill(pid, 0) != 0) return errno == EPERM;
+  // A dead worker whose parent has not collected it yet (a long-running `tinto serve`) still
+  // takes signals; its state in /proc says it is gone.
+  std::ifstream stat("/proc/" + std::to_string(pid) + "/stat");
+  std::string line;
+  std::getline(stat, line);
+  const auto name_end = line.rfind(')');
+  return name_end == std::string::npos || line.compare(name_end, 3, ") Z") != 0;
 #endif
 }
 
