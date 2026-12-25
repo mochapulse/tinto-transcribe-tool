@@ -31,6 +31,7 @@ add_library(tinto_core STATIC
   src/cuda_pin.cpp
   src/job.cpp
   src/job_store.cpp
+  src/job_name.cpp
   src/timestamp.cpp
   src/timemap.cpp
   src/job_recorder.cpp
