@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace tinto {
@@ -47,6 +48,12 @@ inline constexpr float kSpeakerMergeDistance = 0.45f;
 
 // `samples` plus deterministic noise of standard deviation `share` * RMS.
 std::vector<float> Dither(std::vector<float> samples, float share);
+
+// The embedding model cannot read more than 122 s at once, and its memory grows
+// by about 10 MB per second of audio.
+inline constexpr double kEmbeddingWindowSeconds = 30;
+// Equal parts of [start, end), none longer than that, to embed a turn in.
+std::vector<std::pair<double, double>> EmbeddingWindows(double start_sec, double end_sec);
 
 // Automatic speaker count. `embeddings[i]` is the voice embedding of `turns[i]`
 // (empty when the turn is too short to have one). Turns of 1.5 s or more are

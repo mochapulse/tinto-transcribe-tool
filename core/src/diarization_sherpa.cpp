@@ -1,6 +1,7 @@
 #include "tinto/diarization.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -12,8 +13,9 @@ namespace tinto {
 
 namespace {
 
-// One voice embedding per turn, read from the audio without dither. Empty for a
-// turn too short for the model.
+// One voice embedding per turn, read from the audio without dither. A long turn is
+// read in windows whose embeddings are averaged by length. Empty for a turn too
+// short for the model.
 std::vector<std::vector<float>> EmbedTurns(const std::vector<float>& samples,
                                            const std::vector<SpeakerTurn>& turns,
                                            const char* model, int threads) {
@@ -32,24 +34,31 @@ std::vector<std::vector<float>> EmbedTurns(const std::vector<float>& samples,
     const auto frame = [&](double sec) {
       return static_cast<std::size_t>(std::clamp(sec * 16000, 0.0, double(samples.size())));
     };
-    const auto from = frame(turns[i].start_sec);
-    const auto to = frame(turns[i].end_sec);
-    if (to <= from) continue;
-    const std::unique_ptr<const SherpaOnnxOnlineStream,
-                          decltype(&SherpaOnnxDestroyOnlineStream)> stream(
-        SherpaOnnxSpeakerEmbeddingExtractorCreateStream(extractor.get()),
-        SherpaOnnxDestroyOnlineStream);
-    if (!stream) throw std::runtime_error("could not read a speaker embedding");
-    SherpaOnnxOnlineStreamAcceptWaveform(stream.get(), 16000, samples.data() + from,
-                                         static_cast<std::int32_t>(to - from));
-    SherpaOnnxOnlineStreamInputFinished(stream.get());
-    if (!SherpaOnnxSpeakerEmbeddingExtractorIsReady(extractor.get(), stream.get())) continue;
-    const std::unique_ptr<const float[],
-                          decltype(&SherpaOnnxSpeakerEmbeddingExtractorDestroyEmbedding)> values(
-        SherpaOnnxSpeakerEmbeddingExtractorComputeEmbedding(extractor.get(), stream.get()),
-        SherpaOnnxSpeakerEmbeddingExtractorDestroyEmbedding);
-    if (!values) throw std::runtime_error("could not read a speaker embedding");
-    embeddings[i].assign(values.get(), values.get() + dim);
+    for (const auto& [start, end] : EmbeddingWindows(turns[i].start_sec, turns[i].end_sec)) {
+      const auto from = frame(start);
+      const auto to = frame(end);
+      if (to <= from) continue;
+      const std::unique_ptr<const SherpaOnnxOnlineStream,
+                            decltype(&SherpaOnnxDestroyOnlineStream)> stream(
+          SherpaOnnxSpeakerEmbeddingExtractorCreateStream(extractor.get()),
+          SherpaOnnxDestroyOnlineStream);
+      if (!stream) throw std::runtime_error("could not read a speaker embedding");
+      SherpaOnnxOnlineStreamAcceptWaveform(stream.get(), 16000, samples.data() + from,
+                                           static_cast<std::int32_t>(to - from));
+      SherpaOnnxOnlineStreamInputFinished(stream.get());
+      if (!SherpaOnnxSpeakerEmbeddingExtractorIsReady(extractor.get(), stream.get())) continue;
+      const std::unique_ptr<const float[],
+                            decltype(&SherpaOnnxSpeakerEmbeddingExtractorDestroyEmbedding)> values(
+          SherpaOnnxSpeakerEmbeddingExtractorComputeEmbedding(extractor.get(), stream.get()),
+          SherpaOnnxSpeakerEmbeddingExtractorDestroyEmbedding);
+      if (!values) throw std::runtime_error("could not read a speaker embedding");
+      double square = 0;
+      for (std::int32_t d = 0; d < dim; ++d) square += double(values[d]) * values[d];
+      if (!(square > 0)) continue;
+      const auto weight = static_cast<float>((to - from) / std::sqrt(square));
+      embeddings[i].resize(dim, 0);
+      for (std::int32_t d = 0; d < dim; ++d) embeddings[i][d] += values[d] * weight;
+    }
   }
   return embeddings;
 }

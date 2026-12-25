@@ -71,6 +71,17 @@ int main(int argc, char** argv) {
     return 1;
   }
 
+  // The embedding model cannot read more than 122 s at once, and its memory grows
+  // by about 10 MB per second: long turns are read in equal windows of at most 30 s.
+  const auto whole = tinto::EmbeddingWindows(5, 35);
+  const auto parts = tinto::EmbeddingWindows(10, 110);
+  if (whole.size() != 1 || whole[0] != std::pair<double, double>{5, 35} || parts.size() != 4 ||
+      parts[0] != std::pair<double, double>{10, 35} || parts[3] != std::pair<double, double>{85, 110} ||
+      !tinto::EmbeddingWindows(3, 3).empty()) {
+    std::cerr << "A long turn was not split into embedding windows\n";
+    return 1;
+  }
+
   const std::filesystem::path path(argv[1]);
   tinto::WavWriter writer;
   const float first[]{0.125f, 0.25f, 0.5f};

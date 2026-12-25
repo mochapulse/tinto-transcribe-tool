@@ -158,6 +158,17 @@ std::vector<std::vector<std::size_t>> Group(const std::vector<const std::vector<
 
 }  // namespace
 
+std::vector<std::pair<double, double>> EmbeddingWindows(double start_sec, double end_sec) {
+  std::vector<std::pair<double, double>> windows;
+  const double length = end_sec - start_sec;
+  if (!(length > 0)) return windows;
+  const auto count = static_cast<std::size_t>(std::ceil(length / kEmbeddingWindowSeconds));
+  for (std::size_t i = 0; i < count; ++i) {
+    windows.emplace_back(start_sec + length * i / count, start_sec + length * (i + 1) / count);
+  }
+  return windows;
+}
+
 std::vector<SpeakerTurn> ReclusterSpeakers(std::vector<SpeakerTurn> turns,
                                            std::vector<std::vector<float>> embeddings,
                                            float merge_distance) {
