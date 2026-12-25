@@ -82,9 +82,11 @@ can still trigger diarization.
 
 ## Job names
 
-A job may have a display name, set by the optional `name` param of `record` or by `rename`
-(`{outcome, job_id, name}`; `job_id` and `name` are empty when it fails). Every job in the `jobs`
-result and `job` in the `status` result carry `name`, an empty string for an unnamed job. A name
+A job has a display name, set by the optional `name` param of `record` or by `rename`
+(`{outcome, job_id, name}`; `job_id` and `name` are empty when it fails). A `record` without `name`
+names the new job `Untitled_<n>`, with a number never used before. Every job in the `jobs`
+result and `job` in the `status` result carry `name`, an empty string for an unnamed job: one
+stored before default names, or created when no number could be reserved. A name
 is not an identifier: methods take the job ID. It is at most 120 Unicode code points, not blank
 and free of control characters (including the line and paragraph separators). A name that breaks
 these rules is a `usage` outcome, and `record` then creates no job. A `rename` without `name` is

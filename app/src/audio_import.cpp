@@ -5,6 +5,7 @@
 
 #include "tinto/capture.hpp"
 #include "tinto/job.hpp"
+#include "tinto/job_name.hpp"
 #include "tinto/job_store.hpp"
 #include "tinto/paths.hpp"
 #include "tinto/storage.hpp"
@@ -25,6 +26,7 @@ ImportResult ImportAudio(const ImportRequest& request) {
   }
   tinto::paths::ensure_layout();
   tinto::Job job;
+  job.name = tinto::jobs::ReserveDefaultJobName().value_or("");
   if (!tinto::jobs::CreateJob(job)) return fail("cannot create a job");
   tinto::WavWriter wav;
   if (!wav.Open((tinto::jobs::JobDir(job.id) / "audio.wav").string(), tinto::kCaptureSampleRate, 1)) {

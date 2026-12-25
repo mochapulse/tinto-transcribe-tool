@@ -8,6 +8,7 @@
 #include "json.hpp"
 #include "tinto/app/app.hpp"
 #include "tinto/daemon.hpp"
+#include "tinto/job_name.hpp"
 #include "tinto/job_process.hpp"
 #include "tinto/job_store.hpp"
 #include "tinto/job_update.hpp"
@@ -95,7 +96,9 @@ RecordResult App::RecordJob(const RecordRequest& request, const Progress& progre
     nlohmann::json config{{"source", ToString(request.source)}};
     if (request.process) config["auto_process"] = true;
     job.config_snapshot = config.dump();
-    job.name = request.name.value_or("");
+    // A number is reserved only when no name was given. Without one the job is still recorded.
+    job.name = request.name ? *request.name
+                            : tinto::jobs::ReserveDefaultJobName().value_or("");
     if (!tinto::jobs::CreateJob(job)) {
       return fail("record: cannot create a job under " + tinto::jobs::JobsDir().string());
     }
