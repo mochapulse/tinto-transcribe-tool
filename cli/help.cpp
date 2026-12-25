@@ -102,6 +102,7 @@ int PrintHelp(std::ostream& out, std::string_view command) {
         << "  --process            Transcribe during capture and start diarization when both\n"
         << "                       recording and transcription are complete.\n"
         << "  --name NAME          Display name of the job; see 'tinto help rename'.\n"
+        << "                       Default: Untitled_<n>, with a number never used before.\n"
         << "  -f, --foreground     Stay in this console. Ctrl+C stops capture and finishes.\n"
         << "  -s, --source SOURCE  input, system, or both. Default: available safe sources.\n"
         << "  -d, --device NAME    Choose a microphone by part of its name.\n"

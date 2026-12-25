@@ -197,9 +197,11 @@ New job and stage-run IDs use the local date and time with three millisecond dig
 Markdown show local wall times with explicit offsets, while stored metadata retains UTC.
 Aligning a run preserves the transcript's wall times even after a change to the machine's time zone.
 
-A job can carry a display name, shown by `tinto jobs` and `tinto status` next to its ID.
-Set it with `tinto record --name` or change it at any time with `tinto rename`, also while
-stages run; nothing else about the job changes, and commands still take the ID. A name is
+A job has a display name, shown by `tinto jobs` and `tinto status` next to its ID.
+Set it with `tinto record --name`; without it a new job is named `Untitled_<n>`, with a number
+that is never reused. Jobs stored earlier without a name stay unnamed. Change a name at any
+time with `tinto rename`, also while stages run; nothing else about the job changes, and
+commands still take the ID. A name is
 plain Unicode text of at most 120 characters (code points), not blank and without control
 characters.
 
