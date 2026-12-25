@@ -8,6 +8,7 @@
 
 #include "tinto/config.hpp"
 #include "tinto/bench_table.hpp"
+#include "tinto/diarization.hpp"
 #include "tinto/diarize_stage.hpp"
 #include "tinto/models.hpp"
 #include "tinto/paths.hpp"
@@ -77,11 +78,11 @@ class RealModels : public IModelFactory {
     error = "this build has no speaker diarization support";
     return false;
 #else
-    for (const char* name : {"segmentation.int8.onnx", "embedding.onnx"}) {
+    for (const auto& file : {tinto::ChooseSegmentation(DiarizationModels()).file,
+                             DiarizationModels() / "embedding.onnx"}) {
       std::error_code ec;
-      if (!fs::is_regular_file(DiarizationModels() / name, ec)) {
-        error = "speaker model " + (DiarizationModels() / name).string() +
-                " is missing; run 'tinto init'";
+      if (!fs::is_regular_file(file, ec)) {
+        error = "speaker model " + file.string() + " is missing; run 'tinto init'";
         return false;
       }
     }

@@ -66,6 +66,17 @@ std::string SpeakerLabels::For(double begin, double end) const {
   return label;
 }
 
+SegmentationChoice ChooseSegmentation(const std::filesystem::path& models) {
+  const auto current = models / "segmentation.onnx";
+  const auto older = models / "segmentation.int8.onnx";
+  std::error_code error;
+  if (!std::filesystem::is_regular_file(current, error) &&
+      std::filesystem::is_regular_file(older, error)) {
+    return {older, kSegmentationDither};
+  }
+  return {current, 0};
+}
+
 std::vector<float> Dither(std::vector<float> samples, float share) {
   double energy = 0;
   for (const float x : samples) energy += static_cast<double>(x) * x;

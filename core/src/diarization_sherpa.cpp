@@ -72,9 +72,9 @@ std::vector<SpeakerTurn> AnalyzeSpeakers(const std::vector<float>& samples,
     throw std::runtime_error("empty or unsupported audio length for diarization");
   }
 
-  const auto segmentation = models / "segmentation.int8.onnx";
+  const auto [segmentation, dither] = ChooseSegmentation(models);
   const auto embedding = models / "embedding.onnx";
-  for (const auto& path : {segmentation, embedding}) {
+  for (const auto& path : {std::filesystem::path(segmentation), embedding}) {
     if (!std::filesystem::is_regular_file(path)) {
       throw std::runtime_error("missing model: " + path.string());
     }
@@ -99,7 +99,7 @@ std::vector<SpeakerTurn> AnalyzeSpeakers(const std::vector<float>& samples,
       SherpaOnnxCreateOfflineSpeakerDiarization(&cfg), SherpaOnnxDestroyOfflineSpeakerDiarization);
   if (!diarizer) throw std::runtime_error("could not initialize the speaker models");
 
-  const auto input = Dither(samples, kSegmentationDither);
+  const auto input = dither > 0 ? Dither(samples, dither) : samples;
   const std::unique_ptr<const SherpaOnnxOfflineSpeakerDiarizationResult,
                         decltype(&SherpaOnnxOfflineSpeakerDiarizationDestroyResult)> result(
       SherpaOnnxOfflineSpeakerDiarizationProcess(diarizer.get(), input.data(),

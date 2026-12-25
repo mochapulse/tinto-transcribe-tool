@@ -8,6 +8,7 @@
 
 #include "fake_services.hpp"
 #include "json.hpp"
+#include "tinto/paths.hpp"
 #include "tinto/app/app.hpp"
 #include "tinto/app/serialization.hpp"
 #include "tinto/job_store.hpp"
@@ -207,6 +208,20 @@ static void TestUnsupportedFormat(const fs::path& home) {
   CHECK(nlohmann::json::parse(ToJson(health_cpu))["cuda"]["available"] == false);
   CHECK(nlohmann::json::parse(ToJson(setup_cpu))["cuda"]["reason"] == "test unavailable");
   CHECK(configured.profile.transcription_model == setup_cpu.profile.transcription_model);
+  // An install from before the float segmentation model has only the int8 file: it still
+  // diarizes, so the new model is pending rather than a failure.
+  if (health.diarization_built_in) {
+    const auto segmentation = [&] {
+      for (const auto& asset : app.Health({}).assets) {
+        if (asset.name == "diarization/segmentation.onnx") return asset.label;
+      }
+      return std::string("absent");
+    };
+    CHECK(segmentation() == "missing");
+    fs::create_directories(tinto::paths::models_dir() / "diarization");
+    std::ofstream(tinto::paths::models_dir() / "diarization" / "segmentation.int8.onnx") << "int8";
+    CHECK(segmentation() == "model pending (run tinto calibrate)");
+  }
   StatusRequest request;
   request.job_id = job.id;
   const auto result = app.Status(request);

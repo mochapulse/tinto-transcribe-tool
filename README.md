@@ -257,7 +257,8 @@ a stage fails. An alert names the job and never carries transcript text.
 
 The release builds include the optional local speaker engine. For source builds,
 enable `-DTINTO_WITH_DIARIZATION=ON`. `tinto init` installs both speaker
-models whenever the engine is enabled.
+models whenever the engine is enabled. An install updated from 0.3.6 or older keeps labelling
+speakers with its previous segmentation model; run `tinto init` to download the newer one (6 MB).
 
 ```sh
 tinto record

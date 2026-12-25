@@ -177,8 +177,8 @@ std::vector<ModelAsset> RequiredModels() {
      "29940d98d42b91fbd05ce489f3ecf7c72f0a42f027e4875919a28fb4c04ea2cf"},
 #endif
 #ifdef TINTO_WITH_DIARIZATION
-    {"diarization/segmentation.int8.onnx", "https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0/resolve/main/model.int8.onnx", 1540506,
-     "d582f4b4c6b48205de7e0643c57df0df5615a3c176189be3fc461e9d18827b5d"},
+    {"diarization/segmentation.onnx", "https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0/resolve/main/model.onnx", 5992913,
+     "220ad67ca923bef2fa91f2390c786097bf305bceb5e261d4af67b38e938e1079"},
     {"diarization/embedding.onnx", "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/nemo_en_titanet_small.onnx", 40257283,
      "ad4a1802485d8b34c722d2a9d04249662f2ece5d28a7a039063ca22f515a789e"},
 #endif

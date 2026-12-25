@@ -40,11 +40,20 @@ class SpeakerLabels {
 LabeledTranscript LabelTranscript(const std::string& markdown,
                                   std::vector<SpeakerTurn> turns);
 
-// Noise floor added to the audio the segmentation model reads, as a share of its
-// RMS. Without it the int8 pyannote model misses most speech in some recordings.
+// Noise floor added to the audio the int8 segmentation model reads, as a share of
+// its RMS. Without it that model misses most speech in some recordings.
 inline constexpr float kSegmentationDither = 0.25f;
 // Cosine distance up to which automatic counting merges two groups of turns.
 inline constexpr float kSpeakerMergeDistance = 0.45f;
+
+struct SegmentationChoice {
+  std::filesystem::path file;
+  float dither = 0;  // share of RMS to add as noise before this model reads the audio
+};
+
+// The float pyannote model in `models`, which reads the audio as it is; an install
+// that only has the int8 one of older versions uses that, with noise.
+SegmentationChoice ChooseSegmentation(const std::filesystem::path& models);
 
 // `samples` plus deterministic noise of standard deviation `share` * RMS.
 std::vector<float> Dither(std::vector<float> samples, float share);

@@ -565,7 +565,11 @@ class SherpaDiarizer : public IDiarizer {
     return "sherpa-onnx:pyannote-segmentation-3.0+" + models_.filename().string();
   }
   std::string Settings() const override {
-    json settings{{"speakers", speakers_}, {"threshold", 0.5}, {"dither", kSegmentationDither}};
+    const auto segmentation = ChooseSegmentation(models_);
+    json settings{{"speakers", speakers_},
+                  {"threshold", 0.5},
+                  {"segmentation", segmentation.file.filename().string()},
+                  {"dither", segmentation.dither}};
     if (speakers_ == 0) settings["merge_distance"] = kSpeakerMergeDistance;
     return settings.dump();
   }

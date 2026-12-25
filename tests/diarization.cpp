@@ -1,4 +1,5 @@
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <vector>
 
@@ -79,6 +80,24 @@ int main(int argc, char** argv) {
       parts[0] != std::pair<double, double>{10, 35} || parts[3] != std::pair<double, double>{85, 110} ||
       !tinto::EmbeddingWindows(3, 3).empty()) {
     std::cerr << "A long turn was not split into embedding windows\n";
+    return 1;
+  }
+
+  // The float segmentation model reads the audio as it is; an install that only has
+  // the int8 one keeps working, with the noise it needs.
+  const std::filesystem::path models = std::string(argv[1]) + ".models";
+  std::filesystem::remove_all(models);
+  std::filesystem::create_directories(models);
+  std::ofstream(models / "segmentation.int8.onnx") << "int8";
+  const auto old_install = tinto::ChooseSegmentation(models);
+  std::ofstream(models / "segmentation.onnx") << "float";
+  const auto current = tinto::ChooseSegmentation(models);
+  std::filesystem::remove_all(models);
+  if (old_install.file != models / "segmentation.int8.onnx" ||
+      old_install.dither != tinto::kSegmentationDither ||
+      current.file != models / "segmentation.onnx" || current.dither != 0 ||
+      tinto::ChooseSegmentation(models).file != models / "segmentation.onnx") {
+    std::cerr << "The wrong segmentation model was chosen\n";
     return 1;
   }
 

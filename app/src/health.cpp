@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "internal.hpp"
@@ -25,7 +26,7 @@ struct Required {
   std::uintmax_t bytes = 0;
   std::string sha256;
   bool verifiable = true;   // size and sha256 known
-  bool pending_ok = false;  // absent is "pending", not a failure (the profile's ASR model)
+  bool pending_ok = false;  // absent is "pending", not a failure
 };
 
 bool IsAsr(const tinto::ModelAsset& asset) {
@@ -40,7 +41,13 @@ std::vector<Required> RequiredFor(const std::optional<tinto::Profile>& profile) 
   const auto all = tinto::RequiredModels();
   for (const auto& asset : all) {
     if (profile && IsAsr(asset)) continue;
-    out.push_back({asset.name, asset.bytes, asset.sha256, true, false});
+    // An int8 segmentation model from an older version still diarizes until the new
+    // one is downloaded.
+    std::error_code ec;
+    const bool covered = std::string_view(asset.name) == "diarization/segmentation.onnx" &&
+                         std::filesystem::is_regular_file(
+                             tinto::paths::models_dir() / "diarization/segmentation.int8.onnx", ec);
+    out.push_back({asset.name, asset.bytes, asset.sha256, true, covered});
   }
   if (!profile || profile->transcription_model.empty()) return out;
   const bool whisper = std::any_of(all.begin(), all.end(), IsAsr);
