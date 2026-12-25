@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -19,10 +20,43 @@ struct LabeledTranscript {
   std::size_t labeled_segments = 0;
 };
 
+// Names the speakers heard in a time range. Clusters are anonymous and numbered
+// in order of first appearance; invalid turns are ignored.
+class SpeakerLabels {
+ public:
+  explicit SpeakerLabels(std::vector<SpeakerTurn> turns);
+  std::size_t speakers() const { return numbers_.size(); }
+  // "Speaker 1", "Speaker 1 + Speaker 2", or empty when no turn covers the range.
+  std::string For(double begin_sec, double end_sec) const;
+
+ private:
+  std::vector<SpeakerTurn> turns_;
+  std::map<int, std::size_t> numbers_;
+};
+
 // Match transcript headings to turns on the same clock. Cluster labels are
 // anonymous, understood only within this transcript, and assigned in order.
 LabeledTranscript LabelTranscript(const std::string& markdown,
                                   std::vector<SpeakerTurn> turns);
+
+// Noise floor added to the audio the segmentation model reads, as a share of its
+// RMS. Without it the int8 pyannote model misses most speech in some recordings.
+inline constexpr float kSegmentationDither = 0.25f;
+// Cosine distance up to which automatic counting merges two groups of turns.
+inline constexpr float kSpeakerMergeDistance = 0.45f;
+
+// `samples` plus deterministic noise of standard deviation `share` * RMS.
+std::vector<float> Dither(std::vector<float> samples, float share);
+
+// Automatic speaker count. `embeddings[i]` is the voice embedding of `turns[i]`
+// (empty when the turn is too short to have one). Turns of 1.5 s or more are
+// grouped by average linkage up to `merge_distance`; groups with little speech
+// (under 1% of it, at least 5 s and at most 30 s) are not speakers, and every turn
+// goes to the closest remaining one. Returns the turns with new cluster numbers,
+// overlapping or touching turns of one speaker joined.
+std::vector<SpeakerTurn> ReclusterSpeakers(std::vector<SpeakerTurn> turns,
+                                           std::vector<std::vector<float>> embeddings,
+                                           float merge_distance);
 
 // Offline local inference on mono 16 kHz PCM. Pass zero for automatic counting.
 std::vector<SpeakerTurn> AnalyzeSpeakers(const std::vector<float>& samples,

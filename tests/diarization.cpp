@@ -22,6 +22,44 @@ int main(int argc, char** argv) {
     return 1;
   }
 
+  // Automatic counting: three long turns per voice, a short one of each, a stray
+  // sound with too little speech to be a speaker, and a turn with no embedding.
+  std::vector<tinto::SpeakerTurn> raw;
+  std::vector<std::vector<float>> voices;
+  double at = 0;
+  const auto add = [&](double seconds, std::vector<float> voice) {
+    raw.push_back({at, at + seconds, static_cast<int>(raw.size())});
+    voices.push_back(std::move(voice));
+    at += seconds + 1;
+  };
+  for (int i = 0; i < 3; ++i) {
+    add(10, {1, 0.1f * i, 0});
+    add(10, {0, 1, 0.1f * i});
+  }
+  add(0.5, {0.9f, 0.3f, 0});
+  add(3, {0, 0, 1});
+  add(0.2, {});
+  const auto grouped = tinto::ReclusterSpeakers(raw, voices, 0.45f);
+  bool right = grouped.size() == raw.size();
+  for (std::size_t i = 0; right && i < 6; ++i) right = grouped[i].cluster == grouped[i % 2].cluster;
+  if (!right || grouped[0].cluster == grouped[1].cluster ||
+      grouped[6].cluster != grouped[0].cluster || grouped[7].cluster > 1 ||
+      grouped[8].cluster != grouped[7].cluster) {
+    std::cerr << "Automatic counting did not find the two voices\n";
+    return 1;
+  }
+  // Touching or overlapping turns of one speaker are joined.
+  const auto joined = tinto::ReclusterSpeakers({{0, 5, 0}, {4, 9, 1}, {9, 12, 2}},
+                                               {{1, 0}, {1, 0}, {1, 0}}, 0.45f);
+  const auto quiet = std::vector<float>{0.5f, -0.5f, 0.5f, -0.5f};
+  if (joined.size() != 1 || joined[0].start_sec != 0 || joined[0].end_sec != 12 ||
+      !tinto::ReclusterSpeakers({}, {}, 0.45f).empty() ||
+      tinto::Dither(quiet, 0.25f) == quiet || tinto::Dither(quiet, 0.25f) != tinto::Dither(quiet, 0.25f) ||
+      tinto::Dither({0, 0}, 0.25f) != std::vector<float>{0, 0}) {
+    std::cerr << "Turn joining or dither is wrong\n";
+    return 1;
+  }
+
   const std::filesystem::path path(argv[1]);
   tinto::WavWriter writer;
   const float first[]{0.125f, 0.25f, 0.5f};
