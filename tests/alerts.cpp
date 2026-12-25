@@ -156,7 +156,8 @@ void TestWorkers(const fs::path& home, const fs::path& worker) {
     }
     return true;
   };
-  CHECK(Wait([&] { return state(Stage::kRecord) == "running"; }));
+  // The stage is "running" before any audio exists, and an empty recording cannot be processed.
+  CHECK(Wait([&] { return app.Status({id}).committed_frames > 0; }));
   StopRequest stop;
   stop.job_id = id;
   stop.stage = Stage::kRecord;
