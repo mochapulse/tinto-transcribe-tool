@@ -335,6 +335,49 @@ void TestKilledWorker(const fs::path& worker) {
 }
 #endif
 
+// Never writes audio: a recording stopped before anything was captured.
+class SilentRecorder : public IRecordBackend {
+ public:
+  bool Check(std::string&) override { return true; }
+  bool Run(const RecordRun& run, std::string&) override {
+    tinto::JobRecorder recorder(run.job_id, 0);
+    if (!recorder.Open()) return false;
+    if (run.ready) run.ready();
+    recorder.Close(tinto::JobState::kComplete);
+    return true;
+  }
+};
+
+// An automatic job without audio still ends: every stage reaches a final state.
+void TestEmptyRecording(const fs::path& home, const fs::path& worker) {
+  const auto file = home / "empty-alerts.txt";
+  SetEnv("TINTO_TEST_ALERTS", file.string());
+  auto services = tinto::testsupport::MakeFakeServices();
+  services.worker_executable = worker;
+  services.recorder = std::make_shared<SilentRecorder>();
+  App app(std::move(services));
+  RecordRequest record;
+  record.foreground = true;
+  record.process = true;
+  record.name = "Silence";
+  const auto recorded = app.Record(record);
+  CHECK(recorded.outcome.ok());
+  const auto id = recorded.job_id;
+  CHECK(Wait([&] {
+    for (const auto& stage : app.Status({id}).job.stages) {
+      if (stage.pid > 0 || stage.state == "pending" || stage.state == "running") return false;
+    }
+    return !Lines(file).empty();
+  }));
+  const auto job = app.Status({id}).job;
+  CHECK(app.Status({id}).committed_frames == 0);
+  CHECK(job.stage(Stage::kRecord).state == "complete");
+  CHECK(job.stage(Stage::kTranscribe).state == "complete");
+  CHECK(job.stage(Stage::kDiarize).state == "failed" && !job.stage(Stage::kDiarize).interrupted);
+  CHECK(Lines(file) == std::vector<std::string>{"tinto: diarization failed|Silence"});
+  SetEnv("TINTO_TEST_ALERTS", "");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -347,6 +390,7 @@ int main(int argc, char** argv) {
   TestTracker();
   TestWorkers(home, argv[2]);
   TestFailures();
+  TestEmptyRecording(home, argv[2]);
 #ifndef _WIN32
   TestKilledWorker(argv[2]);
 #endif
