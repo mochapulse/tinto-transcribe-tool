@@ -22,6 +22,17 @@ int main(int argc, char** argv) {
     return 1;
   }
 
+  // A sentence that starts and ends at one instant belongs to the turn around it.
+  const tinto::SpeakerLabels instants({{2, 4, 3}, {0, 3, 9}});
+  if (instants.For(1, 1) != "Speaker 1" || instants.For(0, 0) != "Speaker 1" ||
+      instants.For(2.5, 2.5) != "Speaker 1 + Speaker 2" || instants.For(3, 3) != "Speaker 2" ||
+      instants.For(4, 4) != "Speaker 2" || !instants.For(5, 5).empty() ||
+      tinto::LabelTranscript("**[00:00:01 — 00:00:01]**\n", {{0, 3, 9}}).markdown.find(
+          "01] · Speaker 1**") == std::string::npos) {
+    std::cerr << "An instant was not given the speaker of its turn\n";
+    return 1;
+  }
+
   // Automatic counting: three long turns per voice, a short one of each, a stray
   // sound with too little speech to be a speaker, and a turn with no embedding.
   std::vector<tinto::SpeakerTurn> raw;

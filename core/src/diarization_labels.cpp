@@ -38,6 +38,17 @@ SpeakerLabels::SpeakerLabels(std::vector<SpeakerTurn> turns) : turns_(std::move(
 
 std::string SpeakerLabels::For(double begin, double end) const {
   std::map<std::size_t, double> coverage;
+  if (begin == end) {
+    // An instant covers no time: it takes the turns around it, or else one ending there.
+    for (const bool ending : {false, true}) {
+      for (const auto& turn : turns_) {
+        if (turn.start_sec <= begin && (ending ? begin == turn.end_sec : begin < turn.end_sec)) {
+          coverage[numbers_.at(turn.cluster)] = 1;
+        }
+      }
+      if (!coverage.empty()) break;
+    }
+  }
   for (const auto& turn : turns_) {
     if (turn.start_sec >= end) break;
     const auto seconds = std::min(end, turn.end_sec) - std::max(begin, turn.start_sec);
