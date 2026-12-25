@@ -122,7 +122,8 @@ HealthResult App::Health(const HealthRequest& request) {
         if (state == tinto::ModelState::kReady) ++result.models_ready;
         else if (state == tinto::ModelState::kMissing && asset.pending_ok) ++result.models_pending;
         status.label = state == tinto::ModelState::kMissing && asset.pending_ok
-                           ? "model pending (run tinto calibrate)"
+                           ? (asset.name.rfind("diarization/", 0) == 0 ? "model pending (run tinto init)"
+                                                                      : "model pending (run tinto calibrate)")
                            : tinto::ToString(state);
         status.shown = !(state == tinto::ModelState::kReady && !detailed);
       } else {  // a pick the bench table cannot describe: presence is all that can be checked

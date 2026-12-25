@@ -220,7 +220,7 @@ static void TestUnsupportedFormat(const fs::path& home) {
     CHECK(segmentation() == "missing");
     fs::create_directories(tinto::paths::models_dir() / "diarization");
     std::ofstream(tinto::paths::models_dir() / "diarization" / "segmentation.int8.onnx") << "int8";
-    CHECK(segmentation() == "model pending (run tinto calibrate)");
+    CHECK(segmentation() == "model pending (run tinto init)");
   }
   StatusRequest request;
   request.job_id = job.id;
