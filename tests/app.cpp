@@ -5,13 +5,17 @@
 #include <fstream>
 #include <iostream>
 #include <string>
+#include <vector>
 
 #include "fake_services.hpp"
 #include "json.hpp"
 #include "tinto/paths.hpp"
 #include "tinto/app/app.hpp"
+#include "tinto/app/audio_import.hpp"
 #include "tinto/app/serialization.hpp"
 #include "tinto/job_store.hpp"
+#include "tinto/capture.hpp"
+#include "tinto/storage.hpp"
 
 namespace fs = std::filesystem;
 using namespace tinto::app;
@@ -282,11 +286,12 @@ static void TestNames(const fs::path& home) {
   CHECK(probe->seen == "Project meeting");
   CHECK(app.Status({recorded.job_id}).job.name == "Project meeting");
 
-  // An unnamed recording stays unnamed.
+  // An unnamed recording gets the next default name; the named one above consumed no number.
   record.name.reset();
   const auto unnamed = app.Record(record);
   CHECK(unnamed.outcome.ok());
-  CHECK(probe->seen.empty());
+  CHECK(probe->seen == "Untitled_1");
+  CHECK(app.Status({unnamed.job_id}).job.name == "Untitled_1");
 
   // An adopted pending job takes the requested name; without one it keeps its own.
   tinto::Job pending;
@@ -298,6 +303,13 @@ static void TestNames(const fs::path& home) {
   record.name.reset();
   CHECK(app.Record(record).outcome.ok());
   CHECK(probe->seen == "Adopted");
+
+  // An adopted unnamed job is not a new one: it stays unnamed.
+  tinto::Job bare;
+  CHECK(tinto::jobs::CreateJob(bare));
+  record.job_id = bare.id;
+  CHECK(app.Record(record).outcome.ok());
+  CHECK(probe->seen.empty());
 
   // An invalid name is a usage error that creates and records nothing.
   const auto before = app.ListJobs().jobs.size();
@@ -330,6 +342,36 @@ static void TestNames(const fs::path& home) {
   CHECK(missing.outcome.kind == ErrorKind::kFailed);
   CHECK(missing.outcome.message == "rename: job no-such-job not found");
   CHECK(!fs::exists(tinto::jobs::JobDir("no-such-job")));
+
+  // An audio import is named the same way, and the next number follows the recording's.
+  const fs::path clip = home / "clip.wav";
+  {
+    tinto::WavWriter wav;
+    CHECK(wav.Open(clip.string(), tinto::kCaptureSampleRate, 1));
+    const std::vector<float> samples(tinto::kCaptureSampleRate, 0.0f);
+    wav.Write(samples.data(), samples.size());
+    wav.Commit();
+    wav.Close();
+  }
+  ImportRequest import;
+  import.wav = clip;
+  const auto imported = ImportAudio(import);
+  CHECK(imported.outcome.ok());
+  CHECK(app.Status({imported.job_id}).job.name == "Untitled_2");
+
+  // When no number can be reserved, the job is still created and recorded, unnamed.
+  fs::remove(home / "untitled-counter");
+  fs::create_directory(home / "untitled-counter");
+  record.job_id.clear();
+  record.name.reset();
+  probe->seen = "untouched";
+  const auto unnumbered = app.Record(record);
+  CHECK(unnumbered.outcome.ok());
+  CHECK(!unnumbered.job_id.empty());
+  CHECK(probe->seen.empty());
+  const auto unnumbered_import = ImportAudio(import);
+  CHECK(unnumbered_import.outcome.ok());
+  CHECK(app.Status({unnumbered_import.job_id}).job.name.empty());
 }
 
 int main(int argc, char** argv) {
