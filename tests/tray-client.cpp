@@ -269,6 +269,8 @@ void TestLifecycle(const fs::path& home, const fs::path& worker, const std::stri
   CHECK(!client.Rename(view.job_id, " ").outcome.ok());
   CHECK(!client.Delete(view.job_id).outcome.ok());  // a running job cannot be deleted
 
+  // "Recording" shows before any audio exists, and an empty recording cannot be processed.
+  CHECK(Wait([&] { return client.Status(recorded.job_id).committed_seconds > 0.0; }));
   CHECK(client.StopRecording(recorded.job_id).outcome.ok());
   CHECK(Wait([&] { return look() == Phase::kReady && view.stages[2].complete; }));
   CHECK(view.name == "Sprint review \xE4\xBC\x9A" && !view.busy);

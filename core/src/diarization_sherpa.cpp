@@ -1,6 +1,7 @@
 #include "tinto/diarization.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -12,8 +13,9 @@ namespace tinto {
 
 namespace {
 
-// One voice embedding per turn, read from the audio without dither. Empty for a
-// turn too short for the model.
+// One voice embedding per turn, read from the audio without dither. A long turn is
+// read in windows whose embeddings are averaged by length. Empty for a turn too
+// short for the model.
 std::vector<std::vector<float>> EmbedTurns(const std::vector<float>& samples,
                                            const std::vector<SpeakerTurn>& turns,
                                            const char* model, int threads) {
@@ -32,24 +34,31 @@ std::vector<std::vector<float>> EmbedTurns(const std::vector<float>& samples,
     const auto frame = [&](double sec) {
       return static_cast<std::size_t>(std::clamp(sec * 16000, 0.0, double(samples.size())));
     };
-    const auto from = frame(turns[i].start_sec);
-    const auto to = frame(turns[i].end_sec);
-    if (to <= from) continue;
-    const std::unique_ptr<const SherpaOnnxOnlineStream,
-                          decltype(&SherpaOnnxDestroyOnlineStream)> stream(
-        SherpaOnnxSpeakerEmbeddingExtractorCreateStream(extractor.get()),
-        SherpaOnnxDestroyOnlineStream);
-    if (!stream) throw std::runtime_error("could not read a speaker embedding");
-    SherpaOnnxOnlineStreamAcceptWaveform(stream.get(), 16000, samples.data() + from,
-                                         static_cast<std::int32_t>(to - from));
-    SherpaOnnxOnlineStreamInputFinished(stream.get());
-    if (!SherpaOnnxSpeakerEmbeddingExtractorIsReady(extractor.get(), stream.get())) continue;
-    const std::unique_ptr<const float[],
-                          decltype(&SherpaOnnxSpeakerEmbeddingExtractorDestroyEmbedding)> values(
-        SherpaOnnxSpeakerEmbeddingExtractorComputeEmbedding(extractor.get(), stream.get()),
-        SherpaOnnxSpeakerEmbeddingExtractorDestroyEmbedding);
-    if (!values) throw std::runtime_error("could not read a speaker embedding");
-    embeddings[i].assign(values.get(), values.get() + dim);
+    for (const auto& [start, end] : EmbeddingWindows(turns[i].start_sec, turns[i].end_sec)) {
+      const auto from = frame(start);
+      const auto to = frame(end);
+      if (to <= from) continue;
+      const std::unique_ptr<const SherpaOnnxOnlineStream,
+                            decltype(&SherpaOnnxDestroyOnlineStream)> stream(
+          SherpaOnnxSpeakerEmbeddingExtractorCreateStream(extractor.get()),
+          SherpaOnnxDestroyOnlineStream);
+      if (!stream) throw std::runtime_error("could not read a speaker embedding");
+      SherpaOnnxOnlineStreamAcceptWaveform(stream.get(), 16000, samples.data() + from,
+                                           static_cast<std::int32_t>(to - from));
+      SherpaOnnxOnlineStreamInputFinished(stream.get());
+      if (!SherpaOnnxSpeakerEmbeddingExtractorIsReady(extractor.get(), stream.get())) continue;
+      const std::unique_ptr<const float[],
+                            decltype(&SherpaOnnxSpeakerEmbeddingExtractorDestroyEmbedding)> values(
+          SherpaOnnxSpeakerEmbeddingExtractorComputeEmbedding(extractor.get(), stream.get()),
+          SherpaOnnxSpeakerEmbeddingExtractorDestroyEmbedding);
+      if (!values) throw std::runtime_error("could not read a speaker embedding");
+      double square = 0;
+      for (std::int32_t d = 0; d < dim; ++d) square += double(values[d]) * values[d];
+      if (!(square > 0)) continue;
+      const auto weight = static_cast<float>((to - from) / std::sqrt(square));
+      embeddings[i].resize(dim, 0);
+      for (std::int32_t d = 0; d < dim; ++d) embeddings[i][d] += values[d] * weight;
+    }
   }
   return embeddings;
 }
@@ -63,9 +72,9 @@ std::vector<SpeakerTurn> AnalyzeSpeakers(const std::vector<float>& samples,
     throw std::runtime_error("empty or unsupported audio length for diarization");
   }
 
-  const auto segmentation = models / "segmentation.int8.onnx";
+  const auto [segmentation, dither] = ChooseSegmentation(models);
   const auto embedding = models / "embedding.onnx";
-  for (const auto& path : {segmentation, embedding}) {
+  for (const auto& path : {std::filesystem::path(segmentation), embedding}) {
     if (!std::filesystem::is_regular_file(path)) {
       throw std::runtime_error("missing model: " + path.string());
     }
@@ -90,26 +99,34 @@ std::vector<SpeakerTurn> AnalyzeSpeakers(const std::vector<float>& samples,
       SherpaOnnxCreateOfflineSpeakerDiarization(&cfg), SherpaOnnxDestroyOfflineSpeakerDiarization);
   if (!diarizer) throw std::runtime_error("could not initialize the speaker models");
 
-  const auto input = Dither(samples, kSegmentationDither);
-  const std::unique_ptr<const SherpaOnnxOfflineSpeakerDiarizationResult,
-                        decltype(&SherpaOnnxOfflineSpeakerDiarizationDestroyResult)> result(
-      SherpaOnnxOfflineSpeakerDiarizationProcess(diarizer.get(), input.data(),
-                                                 static_cast<std::int32_t>(input.size())),
-      SherpaOnnxOfflineSpeakerDiarizationDestroyResult);
-  if (!result) throw std::runtime_error("speaker diarization failed");
-  const auto count = SherpaOnnxOfflineSpeakerDiarizationResultGetNumSegments(result.get());
-  if (count <= 0) return {};
-
-  const std::unique_ptr<const SherpaOnnxOfflineSpeakerDiarizationSegment[],
-                        decltype(&SherpaOnnxOfflineSpeakerDiarizationDestroySegment)> segments(
-      SherpaOnnxOfflineSpeakerDiarizationResultSortByStartTime(result.get()),
-      SherpaOnnxOfflineSpeakerDiarizationDestroySegment);
-  if (!segments) throw std::runtime_error("could not read speaker turns");
+  const auto input = dither > 0 ? Dither(samples, dither) : samples;
   std::vector<SpeakerTurn> turns;
-  turns.reserve(static_cast<std::size_t>(count));
-  for (std::int32_t i = 0; i < count; ++i) {
-    turns.push_back({segments[i].start, segments[i].end, segments[i].speaker});
+  int first_cluster = 0;  // the blocks' groups are unrelated until reclustered
+  for (const auto& [from, to] : AnalysisBlocks(input.size(), speaker_count)) {
+    const std::unique_ptr<const SherpaOnnxOfflineSpeakerDiarizationResult,
+                          decltype(&SherpaOnnxOfflineSpeakerDiarizationDestroyResult)> result(
+        SherpaOnnxOfflineSpeakerDiarizationProcess(diarizer.get(), input.data() + from,
+                                                   static_cast<std::int32_t>(to - from)),
+        SherpaOnnxOfflineSpeakerDiarizationDestroyResult);
+    if (!result) throw std::runtime_error("speaker diarization failed");
+    const auto count = SherpaOnnxOfflineSpeakerDiarizationResultGetNumSegments(result.get());
+    if (count <= 0) continue;
+
+    const std::unique_ptr<const SherpaOnnxOfflineSpeakerDiarizationSegment[],
+                          decltype(&SherpaOnnxOfflineSpeakerDiarizationDestroySegment)> segments(
+        SherpaOnnxOfflineSpeakerDiarizationResultSortByStartTime(result.get()),
+        SherpaOnnxOfflineSpeakerDiarizationDestroySegment);
+    if (!segments) throw std::runtime_error("could not read speaker turns");
+    const double offset = from / 16000.0;
+    int clusters = 0;
+    for (std::int32_t i = 0; i < count; ++i) {
+      turns.push_back({offset + segments[i].start, offset + segments[i].end,
+                       first_cluster + segments[i].speaker});
+      clusters = std::max(clusters, segments[i].speaker + 1);
+    }
+    first_cluster += clusters;
   }
+  if (turns.empty()) return turns;
   if (speaker_count != 0) return turns;
   // The clustering above splits a long meeting into tens of speakers.
   auto embeddings = EmbedTurns(samples, turns, embedding_path.c_str(), threads);

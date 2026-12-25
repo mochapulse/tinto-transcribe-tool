@@ -147,7 +147,9 @@ bash "$installer" --uninstall --prefix "$prefix" >"$scratch/uninstall.out"
   fail 'uninstall left files behind'
 expect "$(cd "$TINTO_HOME" && find . -type f -exec sha256sum {} + | sort)" "$before" \
   'the data folder changed during the uninstall'
-bash "$installer" --uninstall --prefix "$prefix" | grep -q 'no tinto installation' ||
+# Captured first: `grep -q` leaving early would break the installer's pipe while it still writes.
+again=$(bash "$installer" --uninstall --prefix "$prefix")
+grep -q 'no tinto installation' <<<"$again" ||
   fail 'a second uninstall is not a clean no-op'
 
 # Uninstall removes the whole folder even when tinto itself is missing, and keeps the data.

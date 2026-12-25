@@ -289,6 +289,9 @@ TrashResult TrashPart(const std::string& id, TrashKind kind) {
     }
     job->transcribe = StageStatus{};
     job->transcription_model.clear();
+    // A worker that crashed earlier must not read as one that never started.
+    std::error_code marker_error;
+    fs::remove(dir / "transcribe.worker", marker_error);
   }
   if (!entry.files.empty()) {
     if (!CreateEntry(entry, result.error)) return result;

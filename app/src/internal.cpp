@@ -133,8 +133,10 @@ bool AutomaticProcessing(const tinto::Job& job) {
 }
 
 bool ReadyForAutomaticDiarization(const tinto::Job& job) {
-  return job.record.state == tinto::JobState::kComplete && job.record.percent == 100.0 &&
-         job.transcribe.state == tinto::JobState::kComplete && job.transcribe.percent == 100.0;
+  const bool recorded =
+      (job.record.state == tinto::JobState::kComplete && job.record.percent == 100.0) ||
+      tinto::jobs::RecordInterrupted(job.id);
+  return recorded && job.transcribe.state == tinto::JobState::kComplete && job.transcribe.percent == 100.0;
 }
 
 bool ReportStageLaunchFailure(const std::string& id, tinto::Stage stage, const Outcome& outcome) {
@@ -165,6 +167,29 @@ bool ClaimCompletionAlert(const std::string& id) {
       told.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
     }
     if (told != runs) claimed = tinto::jobs::WriteFileAtomic(file, runs);
+    return false;
+  });
+  return claimed;
+}
+
+bool ClaimInterruptedAlert(const std::string& id, tinto::Stage stage) {
+  bool claimed = false;
+  // Checked again under the job lock: a worker records its final state before it removes its
+  // PID file, so a stage still running here without a live worker really was interrupted.
+  tinto::jobs::UpdateJob(id, [&](tinto::Job& job) {
+    if (job.stage(stage).state != tinto::JobState::kRunning ||
+        tinto::jobs::IsStageWorkerAlive(id, stage)) {
+      return false;
+    }
+    const std::string crash = std::to_string(tinto::jobs::ReadStagePid(id, stage)) + "\n" +
+                              job.stage(stage).checkpoint + "\n";
+    const auto file = tinto::jobs::JobDir(id) / (std::string(tinto::ToString(stage)) + ".interrupted");
+    std::string told;
+    {
+      std::ifstream in(file, std::ios::binary);
+      told.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    if (told != crash) claimed = tinto::jobs::WriteFileAtomic(file, crash);
     return false;
   });
   return claimed;

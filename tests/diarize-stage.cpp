@@ -13,6 +13,7 @@
 #include "tinto/align.hpp"
 #include "tinto/diarize_stage.hpp"
 #include "tinto/job_store.hpp"
+#include "tinto/job_update.hpp"
 #include "tinto/storage.hpp"
 
 namespace fs = std::filesystem;
@@ -284,6 +285,8 @@ int main(int argc, char** argv) {
   // 5. Preconditions: unfinished record, held lock, missing job.
   {
     const auto id = MakeJob(/*complete=*/false);
+    // A live recorder holds the record stage.
+    auto recording = jobs::StageLock::TryAcquire(id, Stage::kRecord);
     FakeDiarizer f(false);
     const auto r = RunDiarizeStage(id, f);
     Check(!r.ok && f.calls == 0 && r.error.find("record") != std::string::npos,
@@ -297,6 +300,16 @@ int main(int argc, char** argv) {
     Check(!live.ok && live.state == JobState::kPaused && inc.calls == 4 &&
               !LatestDiarizeRun(id),
           "incremental backend on a growing record pauses without publishing");
+    // The recorder dies: its committed audio is all there is, for either kind of backend.
+    recording.reset();
+    jobs::UpdateJob(id, [](Job& j) {
+      j.committed_frames = j.committed_frames / 2;
+      return true;
+    });
+    FakeDiarizer whole(false, "other-model");
+    const auto cut = RunDiarizeStage(id, whole);
+    Check(cut.ok && cut.state == JobState::kComplete,
+          "an interrupted recording is diarized: " + cut.error);
 
     const auto done = MakeJob();
     auto held = jobs::StageLock::TryAcquire(done, Stage::kDiarize);

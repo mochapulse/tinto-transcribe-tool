@@ -1,6 +1,7 @@
 #include "tinto/job_process.hpp"
 
 #include <fstream>
+#include <system_error>
 #include <thread>
 
 #include "tinto/daemon.hpp"
@@ -20,12 +21,63 @@ std::filesystem::path StagePidPath(const std::string& job_id, Stage stage) {
   return JobDir(job_id) / (std::string(ToString(stage)) + ".pid");
 }
 
-std::int32_t ReadStagePid(const std::string& job_id, Stage stage) {
-  std::ifstream in(StagePidPath(job_id, stage));
+namespace {
+
+std::int32_t ReadPidFile(const std::filesystem::path& file) {
+  std::ifstream in(file);
   long long value = 0;
   if (!in || !(in >> value)) return 0;
   if (value <= 0 || value > INT32_MAX) return 0;
   return static_cast<std::int32_t>(value);
+}
+
+std::filesystem::path LaunchedPath(const std::string& job_id, Stage stage) {
+  return JobDir(job_id) / (std::string(ToString(stage)) + ".launched");
+}
+
+}  // namespace
+
+std::int32_t ReadStagePid(const std::string& job_id, Stage stage) {
+  return ReadPidFile(StagePidPath(job_id, stage));
+}
+
+std::filesystem::path WorkerMarkerPath(const std::string& job_id, Stage stage) {
+  return JobDir(job_id) / (std::string(ToString(stage)) + ".worker");
+}
+
+bool ClaimWorkerMarker(const std::string& job_id, Stage stage) {
+  const auto file = WorkerMarkerPath(job_id, stage);
+  const auto self = CurrentProcessIdentifier();
+  const auto named = ReadPidFile(file);
+  if (named != self && named > 0 && ProcessExists(named)) return false;
+  return WriteFileAtomic(file, std::to_string(self) + "\n");
+}
+
+void ReleaseWorkerMarker(const std::string& job_id, Stage stage) {
+  const auto file = WorkerMarkerPath(job_id, stage);
+  if (ReadPidFile(file) != CurrentProcessIdentifier()) return;
+  std::error_code ec;
+  std::filesystem::remove(file, ec);
+}
+
+bool LaunchedWorkerDied(const std::string& job_id, Stage stage) {
+  const auto pid = ReadPidFile(WorkerMarkerPath(job_id, stage));
+  return pid > 0 && !ProcessExists(pid) && !IsStageWorkerAlive(job_id, stage);
+}
+
+bool HasLiveWorker(const std::string& job_id, Stage stage) {
+  if (IsStageWorkerAlive(job_id, stage)) return true;
+  const auto pid = ReadPidFile(WorkerMarkerPath(job_id, stage));
+  return pid > 0 && ProcessExists(pid);
+}
+
+void MarkStageLaunched(const std::string& job_id, Stage stage) {
+  std::ofstream(LaunchedPath(job_id, stage), std::ios::trunc) << "1\n";
+}
+
+bool WasStageLaunched(const std::string& job_id, Stage stage) {
+  std::error_code ec;
+  return std::filesystem::exists(LaunchedPath(job_id, stage), ec);
 }
 
 bool IsStageWorkerAlive(const std::string& job_id, Stage stage) {

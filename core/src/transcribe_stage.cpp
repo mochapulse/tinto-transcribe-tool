@@ -524,11 +524,13 @@ TranscribeResult RunTranscribeStage(ITranscriber& transcriber, const TranscribeO
   std::vector<float> samples;
   for (;;) {
     if (cancelled()) return pause();
-    // Reload every cycle: the watermark and the record state move while we run.
+    // Reload every cycle: the watermark and the record state move while we run. A recorder that
+    // died is looked for first, so that the watermark read below is its last one.
+    const bool interrupted = jobs::RecordInterrupted(id);
     job = jobs::LoadJob(id);
     if (!job) return failed("job.json disappeared or became invalid");
     const std::uint64_t mark = job->committed_frames;
-    const bool complete = job->record.state == JobState::kComplete;
+    const bool complete = interrupted || job->record.state == JobState::kComplete;
     const std::uint64_t frames_in_file = ReadWavFrames(wav, wav_error);
     if (!wav_error.empty()) return failed(wav_error);
     if (frames_in_file < mark) {

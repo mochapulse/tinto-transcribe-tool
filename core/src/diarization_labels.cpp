@@ -38,6 +38,17 @@ SpeakerLabels::SpeakerLabels(std::vector<SpeakerTurn> turns) : turns_(std::move(
 
 std::string SpeakerLabels::For(double begin, double end) const {
   std::map<std::size_t, double> coverage;
+  if (begin == end) {
+    // An instant covers no time: it takes the turns around it, or else one ending there.
+    for (const bool ending : {false, true}) {
+      for (const auto& turn : turns_) {
+        if (turn.start_sec <= begin && (ending ? begin == turn.end_sec : begin < turn.end_sec)) {
+          coverage[numbers_.at(turn.cluster)] = 1;
+        }
+      }
+      if (!coverage.empty()) break;
+    }
+  }
   for (const auto& turn : turns_) {
     if (turn.start_sec >= end) break;
     const auto seconds = std::min(end, turn.end_sec) - std::max(begin, turn.start_sec);
@@ -53,6 +64,17 @@ std::string SpeakerLabels::For(double begin, double end) const {
     label += "Speaker " + std::to_string(item.first);
   }
   return label;
+}
+
+SegmentationChoice ChooseSegmentation(const std::filesystem::path& models) {
+  const auto current = models / "segmentation.onnx";
+  const auto older = models / "segmentation.int8.onnx";
+  std::error_code error;
+  if (!std::filesystem::is_regular_file(current, error) &&
+      std::filesystem::is_regular_file(older, error)) {
+    return {older, kSegmentationDither};
+  }
+  return {current, 0};
 }
 
 std::vector<float> Dither(std::vector<float> samples, float share) {
@@ -146,6 +168,29 @@ std::vector<std::vector<std::size_t>> Group(const std::vector<const std::vector<
 }
 
 }  // namespace
+
+std::vector<std::pair<std::size_t, std::size_t>> AnalysisBlocks(std::size_t samples,
+                                                                int speaker_count) {
+  constexpr std::size_t limit = kAnalysisBlockSeconds * 16000;
+  const std::size_t count =
+      speaker_count != 0 || samples <= limit ? 1 : (samples - 1) / limit + 1;
+  std::vector<std::pair<std::size_t, std::size_t>> blocks;
+  for (std::size_t i = 0; i < count; ++i) {
+    blocks.emplace_back(samples * i / count, samples * (i + 1) / count);
+  }
+  return blocks;
+}
+
+std::vector<std::pair<double, double>> EmbeddingWindows(double start_sec, double end_sec) {
+  std::vector<std::pair<double, double>> windows;
+  const double length = end_sec - start_sec;
+  if (!(length > 0)) return windows;
+  const auto count = static_cast<std::size_t>(std::ceil(length / kEmbeddingWindowSeconds));
+  for (std::size_t i = 0; i < count; ++i) {
+    windows.emplace_back(start_sec + length * i / count, start_sec + length * (i + 1) / count);
+  }
+  return windows;
+}
 
 std::vector<SpeakerTurn> ReclusterSpeakers(std::vector<SpeakerTurn> turns,
                                            std::vector<std::vector<float>> embeddings,

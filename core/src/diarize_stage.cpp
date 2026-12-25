@@ -347,7 +347,8 @@ DiarizeResult RunDiarizeStage(const std::string& job_id, IDiarizer& diarizer,
       result.ok = true;
       return result;
     }
-    if (job->record.state != JobState::kComplete || job->record.percent != 100.0 ||
+    if (!(jobs::RecordInterrupted(job_id) ||
+          (job->record.state == JobState::kComplete && job->record.percent == 100.0)) ||
         job->transcribe.state != JobState::kComplete || job->transcribe.percent != 100.0) {
       result.error = "automatic diarization requires complete recording and transcription";
       return result;
@@ -361,7 +362,14 @@ DiarizeResult RunDiarizeStage(const std::string& job_id, IDiarizer& diarizer,
   }
 
   const bool incremental = diarizer.SupportsIncremental();
-  const bool record_done = job->record.state == JobState::kComplete;
+  // A recording that was interrupted is over too: its committed audio is diarized.
+  const bool interrupted = jobs::RecordInterrupted(job_id);
+  if (interrupted) job = jobs::LoadJob(job_id);  // the recorder's last watermark
+  if (!job) {
+    result.error = "job " + job_id + " cannot be loaded";
+    return result;
+  }
+  const bool record_done = interrupted || job->record.state == JobState::kComplete;
   if (!record_done && !incremental) {
     result.error = "the record stage is not complete; diarize needs a finished recording";
     return result;
@@ -377,7 +385,8 @@ DiarizeResult RunDiarizeStage(const std::string& job_id, IDiarizer& diarizer,
     return Fail(job_id, bad);
   }
   // Only the committed part of a growing recording is stable.
-  const std::uint64_t usable = record_done ? total_frames : job->committed_frames;
+  const std::uint64_t usable =
+      job->record.state == JobState::kComplete ? total_frames : job->committed_frames;
   if (usable == 0) {
     return Fail(job_id, "audio.wav holds no audio");
   }
@@ -565,8 +574,15 @@ class SherpaDiarizer : public IDiarizer {
     return "sherpa-onnx:pyannote-segmentation-3.0+" + models_.filename().string();
   }
   std::string Settings() const override {
-    json settings{{"speakers", speakers_}, {"threshold", 0.5}, {"dither", kSegmentationDither}};
-    if (speakers_ == 0) settings["merge_distance"] = kSpeakerMergeDistance;
+    const auto segmentation = ChooseSegmentation(models_);
+    json settings{{"speakers", speakers_},
+                  {"threshold", 0.5},
+                  {"segmentation", segmentation.file.filename().string()},
+                  {"dither", segmentation.dither}};
+    if (speakers_ == 0) {
+      settings["merge_distance"] = kSpeakerMergeDistance;
+      settings["block_seconds"] = kAnalysisBlockSeconds;
+    }
     return settings.dump();
   }
   std::optional<std::vector<SpeakerTurn>> Diarize(

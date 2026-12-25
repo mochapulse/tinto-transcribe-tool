@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.3.7
+
+### Changed
+
+- Speaker separation uses the full segmentation model (6 MB) without added noise. Run `tinto init`
+  to get it; until then the previous model keeps working.
+- `tinto jobs`, `tinto status` and the tray finish jobs whose recorder died. A recording with saved
+  audio is transcribed and labelled, including jobs interrupted before this version.
+- On Linux, a killed or crashed worker raises the failure alert when tinto next notices it.
+
+### Fixed
+
+- Automatic speaker separation of long recordings reads them in blocks of up to 20 minutes, so it
+  uses far less memory. The speaker count of a long recording can differ from earlier versions.
+- A very long speaking turn no longer aborts speaker separation.
+- A sentence with no duration gets the speaker around it.
+- A stop request no longer fails a recording that is waiting to update its job.
+- Uninstalling through another spelling of the install folder removes the shortcut and PATH entry.
+- Retry build dependency downloads on HTTP errors.
+
 ## 0.3.6
 
 ### Changed
