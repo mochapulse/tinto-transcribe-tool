@@ -114,12 +114,15 @@ if(BUILD_TESTING)
   # The pinned ggml-cuda must match the whisper.cpp commit and CUDA version of this source.
   add_test(NAME cuda-pin COMMAND ${CMAKE_COMMAND}
     -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check-cuda-pin.cmake)
-  foreach(value WHISPER_COMMIT CUDA_VERSION)
+  foreach(value WHISPER_COMMIT WHISPER_PATCH CUDA_VERSION)
     add_test(NAME cuda-pin-mutation-${value} COMMAND ${CMAKE_COMMAND}
       -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR} -DMUTATE=${value}
       -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check-cuda-pin.cmake)
     set_tests_properties(cuda-pin-mutation-${value} PROPERTIES WILL_FAIL TRUE)
   endforeach()
+  add_test(NAME download-retry COMMAND ${CMAKE_COMMAND}
+    -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR} -DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-download-retry
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check-download-retry.cmake)
   if(UNIX)
     add_executable(cuda-probe-isolation-test tests/cuda-probe-isolation.cpp)
     target_link_libraries(cuda-probe-isolation-test PRIVATE tinto_core)

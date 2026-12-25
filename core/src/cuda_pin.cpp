@@ -10,6 +10,9 @@ namespace {
 // What the pinned ggml-cuda was built from. Read by tests/check-cuda-pin.cmake.
 [[maybe_unused]] constexpr const char* kWhisperCommit = "c1a24047871444999b79f5e8612828f45881ae12";
 [[maybe_unused]] constexpr const char* kCudaVersion = "13.1";
+// SHA-256 of cmake/whisper-cancel.patch with LF line endings.
+[[maybe_unused]] constexpr const char* kWhisperPatch =
+    "70cc9c46abaab95e8f8fb2c1eafeead97bf48bee71d939173d9f2f62d94616b4";
 
 // The add-on directory name, $TINTO_HOME/cuda/<id>. "0.3.3" keeps the add-on installed by tinto
 // 0.3.3 in use; change it whenever any file below changes.

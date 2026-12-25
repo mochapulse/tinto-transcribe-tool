@@ -1,4 +1,5 @@
 include(FetchContent)
+include("${CMAKE_CURRENT_LIST_DIR}/DownloadRetry.cmake")
 
 set(sherpa_version v2.0.3)
 set(sherpa_release "https://github.com/k2-fsa/sherpa-onnx/releases/download/${sherpa_version}")
@@ -24,11 +25,10 @@ FetchContent_MakeAvailable(sherpa_runtime)
 
 set(sherpa_header_dir "${CMAKE_BINARY_DIR}/_deps/sherpa-include")
 file(MAKE_DIRECTORY "${sherpa_header_dir}")
-file(DOWNLOAD
+tinto_download(
   "https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/${sherpa_version}/sherpa-onnx/c-api/c-api.h"
   "${sherpa_header_dir}/sherpa-onnx-c-api.h"
-  EXPECTED_HASH SHA256=1f738de63a206328253ff471edda96b011fa1bd6f2a028f82967a7761abc2edd
-  TLS_VERIFY ON TIMEOUT 60)
+  1f738de63a206328253ff471edda96b011fa1bd6f2a028f82967a7761abc2edd)
 
 set(sherpa_lib "${sherpa_runtime_SOURCE_DIR}/lib")
 add_library(tinto_sherpa SHARED IMPORTED GLOBAL)
