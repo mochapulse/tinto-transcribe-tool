@@ -322,11 +322,51 @@ function New-StartShortcut {
     }
 }
 
+# The user PATH is read and written in the registry: [Environment]::GetEnvironmentVariable expands
+# %VAR% entries, and writing that back would freeze them and turn REG_EXPAND_SZ into REG_SZ.
+# TINTO_ENV_KEY names another key under HKCU; it exists for the installer test only.
+$environmentKey = if ($env:TINTO_ENV_KEY) { $env:TINTO_ENV_KEY } else { 'Environment' }
+
+function Get-UserPath {
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($environmentKey)
+    if (-not $key) { return '' }
+    try { return [string]$key.GetValue('Path', '', 'DoNotExpandEnvironmentNames') } finally { $key.Close() }
+}
+
+function Set-UserPath([string]$value) {
+    $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($environmentKey)
+    try {
+        if (-not $value) {
+            $key.DeleteValue('Path', $false)
+        } else {
+            $kind = if ($key.GetValueNames() -contains 'Path') { $key.GetValueKind('Path') } else { 'ExpandString' }
+            $key.SetValue('Path', $value, $kind)
+        }
+    } finally { $key.Close() }
+    if ($environmentKey -ne 'Environment') { return }
+    # A registry write alone is not announced; without this, new terminals keep the old PATH.
+    if (-not ('TintoInstaller.Settings' -as [type])) {
+        Add-Type -Namespace TintoInstaller -Name Settings -MemberDefinition @'
+[DllImport("user32.dll", CharSet = CharSet.Unicode)]
+public static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr wParam,
+    string lParam, uint flags, uint timeout, out IntPtr result);
+'@
+    }
+    $result = [IntPtr]::Zero
+    # HWND_BROADCAST, WM_SETTINGCHANGE, SMTO_ABORTIFHUNG
+    [void][TintoInstaller.Settings]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [IntPtr]::Zero, 'Environment', 2, 5000, [ref]$result)
+}
+
+# Whether a raw PATH entry, possibly written with %VAR%, is the install folder.
+function Test-PathEntry([string]$entry) {
+    return [Environment]::ExpandEnvironmentVariables($entry) -eq $destination
+}
+
 function Remove-UserPath {
-    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-    $entries = @($userPath -split ';' | Where-Object { $_ })
-    if ($entries -contains $destination) {
-        [Environment]::SetEnvironmentVariable('Path', (($entries | Where-Object { $_ -ne $destination }) -join ';'), 'User')
+    $entries = @((Get-UserPath) -split ';' | Where-Object { $_ })
+    $kept = @($entries | Where-Object { -not (Test-PathEntry $_) })
+    if ($kept.Count -ne $entries.Count) {
+        Set-UserPath ($kept -join ';')
         Write-Output "install: removed $destination from the user PATH"
     }
 }
@@ -467,10 +507,9 @@ try {
         & $exe health
         if ($LASTEXITCODE -ne 0) { throw 'tinto health reported incomplete setup.' }
     }
-    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-    if (($userPath -split ';') -notcontains $destination) {
-        $newPath = (@($destination, $userPath) | Where-Object { $_ }) -join ';'
-        [Environment]::SetEnvironmentVariable('Path', $newPath, 'User')
+    $userPath = Get-UserPath
+    if (-not ($userPath -split ';' | Where-Object { Test-PathEntry $_ })) {
+        Set-UserPath ((@($destination, $userPath) | Where-Object { $_ }) -join ';')
     }
     if (($env:Path -split ';') -notcontains $destination) { $env:Path = "$destination;$env:Path" }
     Write-Output "install: tinto $installedVersion installed at $exe"

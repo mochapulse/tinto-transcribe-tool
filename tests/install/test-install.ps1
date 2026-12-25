@@ -2,8 +2,8 @@
 #   powershell.exe -NoProfile -ExecutionPolicy Bypass -File test-install.ps1 -Installer <install.ps1> -Tinto <tinto.exe> -Scratch <dir>
 # Everything runs under -Scratch with a temporary prefix and TINTO_HOME, using local packages
 # only (no network). The installer runs in the same PowerShell host (32-bit or 64-bit) as this
-# test. Because the installer adds its install folder to the user PATH, the test removes that
-# entry again with -Uninstall when it finishes.
+# test. TINTO_ENV_KEY points the installer's user PATH at a temporary registry key, removed when
+# the test finishes, so the real user PATH is never written.
 param(
     [Parameter(Mandatory)][string]$Installer,
     [Parameter(Mandatory)][string]$Tinto,
@@ -37,6 +37,22 @@ foreach ($name in 'TINTO_PREFIX', 'TINTO_UPDATE', 'TINTO_UNINSTALL', 'TINTO_BRAN
 }
 $installDir = Join-Path $prefix 'tinto'
 $ps = (Get-Process -Id $PID).Path
+
+$envKeyName = 'Software\tinto-install-test-' + [guid]::NewGuid().ToString('N')
+$env:TINTO_ENV_KEY = $envKeyName
+function Get-RawPath($subKey) {
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($subKey)
+    if (-not $key -or $key.GetValueNames() -notcontains 'Path') { return '<none>' }
+    try { return "$($key.GetValueKind('Path')) $($key.GetValue('Path', '', 'DoNotExpandEnvironmentNames'))" }
+    finally { $key.Close() }
+}
+function Set-TestPath([string]$value, [string]$kind) {
+    $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($envKeyName)
+    try { $key.SetValue('Path', $value, $kind) } finally { $key.Close() }
+}
+$realPath = Get-RawPath 'Environment'
+$seedPath = '%USERPROFILE%\bin;C:\Tools'
+Set-TestPath $seedPath 'ExpandString'
 
 function New-TestPackage($name, $extras) {
     $dir = Join-Path $Scratch "bundle-$name"
@@ -126,6 +142,9 @@ try {
     }
     if (Test-Path -LiteralPath $shortcut) { Fail 'a package without the tray created a shortcut' }
     $profile = Join-Path $env:TINTO_HOME 'profile.json'
+    if ((Get-RawPath $envKeyName) -cne "ExpandString $installDir;$seedPath") {
+        Fail "install did not keep the %VAR% entry and value kind of PATH: $(Get-RawPath $envKeyName)"
+    }
     if (-not (Test-Path -LiteralPath $profile)) { Fail 'init did not write the profile' }
 
     $jobDir = Join-Path $env:TINTO_HOME 'jobs\job-1'
@@ -300,12 +319,33 @@ class LegacyTintoFixture {
         }
     } finally { $env:TINTO_HOME = $savedHome }
     Remove-Item -LiteralPath $installDir -Recurse -Force
+    # PATH keeps its %VAR% entries and value kind: REG_SZ stays REG_SZ, an entry written with a
+    # variable counts as the install folder, and a missing PATH is created and removed again.
+    $env:TINTO_TEST_PREFIX = $prefix
+    foreach ($case in @(
+            @{ Seed = '%TINTO_TEST_PREFIX%\tinto;%windir%'; Kind = 'ExpandString'; Installed = 'ExpandString %TINTO_TEST_PREFIX%\tinto;%windir%'; Removed = 'ExpandString %windir%' },
+            @{ Seed = 'C:\Tools'; Kind = 'String'; Installed = "String $installDir;C:\Tools"; Removed = 'String C:\Tools' },
+            @{ Seed = $null; Installed = "ExpandString $installDir"; Removed = '<none>' })) {
+        [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKey($envKeyName, $false)
+        if ($case.Seed) { Set-TestPath $case.Seed $case.Kind }
+        $r = Invoke-Installer @('-Minimal', '-Prefix', $prefix, '-Package', $newZip)
+        if ($r.Code -ne 0 -or (Get-RawPath $envKeyName) -cne $case.Installed) {
+            Fail "PATH after install is '$(Get-RawPath $envKeyName)', expected '$($case.Installed)': $($r.Output)"
+        }
+        $r = Invoke-Installer @('-Uninstall', '-Prefix', $prefix)
+        if ($r.Code -ne 0 -or (Get-RawPath $envKeyName) -cne $case.Removed) {
+            Fail "PATH after uninstall is '$(Get-RawPath $envKeyName)', expected '$($case.Removed)': $($r.Output)"
+        }
+    }
+    if ((Get-RawPath 'Environment') -cne $realPath) { Fail 'the test changed the real user PATH' }
     Write-Output 'install tests: ok'
 } finally {
-    # Always drop the PATH entry the installer added for the temporary prefix.
+    # Uninstall the temporary prefixes (their Start menu shortcut is under scratch) and drop the key.
     $ErrorActionPreference = 'Continue'  # a cleanup error must not hide the failure that got us here
     if (Test-Path -LiteralPath $aliasPrefix) {
         & $ps -NoProfile -ExecutionPolicy Bypass -File $Installer -Uninstall -Prefix $aliasPrefix *> $null
     }
     & $ps -NoProfile -ExecutionPolicy Bypass -File $Installer -Uninstall -Prefix $prefix *> $null
+    [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKey($envKeyName, $false)
+    Remove-Item Env:TINTO_ENV_KEY, Env:TINTO_TEST_PREFIX -ErrorAction SilentlyContinue
 }
