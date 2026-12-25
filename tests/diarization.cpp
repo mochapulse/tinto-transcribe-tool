@@ -1,8 +1,10 @@
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <vector>
 
 #include "tinto/diarization.hpp"
+#include "tinto/diarize_stage.hpp"
 #include "tinto/storage.hpp"
 
 int main(int argc, char** argv) {
@@ -19,6 +21,17 @@ int main(int argc, char** argv) {
       labeled.markdown.find("04] · Speaker 2**") == std::string::npos ||
       labeled.markdown.find("11.000] · Unknown speaker**") == std::string::npos) {
     std::cerr << "Speaker labels did not preserve order, overlap, or original text\n";
+    return 1;
+  }
+
+  // A sentence that starts and ends at one instant belongs to the turn around it.
+  const tinto::SpeakerLabels instants({{2, 4, 3}, {0, 3, 9}});
+  if (instants.For(1, 1) != "Speaker 1" || instants.For(0, 0) != "Speaker 1" ||
+      instants.For(2.5, 2.5) != "Speaker 1 + Speaker 2" || instants.For(3, 3) != "Speaker 2" ||
+      instants.For(4, 4) != "Speaker 2" || !instants.For(5, 5).empty() ||
+      tinto::LabelTranscript("**[00:00:01 — 00:00:01]**\n", {{0, 3, 9}}).markdown.find(
+          "01] · Speaker 1**") == std::string::npos) {
+    std::cerr << "An instant was not given the speaker of its turn\n";
     return 1;
   }
 
@@ -59,6 +72,56 @@ int main(int argc, char** argv) {
     std::cerr << "Turn joining or dither is wrong\n";
     return 1;
   }
+
+  // The embedding model cannot read more than 122 s at once, and its memory grows
+  // by about 10 MB per second: long turns are read in equal windows of at most 30 s.
+  const auto whole = tinto::EmbeddingWindows(5, 35);
+  const auto parts = tinto::EmbeddingWindows(10, 110);
+  if (whole.size() != 1 || whole[0] != std::pair<double, double>{5, 35} || parts.size() != 4 ||
+      parts[0] != std::pair<double, double>{10, 35} || parts[3] != std::pair<double, double>{85, 110} ||
+      !tinto::EmbeddingWindows(3, 3).empty()) {
+    std::cerr << "A long turn was not split into embedding windows\n";
+    return 1;
+  }
+
+  // The float segmentation model reads the audio as it is; an install that only has
+  // the int8 one keeps working, with the noise it needs.
+  const std::filesystem::path models = std::string(argv[1]) + ".models";
+  std::filesystem::remove_all(models);
+  std::filesystem::create_directories(models);
+  std::ofstream(models / "segmentation.int8.onnx") << "int8";
+  const auto old_install = tinto::ChooseSegmentation(models);
+  std::ofstream(models / "segmentation.onnx") << "float";
+  const auto current = tinto::ChooseSegmentation(models);
+  std::filesystem::remove_all(models);
+  if (old_install.file != models / "segmentation.int8.onnx" ||
+      old_install.dither != tinto::kSegmentationDither ||
+      current.file != models / "segmentation.onnx" || current.dither != 0 ||
+      tinto::ChooseSegmentation(models).file != models / "segmentation.onnx") {
+    std::cerr << "The wrong segmentation model was chosen\n";
+    return 1;
+  }
+
+  // Automatic counting reads a long recording in equal blocks of at most 20 minutes,
+  // so that the first pass fits in memory; a known speaker count reads it at once.
+  constexpr std::size_t minute = 60 * 16000;
+  using Blocks = std::vector<std::pair<std::size_t, std::size_t>>;
+  if (tinto::AnalysisBlocks(20 * minute, 0) != Blocks{{0, 20 * minute}} ||
+      tinto::AnalysisBlocks(minute, 0) != Blocks{{0, minute}} ||
+      tinto::AnalysisBlocks(50 * minute, 0) !=
+          Blocks{{0, 1000 * 16000}, {1000 * 16000, 2000 * 16000}, {2000 * 16000, 50 * minute}} ||
+      tinto::AnalysisBlocks(125 * minute, 4) != Blocks{{0, 125 * minute}}) {
+    std::cerr << "A long recording was not split into analysis blocks\n";
+    return 1;
+  }
+#ifdef TINTO_WITH_DIARIZATION
+  if (tinto::MakeSherpaDiarizer({}, 1, 0)->Settings().find("\"block_seconds\":1200") ==
+          std::string::npos ||
+      tinto::MakeSherpaDiarizer({}, 1, 4)->Settings().find("block_seconds") != std::string::npos) {
+    std::cerr << "The run settings do not record the block length\n";
+    return 1;
+  }
+#endif
 
   const std::filesystem::path path(argv[1]);
   tinto::WavWriter writer;

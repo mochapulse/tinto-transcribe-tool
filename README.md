@@ -261,7 +261,8 @@ a stage fails. An alert names the job and never carries transcript text.
 
 The release builds include the optional local speaker engine. For source builds,
 enable `-DTINTO_WITH_DIARIZATION=ON`. `tinto init` installs both speaker
-models whenever the engine is enabled.
+models whenever the engine is enabled. An install updated from 0.3.6 or older keeps labelling
+speakers with its previous segmentation model; run `tinto init` to download the newer one (6 MB).
 
 ```sh
 tinto record
@@ -279,7 +280,8 @@ block; transcripts made before 0.3.6 are labelled per 30-second window. A block 
 when it spans both voices, or `Unknown speaker` when no turn matches. `tinto start <id> --stage diarize
 --speakers 2` fixes the speaker count when it is known. Without it tinto counts the voices itself
 and does not count one with very little speech (under 1% of the speech, between 5 and 30 seconds) as
-a speaker.
+a speaker. It first reads a recording longer than 20 minutes in blocks of at most 20 minutes, which
+bounds the memory it needs, and then matches the voices across the whole recording.
 
 ## Platforms
 

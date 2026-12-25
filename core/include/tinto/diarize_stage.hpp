@@ -89,7 +89,7 @@ std::optional<std::vector<SpeakerTurn>> LoadRunTurns(const std::string& job_id,
 std::string Sha256Hex(const std::string& data);
 
 // Sherpa-onnx backed diarizer wrapping AnalyzeSpeakers; nullptr in a build
-// without TINTO_WITH_DIARIZATION. `models` holds segmentation.int8.onnx and
+// without TINTO_WITH_DIARIZATION. `models` holds segmentation.onnx and
 // embedding.onnx; speaker_count 0 counts automatically.
 std::unique_ptr<IDiarizer> MakeSherpaDiarizer(const std::filesystem::path& models,
                                               int threads, int speaker_count);
