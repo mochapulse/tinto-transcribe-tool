@@ -114,7 +114,7 @@ if(BUILD_TESTING)
   # The pinned ggml-cuda must match the whisper.cpp commit and CUDA version of this source.
   add_test(NAME cuda-pin COMMAND ${CMAKE_COMMAND}
     -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check-cuda-pin.cmake)
-  foreach(value WHISPER_COMMIT CUDA_VERSION)
+  foreach(value WHISPER_COMMIT WHISPER_PATCH CUDA_VERSION)
     add_test(NAME cuda-pin-mutation-${value} COMMAND ${CMAKE_COMMAND}
       -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR} -DMUTATE=${value}
       -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check-cuda-pin.cmake)
