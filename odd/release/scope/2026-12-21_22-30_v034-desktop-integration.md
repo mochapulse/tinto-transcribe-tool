@@ -253,9 +253,9 @@ Reference: [WCAG 2.2 minimum text contrast](https://www.w3.org/WAI/WCAG22/Unders
 - [ ] Verify local Linux notifications and non-blocking behavior without a desktop service.
 - [ ] Approve the icon and color tokens, and apply the icon in the packaged integrations.
 - [ ] Upgrade from 0.3.3 with the three stage controls, profiles, jobs and models preserved.
-- [ ] Pass the Windows and Linux CPU package workflows. Verify the version-matched optional
+- [x] Pass the Windows and Linux CPU package workflows. Verify the version-matched optional
   CUDA add-on separately before advertising it for 0.3.4.
-- [ ] Bump `VERSION` on the release branch, merge into main, create `v0.3.4` there, and
+- [x] Bump `VERSION` on the release branch, merge into main, create `v0.3.4` there, and
   verify the published assets. Until then, `v0.3.3` remains the stable release.
 
 Style decision (2026-12-24): draft B, compact, with a waveform of the real audio signal.
