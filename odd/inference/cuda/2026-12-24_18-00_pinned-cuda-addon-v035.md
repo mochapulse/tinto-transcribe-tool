@@ -39,11 +39,13 @@ before that test.
 | 1 | 51a41ee..3883592 | PASS | minor: a missing `xz` was reported as missing `tar`; README still said CI builds CUDA | fixed in the follow-up commit |
 
 Not verified: a full real add-on install on either platform, and a CUDA transcription on Windows.
+(The Windows transcription was verified later, see below.)
 
 ## Where we stopped — 2026-12-24 (read this first)
 
-0.3.5 is in `main`, not tagged. Next: the user's CUDA transcription on Windows with a `main` build,
-then tag `v0.3.5`.
+v0.3.5 is published. Before tagging, the user installed the `main` package on Windows 11 and
+transcribed job 2026-12-24_19-34-02.435 on the RTX 3050: CUDA backend loaded from
+`cuda/0.3.3`, `backend=CUDA0`.
 
 Follow-ups: the pin test does not watch `cmake/whisper-cancel.patch`; the `alerts` test has a race
 (recording stopped before audio is captured) that can fail CI; the sherpa header download in
