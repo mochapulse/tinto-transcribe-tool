@@ -233,6 +233,19 @@ function Assert-NotRunning {
     }
 }
 
+# Whether a folder is the install folder under any spelling (a junction, a symlink, a short name).
+# The installer's folder is always called tinto, so other names are never probed (a PATH may hold
+# unreachable network folders). $physical is the resolved install folder, taken before removal.
+function Test-SameInstallFolder([string]$folder, [string]$physical) {
+    try {
+        $folder = $folder.TrimEnd('\')
+        if (-not [IO.Path]::IsPathRooted($folder) -or [IO.Path]::GetFileName($folder) -ne 'tinto') { return $false }
+        return (Resolve-InstallPath $folder) -eq $physical
+    } catch {
+        return $false  # not a usable path
+    }
+}
+
 # The per-user Start menu entry of the notification-area companion.
 $shortcut = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\tinto.lnk'
 
@@ -293,11 +306,13 @@ namespace TintoInstaller {
 }
 
 # Removes the shortcut only when it points into this installation, never one of another prefix.
-function Remove-StartShortcut {
+function Remove-StartShortcut([string]$physical) {
     if (-not (Test-Path -LiteralPath $shortcut -PathType Leaf)) { return }
     try {
         Initialize-ShellLink
-        if (Test-InsideInstall ([TintoInstaller.ShellLink]::Target($shortcut)) $destination) {
+        $target = [TintoInstaller.ShellLink]::Target($shortcut)
+        if ((Test-InsideInstall $target $destination) -or
+            ($physical -and $target -and (Test-SameInstallFolder ([IO.Path]::GetDirectoryName($target)) $physical))) {
             Remove-Item -LiteralPath $shortcut -Force
             Write-Output 'install: removed the Start menu shortcut'
         }
@@ -362,9 +377,12 @@ function Test-PathEntry([string]$entry) {
     return [Environment]::ExpandEnvironmentVariables($entry) -eq $destination
 }
 
-function Remove-UserPath {
+function Remove-UserPath([string]$physical) {
     $entries = @((Get-UserPath) -split ';' | Where-Object { $_ })
-    $kept = @($entries | Where-Object { -not (Test-PathEntry $_) })
+    $kept = @($entries | Where-Object {
+        -not ((Test-PathEntry $_) -or
+            (Test-SameInstallFolder ([Environment]::ExpandEnvironmentVariables($_)) $physical))
+    })
     if ($kept.Count -ne $entries.Count) {
         Set-UserPath ($kept -join ';')
         Write-Output "install: removed $destination from the user PATH"
@@ -373,14 +391,15 @@ function Remove-UserPath {
 
 if ($Uninstall) {
     Assert-NotRunning
+    $physical = Resolve-InstallPath $destination
     if (Test-Path -LiteralPath $destination) {
         Remove-Item -LiteralPath $destination -Recurse -Force
         Write-Output "install: removed $destination"
     } else {
         Write-Output "install: no tinto installation at $destination"
     }
-    Remove-UserPath
-    Remove-StartShortcut
+    Remove-UserPath $physical
+    Remove-StartShortcut $physical
     Write-Output 'install: done; %USERPROFILE%\.tinto was kept'
     return
 }

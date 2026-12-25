@@ -18,9 +18,7 @@ else()
   message(FATAL_ERROR "The optional diarization package supports Windows and Linux")
 endif()
 
-FetchContent_Declare(sherpa_runtime
-  URL "${sherpa_release}/${sherpa_archive}"
-  URL_HASH "SHA256=${sherpa_sha}")
+tinto_declare_archive(sherpa_runtime "${sherpa_release}/${sherpa_archive}" ${sherpa_sha})
 FetchContent_MakeAvailable(sherpa_runtime)
 
 set(sherpa_header_dir "${CMAKE_BINARY_DIR}/_deps/sherpa-include")

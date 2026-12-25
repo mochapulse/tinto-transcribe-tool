@@ -40,6 +40,10 @@ bool ReportStageLaunchFailure(const std::string& id, tinto::Stage stage, const O
 // remembered in <job>/alerted.
 bool ClaimCompletionAlert(const std::string& id);
 
+// True once per interrupted worker of a stage, across processes: the crash already announced is
+// remembered in <job>/<stage>.interrupted.
+bool ClaimInterruptedAlert(const std::string& id, tinto::Stage stage);
+
 // Percent with `decimals` digits and a trailing '%'.
 std::string Percent(double percent, int decimals);
 

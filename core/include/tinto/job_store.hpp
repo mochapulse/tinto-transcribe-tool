@@ -63,4 +63,9 @@ class StageLock {
   std::unique_ptr<Impl> impl_;
 };
 
+// True when the job says it is being recorded but no recorder holds the record stage any more
+// (killed or crashed), so no more audio will come and the committed audio is all there is. A
+// recorder holds its stage lock for as long as it runs; the system releases it when it dies.
+bool RecordInterrupted(const std::string& id);
+
 }  // namespace tinto::jobs

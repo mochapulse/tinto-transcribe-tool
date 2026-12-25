@@ -346,6 +346,8 @@ void TestNeverPastWatermark() {
   std::vector<double> progress;
   auto o = Opts(cid);
   o.on_progress = [&](double p) { progress.push_back(p); };
+  // A live recorder holds the record stage until it has written the final state.
+  auto recording = jobs::StageLock::TryAcquire(cid, Stage::kRecord);
   std::thread recorder([&] {
     for (std::uint64_t mark : {std::uint64_t{40000}, std::uint64_t{64000}, kTotal}) {
       std::this_thread::sleep_for(std::chrono::milliseconds(30));
@@ -358,6 +360,7 @@ void TestNeverPastWatermark() {
   });
   const auto lr = RunTranscribeStage(live, o);
   recorder.join();
+  recording.reset();
   Check(lr.state == JobState::kComplete, "stage follows a growing record to completion: " + lr.error);
   Check(violations == 0, "never read past the watermark while it advanced");
   Check(live.starts.size() == 6, "all windows transcribed once");
@@ -365,6 +368,45 @@ void TestNeverPastWatermark() {
   const auto below = std::count_if(progress.begin(), progress.end(), [](double p) { return p < 100.0; });
   Check(below > 0 && progress.back() == 100.0 && std::count(progress.begin(), progress.end(), 100.0) == 1,
         "T5 stays below 100 until the record is complete");
+}
+
+// Checks made at the same moment must not take each other for the recorder.
+void TestConcurrentChecks() {
+  const auto id = NewJob(20000, JobState::kRunning);
+  std::atomic<int> alive{0};
+  std::vector<std::thread> readers;
+  for (int i = 0; i < 8; ++i) {
+    readers.emplace_back([&] {
+      for (int n = 0; n < 300; ++n) alive += jobs::RecordInterrupted(id) ? 0 : 1;
+    });
+  }
+  for (auto& reader : readers) reader.join();
+  Check(alive == 0, "every concurrent check sees the interruption: " + std::to_string(alive.load()) +
+                        " did not");
+}
+
+// A recorder that dies leaves the job saying `running`; only its lock is released.
+void TestInterruptedRecord() {
+  const auto id = NewJob(20000, JobState::kRunning);
+  MakeAudio(id, kTotal, /*sentinel_from=*/24000);
+  auto recording = jobs::StageLock::TryAcquire(id, Stage::kRecord);
+  Check(recording != nullptr && !jobs::RecordInterrupted(id), "a held record stage is alive");
+  FakeTranscriber tx;
+  std::thread recorder([&] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    jobs::UpdateJob(id, [](Job& j) {
+      j.committed_frames = 24000;
+      return true;
+    });
+    recording.reset();  // killed: no final state
+  });
+  const auto r = RunTranscribeStage(tx, Opts(id));
+  recorder.join();
+  Check(r.state == JobState::kComplete, "an interrupted recording ends the stage: " + r.error);
+  Check(r.frames_done == 24000 && !tx.saw_sentinel, "exactly the committed audio is transcribed");
+  const auto job = jobs::LoadJob(id);
+  Check(job && job->record.state == JobState::kRunning && jobs::RecordInterrupted(id),
+        "the record stage is left as interrupted");
 }
 
 void TestCorruptWav() {
@@ -481,6 +523,8 @@ int main(int argc, char** argv) {
   TestSentencesSurviveResume();
   TestCrashBetweenWriteAndCheckpoint();
   TestNeverPastWatermark();
+  TestInterruptedRecord();
+  TestConcurrentChecks();
   TestCorruptWav();
   TestLockAndRecordFailure();
   TestInferenceFailureKeepsCheckpoint();

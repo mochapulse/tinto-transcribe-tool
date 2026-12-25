@@ -183,7 +183,10 @@ recording is a **job** with three independent stages, `record`, `transcribe` and
   diarize pause and keep a checkpoint; `tinto resume <id> --stage <stage>` continues
   without redoing finished work. Stopping or crashing one stage never touches
   another. A worker that died while `running` is shown as `failed (interrupted)` and
-  can be resumed.
+  can be resumed. A recording cannot be resumed: when its worker dies, transcription and
+  diarization process the audio it had saved and finish. Commands that read the job (`jobs`,
+  `status`) start a stage the dead worker had not started yet, and mark as failed a worker
+  that died before it could begin.
 - Every transcribe or diarize run is immutable and versioned under
   `transcribe/<run>/` or `diarize/<run>/`. Starting a finished stage again (for
   example with another `--model`) creates a new run and leaves the previous one
@@ -250,7 +253,8 @@ a stage fails. An alert names the job and never carries transcript text.
   (`org.freedesktop.Notifications` on the session D-Bus). It needs `libsystemd.so.0` at run time;
   it is not a package dependency. Without it, a session bus or a notification server, the job is
   unaffected and the stage log says `notification not delivered: <reason>`. A worker that is
-  killed or crashes cannot report its own failure.
+  killed or crashes cannot report its own failure: the next tinto command that reads the job
+  (`jobs`, `status`, `stop`, `start` or `resume`) sends that alert, once.
 - **Windows:** the tray shows it, so there are no alerts while the tray is not running.
 
 ## Speaker labels

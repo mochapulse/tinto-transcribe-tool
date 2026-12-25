@@ -11,6 +11,9 @@
 #include "tinto/job_update.hpp"
 
 #ifndef _WIN32
+#include <csignal>
+#include <fcntl.h>
+#include <sys/file.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
@@ -86,6 +89,34 @@ int main(int argc, char** argv) {
   }
   if (!loaded || loaded->name != "name " + std::to_string(kIncrements - 1)) {
     std::cerr << "FAIL: the name was overwritten by a checkpoint update\n";
+    ++failures;
+  }
+  // A stop signal that lands while the worker waits for the job lock must not lose the update:
+  // workers install their handlers without SA_RESTART.
+  const int held = open((tinto::jobs::JobDir(job.id) / "job.lock").c_str(), O_RDWR | O_CREAT, 0644);
+  if (held < 0 || flock(held, LOCK_EX) != 0) return 1;
+  const pid_t stopped = fork();
+  if (stopped < 0) return 1;
+  if (stopped == 0) {
+    close(held);
+    struct sigaction action {};
+    action.sa_handler = [](int) {};
+    sigaction(SIGTERM, &action, nullptr);
+    const bool ok = tinto::jobs::UpdateJob(job.id, [](tinto::Job& j) {
+      j.name = "after the signal";
+      return true;
+    });
+    _exit(ok ? 0 : 3);
+  }
+  usleep(300000);  // the child is waiting for the lock
+  kill(stopped, SIGTERM);
+  usleep(100000);
+  flock(held, LOCK_UN);
+  close(held);
+  int status = 0;
+  waitpid(stopped, &status, 0);
+  if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+    std::cerr << "FAIL: a signal during the wait for the job lock failed the update\n";
     ++failures;
   }
   fs::remove_all(home);

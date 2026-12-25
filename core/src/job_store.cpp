@@ -257,4 +257,41 @@ StageLock::~StageLock() {
 #endif
 }
 
+namespace {
+
+// Whether no worker holds the stage. The check takes the lock shared, so that any number of
+// checks made at once succeed together and none of them looks like a worker to another.
+bool NoStageWorkerHolds(const std::string& id, Stage stage) {
+  const fs::path lock_path = JobDir(id) / (std::string(ToString(stage)) + ".lock");
+#ifdef _WIN32
+  HANDLE h = CreateFileW(lock_path.c_str(), GENERIC_READ | GENERIC_WRITE,
+                         FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,
+                         FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (h == INVALID_HANDLE_VALUE) return false;
+  OVERLAPPED ov{};
+  const bool free = LockFileEx(h, LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &ov) != 0;
+  if (free) UnlockFileEx(h, 0, 1, 0, &ov);
+  CloseHandle(h);
+#else
+  const int fd = ::open(lock_path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+  if (fd < 0) return false;
+  const bool free = ::flock(fd, LOCK_SH | LOCK_NB) == 0;
+  if (free) ::flock(fd, LOCK_UN);
+  ::close(fd);
+#endif
+  return free;
+}
+
+}  // namespace
+
+bool RecordInterrupted(const std::string& id) {
+  const auto running = [&] {
+    const auto job = LoadJob(id);
+    return job && job->record.state == JobState::kRunning;
+  };
+  if (!running()) return false;
+  // Read again once it is free: a recorder writes its final state before releasing the lock.
+  return NoStageWorkerHolds(id, Stage::kRecord) && running();
+}
+
 }  // namespace tinto::jobs

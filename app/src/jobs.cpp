@@ -19,6 +19,7 @@ App::App(Services services) : services_(std::move(services)) {}
 JobsResult App::ListJobs() {
   JobsResult result;
   for (const auto& id : tinto::jobs::ListJobIds()) {
+    Recover(id, true);
     const auto job = tinto::jobs::LoadJob(id);
     if (!job) {
       JobSummary invalid;
@@ -36,7 +37,11 @@ JobsResult App::ListJobs() {
 StatusResult App::Status(const StatusRequest& request) {
   StatusResult result;
   std::string error;
-  const auto job = FindJob("status", request.job_id, error);
+  auto job = FindJob("status", request.job_id, error);
+  if (job) {
+    Recover(request.job_id, true);
+    job = FindJob("status", request.job_id, error);
+  }
   if (!job) {
     result.outcome = Failure(error);
     return result;
@@ -76,7 +81,11 @@ StopResult App::StopStage(const StopRequest& request) {
   const std::string stage_name = ToString(request.stage);
   const tinto::Stage stage = ToCore(request.stage);
   std::string error;
-  const auto job = FindJob("stop", request.job_id, error);
+  auto job = FindJob("stop", request.job_id, error);
+  if (job) {
+    Recover(request.job_id, false);
+    job = FindJob("stop", request.job_id, error);
+  }
   if (!job) {
     result.outcome = Failure(error);
     return result;
