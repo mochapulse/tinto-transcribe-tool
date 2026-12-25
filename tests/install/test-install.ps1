@@ -337,6 +337,20 @@ class LegacyTintoFixture {
             Fail "PATH after uninstall is '$(Get-RawPath $envKeyName)', expected '$($case.Removed)': $($r.Output)"
         }
     }
+    # Uninstalling through another spelling of the prefix (a junction, either way round) removes
+    # the shortcut and the PATH entry, and nothing of an unrelated tinto folder.
+    $otherEntry = Join-Path $Scratch 'other\tinto'
+    foreach ($pair in @(@($prefix, $aliasPrefix), @($aliasPrefix, $prefix))) {
+        Set-TestPath "$otherEntry;$seedPath" 'ExpandString'
+        $r = Invoke-Installer @('-Minimal', '-Prefix', $pair[0], '-Package', $newZip)
+        if ($r.Code -ne 0 -or -not (Test-Path -LiteralPath $shortcut)) { Fail "install at $($pair[0]) failed: $($r.Output)" }
+        $r = Invoke-Installer @('-Uninstall', '-Prefix', $pair[1])
+        if ($r.Code -ne 0 -or (Test-Path -LiteralPath $installDir)) { Fail "uninstall through $($pair[1]) failed: $($r.Output)" }
+        if (Test-Path -LiteralPath $shortcut) { Fail "uninstall through $($pair[1]) left the Start menu shortcut: $($r.Output)" }
+        if ((Get-RawPath $envKeyName) -cne "ExpandString $otherEntry;$seedPath") {
+            Fail "PATH after uninstall through $($pair[1]) is '$(Get-RawPath $envKeyName)': $($r.Output)"
+        }
+    }
     if ((Get-RawPath 'Environment') -cne $realPath) { Fail 'the test changed the real user PATH' }
     Write-Output 'install tests: ok'
 } finally {
