@@ -36,8 +36,8 @@ failed or corrupt download activates nothing; partial and verified downloads sta
 ## Update the pinned add-on
 
 A new tinto version needs no CUDA build or release. CI does not build CUDA. The `cuda-pin` test
-fails when the whisper.cpp commit or the CUDA version in the source differs from the one the
-pinned `ggml-cuda` was built from. Only then, do this once on a local machine:
+fails when the whisper.cpp commit, `cmake/whisper-cancel.patch` or the CUDA version in the source
+differs from what the pinned `ggml-cuda` was built from. Only then, do this once on a local machine:
 
 1. Fetch the pinned CUDA toolkit with `TINTO_CUDA_BUILD_TOOLKIT=1` and the platform's
    `install/fetch-cuda-runtime` script. Configure a Release build with `BUILD_SHARED_LIBS=ON`,
@@ -56,7 +56,8 @@ pinned `ggml-cuda` was built from. Only then, do this once on a local machine:
    the libraries to a local stage. Verify CPU operation with the add-on disabled.
 4. Upload the two `ggml-cuda` assets to the normal `v<version>` release
    (`gh release upload v<version> addon/*`).
-5. In `core/src/cuda_pin.cpp`, update the URLs, sizes, hashes, `kWhisperCommit`, `kCudaVersion`,
+5. In `core/src/cuda_pin.cpp`, update the URLs, sizes, hashes, `kWhisperCommit`, `kWhisperPatch`
+   (`sha256sum cmake/whisper-cancel.patch`), `kCudaVersion`,
    any NVIDIA archive that changed, and set `kPinId` to `<version>`. Never replace an uploaded
    asset: released versions pin its hash. The release that carries the assets must stay published.
 

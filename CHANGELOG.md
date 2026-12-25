@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.6
+
+### Changed
+
+- Label speakers per sentence in aligned transcripts. Transcribe a job again to get this.
+- Count speakers automatically with much less over-splitting on long meetings, and detect speech in
+  quiet recordings that speaker separation missed. Run diarization again to get this. Diarization
+  takes longer, because more speech is processed.
+
+### Fixed
+
+- `install.ps1` keeps `%VAR%` entries and the value type of the user PATH.
+- Retry the sherpa-onnx header download during builds.
+
 ## 0.3.5
 
 ### Changed

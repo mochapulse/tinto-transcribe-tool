@@ -270,9 +270,12 @@ tinto align <id>
 Diarization reads the speech-only `audio.wav` of the job and does not wait for the
 transcript. `align` writes a labelled copy of the transcript next to the diarize run;
 the transcript and the audio stay unchanged. Labels such as `Speaker 1` apply only
-to that job. A text segment can show two labels when it spans both voices, or
-`Unknown speaker` when the turns do not match. `tinto start <id> --stage diarize
---speakers 2` fixes the speaker count when it is known.
+to that job. Each sentence gets its own label, and neighbouring sentences of one speaker form one
+block; transcripts made before 0.3.6 are labelled per 30-second window. A block can show two labels
+when it spans both voices, or `Unknown speaker` when no turn matches. `tinto start <id> --stage diarize
+--speakers 2` fixes the speaker count when it is known. Without it tinto counts the voices itself
+and does not count one with very little speech (under 1% of the speech, between 5 and 30 seconds) as
+a speaker.
 
 ## Platforms
 

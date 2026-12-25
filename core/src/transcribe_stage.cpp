@@ -172,6 +172,16 @@ bool ReadFrames(const fs::path& path, std::uint64_t from, std::uint64_t count,
 
 // ---- Run directory ----------------------------------------------------------
 
+// One sentence the model returned inside a window, on the same clocks as its window.
+struct Sentence {
+  std::uint64_t start_frame = 0;
+  std::uint64_t end_frame = 0;
+  std::optional<double> session_sec;
+  std::optional<std::int64_t> utc_ms;
+  std::string local_time;
+  std::string text;
+};
+
 struct Segment {
   std::uint64_t start_frame = 0;
   std::uint64_t end_frame = 0;
@@ -180,16 +190,32 @@ struct Segment {
   std::optional<std::int64_t> utc_ms;
   std::string local_time;  // Preserve the rendered wall time when another process aligns the run.
   std::string text;
+  std::vector<Sentence> sentences;  // empty in runs of older versions
 };
 
-json SegmentToJson(const Segment& s) {
+json SentenceToJson(const Sentence& s) {
   return json{{"start_frame", s.start_frame},
+              {"end_frame", s.end_frame},
+              {"session_sec", s.session_sec ? json(*s.session_sec) : json(nullptr)},
+              {"utc_ms", s.utc_ms ? json(*s.utc_ms) : json(nullptr)},
+              {"local_time", s.local_time},
+              {"text", s.text}};
+}
+
+json SegmentToJson(const Segment& s) {
+  json out{{"start_frame", s.start_frame},
               {"end_frame", s.end_frame},
               {"wav_sec", s.wav_sec},
               {"session_sec", s.session_sec ? json(*s.session_sec) : json(nullptr)},
               {"utc_ms", s.utc_ms ? json(*s.utc_ms) : json(nullptr)},
               {"local_time", s.local_time},
               {"text", s.text}};
+  if (!s.sentences.empty()) {
+    json sentences = json::array();
+    for (const auto& sentence : s.sentences) sentences.push_back(SentenceToJson(sentence));
+    out["sentences"] = std::move(sentences);
+  }
+  return out;
 }
 
 std::vector<Segment> LoadSegments(const fs::path& file) {
@@ -209,6 +235,18 @@ std::vector<Segment> LoadSegments(const fs::path& file) {
     if (j.contains("utc_ms") && j["utc_ms"].is_number_integer()) s.utc_ms = j["utc_ms"].get<std::int64_t>();
     s.local_time = j.value("local_time", std::string());
     s.text = j.value("text", std::string());
+    for (const auto& item : j.value("sentences", json::array())) {
+      Sentence sentence;
+      sentence.start_frame = item.value("start_frame", 0ull);
+      sentence.end_frame = item.value("end_frame", 0ull);
+      if (item.contains("session_sec") && item["session_sec"].is_number())
+        sentence.session_sec = item["session_sec"].get<double>();
+      if (item.contains("utc_ms") && item["utc_ms"].is_number_integer())
+        sentence.utc_ms = item["utc_ms"].get<std::int64_t>();
+      sentence.local_time = item.value("local_time", std::string());
+      sentence.text = item.value("text", std::string());
+      s.sentences.push_back(std::move(sentence));
+    }
     out.push_back(std::move(s));
   }
   return out;
@@ -520,12 +558,32 @@ TranscribeResult RunTranscribeStage(ITranscriber& transcriber, const TranscribeO
         s.end_frame = done + n;
         s.wav_sec = static_cast<double>(done) / kCaptureSampleRate;
         // The time map is written before the watermark covering it.
-        if (const auto map = TimeMapFromJson(Slurp(jobs::JobDir(id) / "timemap.json"))) {
+        const auto map = TimeMapFromJson(Slurp(jobs::JobDir(id) / "timemap.json"));
+        if (map) {
           s.session_sec = map->SessionSecondsAtWavFrame(done);
           s.utc_ms = map->UtcMsAtWavFrame(done);
           if (s.utc_ms) s.local_time = time::FormatLocal(*s.utc_ms);
         }
         s.text = text;
+        // Sentence times are relative to the window, which is a slice of audio.wav.
+        const auto frame_at = [&](double seconds) {
+          const double frame = std::round(seconds * kCaptureSampleRate);
+          return done + static_cast<std::uint64_t>(
+                            std::clamp(frame, 0.0, static_cast<double>(n)));
+        };
+        for (const auto& token : tx.tokens) {
+          Sentence sentence;
+          sentence.text = Trim(token.text);
+          if (sentence.text.empty()) continue;
+          sentence.start_frame = frame_at(token.start_sec);
+          sentence.end_frame = std::max(sentence.start_frame, frame_at(token.end_sec));
+          if (map) {
+            sentence.session_sec = map->SessionSecondsAtWavFrame(sentence.start_frame);
+            sentence.utc_ms = map->UtcMsAtWavFrame(sentence.start_frame);
+            if (sentence.utc_ms) sentence.local_time = time::FormatLocal(*sentence.utc_ms);
+          }
+          s.sentences.push_back(std::move(sentence));
+        }
         run.segments.push_back(std::move(s));
       }
       done += n;

@@ -12,13 +12,13 @@ namespace tinto {
 
 struct Token {
   std::string text;
-  double start_sec;  // word-level timing when available (DTW), else segment
+  double start_sec;  // relative to the window; one token per sentence (whisper segment)
   double end_sec;
 };
 
 struct Transcript {
   std::string text;            // full text of this window
-  std::vector<Token> tokens;   // optional word-level timing
+  std::vector<Token> tokens;   // optional timed sentences; their texts make up `text`
   bool interrupted = false;   // cancellation left part of the window unfinished
   std::string backend;        // initialized inference backend, when known
 };

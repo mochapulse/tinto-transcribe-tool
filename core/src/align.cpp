@@ -1,8 +1,10 @@
 #include "tinto/align.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <functional>
 #include <iterator>
 
 #include "file_lock.hpp"
@@ -36,10 +38,77 @@ std::string Clock(double seconds) {
   return buf;
 }
 
-// Resolve the diarize run, load its turns and merge `markdown` into aligned.md.
-// `source` names the transcript input recorded in aligned.json.
+using Renderer = std::function<LabeledTranscript(const std::vector<SpeakerTurn>&)>;
+
+// A stretch of transcript with one time range: a whole window, or one sentence of it.
+struct Piece {
+  double start = 0;
+  double end = 0;
+  std::string time;  // rendered meeting time of `start`
+  std::string text;
+};
+
+Piece PieceOf(const nlohmann::json& item) {
+  Piece p;
+  p.start = static_cast<double>(item.value("start_frame", 0ull)) / kCaptureSampleRate;
+  p.end = static_cast<double>(item.value("end_frame", 0ull)) / kCaptureSampleRate;
+  std::optional<double> session;
+  std::optional<std::int64_t> wall;
+  if (item.contains("session_sec") && item["session_sec"].is_number())
+    session = item["session_sec"].get<double>();
+  if (item.contains("utc_ms") && item["utc_ms"].is_number_integer())
+    wall = item["utc_ms"].get<std::int64_t>();
+  p.time = time::TranscriptTime(p.start, session, wall, item.value("local_time", std::string()));
+  p.text = item.value("text", std::string());
+  return p;
+}
+
+// Sentences are labelled one by one, and consecutive ones of a window that share a
+// label form one block. A window without sentences (older runs) is one block.
+LabeledTranscript LabelSegments(const std::vector<SpeakerTurn>& turns,
+                                const nlohmann::json& segments) {
+  const SpeakerLabels labels(turns);
+  LabeledTranscript result;
+  result.speakers = labels.speakers();
+  result.markdown = "# Transcript\n";
+  const auto write = [&](const Piece& p, const std::string& label) {
+    if (!label.empty()) ++result.labeled_segments;
+    result.markdown += "\n**[" + Clock(p.start) + " — " + Clock(p.end) + "] · " +
+                       (label.empty() ? "Unknown speaker" : label) + "**\n\n" + p.time + "\n\n" +
+                       p.text + "\n";
+  };
+  for (const auto& segment : segments) {
+    const Piece window = PieceOf(segment);
+    if (!(window.end > window.start)) continue;
+    Piece block;
+    std::string block_label;
+    bool open = false;
+    for (const auto& item : segment.value("sentences", nlohmann::json::array())) {
+      Piece sentence = PieceOf(item);
+      const auto label = labels.For(sentence.start, sentence.end);
+      if (open && label == block_label) {
+        block.end = std::max(block.end, sentence.end);
+        block.text += " " + sentence.text;
+        continue;
+      }
+      if (open) write(block, block_label);
+      block = std::move(sentence);
+      block_label = label;
+      open = true;
+    }
+    if (open) {
+      write(block, block_label);
+    } else {
+      write(window, labels.For(window.start, window.end));
+    }
+  }
+  return result;
+}
+
+// Resolve the diarize run, load its turns and write what `render` makes of them
+// to aligned.md. `source` names the transcript input recorded in aligned.json.
 AlignResult Merge(const std::string& job_id, const std::string& diarize_run,
-                  const std::string& markdown, const nlohmann::ordered_json& source) {
+                  const Renderer& render, const nlohmann::ordered_json& source) {
   AlignResult r;
   std::string run = diarize_run;
   if (run.empty()) {
@@ -61,7 +130,7 @@ AlignResult Merge(const std::string& job_id, const std::string& diarize_run,
   const auto meta_path = dir / "aligned.json";
   r.aligned_path = aligned.string();
 
-  const auto labeled = LabelTranscript(markdown, *turns);
+  const auto labeled = render(*turns);
   r.speakers = labeled.speakers;
   r.labeled_segments = labeled.labeled_segments;
 
@@ -115,23 +184,8 @@ AlignResult AlignJob(const std::string& job_id, const std::string& transcribe_ru
     r.error = "transcribe run " + run + " has an invalid segments.json";
     return r;
   }
-  std::string markdown = "# Transcript\n";
-  for (const auto& s : doc["segments"]) {
-    const double start = static_cast<double>(s.value("start_frame", 0ull)) / kCaptureSampleRate;
-    const double end = static_cast<double>(s.value("end_frame", 0ull)) / kCaptureSampleRate;
-    if (!(end > start)) continue;
-    std::optional<double> session;
-    std::optional<std::int64_t> wall;
-    if (s.contains("session_sec") && s["session_sec"].is_number())
-      session = s["session_sec"].get<double>();
-    if (s.contains("utc_ms") && s["utc_ms"].is_number_integer())
-      wall = s["utc_ms"].get<std::int64_t>();
-    const auto local = s.value("local_time", std::string());
-    markdown += "\n**[" + Clock(start) + " — " + Clock(end) + "]**\n\n" +
-                time::TranscriptTime(start, session, wall, local) + "\n\n" +
-                s.value("text", std::string()) + "\n";
-  }
-  r = Merge(job_id, diarize_run_id, markdown,
+  r = Merge(job_id, diarize_run_id,
+            [&](const std::vector<SpeakerTurn>& turns) { return LabelSegments(turns, doc["segments"]); },
             {{"transcribe_run", run}, {"segments_sha256", Sha256Hex(raw)}});
   return r;
 }
@@ -145,7 +199,10 @@ AlignResult AlignFile(const std::string& job_id, const std::string& transcript_p
     r.error = "cannot read transcript " + transcript_path;
     return r;
   }
-  return Merge(job_id, diarize_run_id, transcript,
+  return Merge(job_id, diarize_run_id,
+               [&](const std::vector<SpeakerTurn>& turns) {
+                 return LabelTranscript(transcript, turns);
+               },
                {{"transcript_path", transcript_path}, {"transcript_sha256", Sha256Hex(transcript)}});
 }
 
