@@ -24,7 +24,11 @@ Use lowercase **tinto** in a bold system sans serif. Use espresso text on amber
 color measures 5.97:1 on paper. Amber `#D97706` gives 2.95:1 on paper `#F7F6F3` and 2.80:1 on `#F5F0E6`, below the 3:1 needed by
 graphics that carry information: on the light theme, status dots and other small indicators use
 accent text `#9A4608` (5.97:1 and 5.68:1). Amber stays in the mark and in button fills with espresso
-text. Use a solid, offset focus outline. Keep native
+text. Use a solid, offset focus outline.
+
+Failed stages and destructive actions use `--error` (`#B42318` light, `#F97066` dark), with
+`--on-error` for text on an error fill (6.57:1 and 6.28:1). A failed stage also has its own shape, so
+colour is never the only signal. Keep native
 menus and notifications under OS theme control.
 
 Open [review.html](review.html) locally. A shows a tray flyout and
