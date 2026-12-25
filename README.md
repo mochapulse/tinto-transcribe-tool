@@ -250,7 +250,8 @@ a stage fails. An alert names the job and never carries transcript text.
   (`org.freedesktop.Notifications` on the session D-Bus). It needs `libsystemd.so.0` at run time;
   it is not a package dependency. Without it, a session bus or a notification server, the job is
   unaffected and the stage log says `notification not delivered: <reason>`. A worker that is
-  killed or crashes cannot report its own failure.
+  killed or crashes cannot report its own failure: the next tinto command that reads the job
+  (`jobs`, `status`, `stop`, `start` or `resume`) sends that alert, once.
 - **Windows:** the tray shows it, so there are no alerts while the tray is not running.
 
 ## Speaker labels

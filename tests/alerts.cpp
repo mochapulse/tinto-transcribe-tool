@@ -10,6 +10,12 @@
 #include <thread>
 #include <vector>
 
+#ifndef _WIN32
+#include <csignal>
+#include <sys/types.h>
+#include <sys/wait.h>
+#endif
+
 #include "fake_services.hpp"
 #include "internal.hpp"
 #include "tinto/app/alerts.hpp"
@@ -280,6 +286,55 @@ void TestFailures() {
   CHECK(silent.outcome.message == "record: the microphone went away");
 }
 
+#ifndef _WIN32
+// A killed worker cannot report its failure: the next command that reads the job does, once.
+void TestKilledWorker(const fs::path& worker) {
+  std::vector<std::string> alerts;
+  auto services = tinto::testsupport::MakeFakeServices();
+  services.worker_executable = worker;
+  services.recorder = std::make_shared<ShortRecorder>(false);
+  services.notify = [&](const Alert& alert) { alerts.push_back(alert.title + '|' + alert.body); };
+  App app(services);
+  RecordRequest record;
+  record.foreground = true;
+  record.name = "Killed";
+  const auto id = app.Record(record).job_id;
+
+  SetEnv("TINTO_TEST_FAKE_DELAY_MS", "60000");  // the workers stay busy until killed
+  StageRequest stage;
+  stage.job_id = id;
+  stage.stage = Stage::kTranscribe;
+  const auto transcribe = [&] { return app.Status({id}).job.stage(Stage::kTranscribe); };
+  const auto kill_worker = [&](const StageResult& started) {
+    CHECK(started.outcome.ok());
+    CHECK(Wait([&] {
+      return transcribe().state == "running" && transcribe().pid == started.worker_pid;
+    }));
+    CHECK(alerts.empty());  // a live worker is not a failure
+    CHECK(kill(started.worker_pid, SIGKILL) == 0);
+    CHECK(waitpid(started.worker_pid, nullptr, 0) == started.worker_pid);
+  };
+  const std::vector<std::string> failed{"tinto: transcription failed|Killed"};
+
+  kill_worker(app.StartStage(stage));
+  CHECK(app.ListJobs().outcome.ok());
+  CHECK(alerts == failed);
+  CHECK(app.ListJobs().outcome.ok());
+  CHECK(transcribe().interrupted);
+  CHECK(App(services).ListJobs().outcome.ok());  // remembered on disk, not in this process
+  CHECK(alerts == failed);
+
+  // A resumed stage that is killed again is a new failure, noticed by `status` this time.
+  alerts.clear();
+  kill_worker(app.ResumeStage(stage));
+  CHECK(transcribe().interrupted);
+  CHECK(alerts == failed);
+  app.Status({id});
+  CHECK(alerts == failed);
+  SetEnv("TINTO_TEST_FAKE_DELAY_MS", "");
+}
+#endif
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -292,6 +347,9 @@ int main(int argc, char** argv) {
   TestTracker();
   TestWorkers(home, argv[2]);
   TestFailures();
+#ifndef _WIN32
+  TestKilledWorker(argv[2]);
+#endif
   if (g_failures) {
     std::cerr << g_failures << " check(s) failed\n";
     return 1;

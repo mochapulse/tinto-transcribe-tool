@@ -150,6 +150,26 @@ void App::AlertStageEnd(const std::string& job_id, Stage stage) {
   }
 }
 
+void App::AlertInterrupted(const JobSummary& job) {
+#ifdef _WIN32
+  // The Windows tray announces interrupted stages itself, after a grace period: a worker that is
+  // still starting looks interrupted for a moment there.
+  static_cast<void>(job);
+#else
+  if (!services_.notify) return;
+  for (const auto stage : {Stage::kRecord, Stage::kTranscribe, Stage::kDiarize}) {
+    if (!job.stages[static_cast<std::size_t>(stage)].interrupted) continue;
+    try {
+      if (internal::ClaimInterruptedAlert(job.id, ToCore(stage))) {
+        services_.notify(FailureAlert(stage, job.id, job.name));
+      }
+    } catch (const std::exception& error) {
+      std::cerr << "notification not delivered: " << error.what() << '\n';
+    }
+  }
+#endif
+}
+
 void App::ReportLaunchFailure(const std::string& job_id, Stage stage, const Outcome& outcome) {
   if (internal::ReportStageLaunchFailure(job_id, ToCore(stage), outcome)) {
     AlertStageEnd(job_id, stage);
@@ -244,6 +264,7 @@ StageResult App::StartOrResume(const char* verb_c, const StageRequest& request,
     return result;
   }
 
+  AlertInterrupted(internal::SummaryOf(*job));
   const auto view = internal::ViewOf(*job, ToCore(stage));
   if (request.pending_only) {
     if (stage != Stage::kDiarize || verb != "start") {

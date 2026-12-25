@@ -29,6 +29,7 @@ JobsResult App::ListJobs() {
       continue;
     }
     result.jobs.push_back(internal::SummaryOf(*job));
+    AlertInterrupted(result.jobs.back());
   }
   return result;
 }
@@ -42,6 +43,7 @@ StatusResult App::Status(const StatusRequest& request) {
     return result;
   }
   result.job = internal::SummaryOf(*job);
+  AlertInterrupted(result.job);
   result.committed_frames = job->committed_frames;
   result.committed_seconds = static_cast<double>(job->committed_frames) / 16000.0;
   return result;
@@ -84,6 +86,7 @@ StopResult App::StopStage(const StopRequest& request) {
 
   const std::string prefix = "stop: " + stage_name + " of job " + request.job_id;
   if (!tinto::jobs::IsStageWorkerAlive(request.job_id, stage)) {
+    AlertInterrupted(internal::SummaryOf(*job));
     const auto view = internal::ViewOf(*job, stage);
     result.outcome = Failure(prefix + " is not running (state: " + view.state +
                              (view.interrupted ? ", interrupted" : "") + ")");
