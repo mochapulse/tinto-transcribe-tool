@@ -205,9 +205,30 @@ void App::Recover(const std::string& job_id, bool launch) {
   }
   AlertInterrupted(internal::SummaryOf(*job));
 
-  if (!launch || !internal::AutomaticProcessing(*job) || !tinto::jobs::RecordInterrupted(job_id)) {
+  if (!internal::AutomaticProcessing(*job) || !tinto::jobs::RecordInterrupted(job_id)) return;
+  job = tinto::jobs::LoadJob(job_id);  // the recorder's last watermark
+  if (!job) return;
+  if (job->committed_frames == 0) {
+    // Nothing was saved, and there may be no readable audio.wav at all: there is nothing to
+    // launch, and no automatic stage is left waiting.
+    tinto::jobs::UpdateJob(job_id, [&](tinto::Job& j) {
+      bool changed = false;
+      for (const auto stage : {tinto::Stage::kTranscribe, tinto::Stage::kDiarize}) {
+        // A transcription worker that is still there finishes, and launches diarization, itself.
+        if (j.stage(stage).state != tinto::JobState::kPending ||
+            tinto::jobs::HasLiveWorker(job_id, tinto::Stage::kTranscribe) ||
+            tinto::jobs::HasLiveWorker(job_id, stage)) {
+          continue;
+        }
+        changed = tinto::TransitionStage(j, stage, tinto::JobState::kRunning) &&
+                  tinto::TransitionStage(j, stage, tinto::JobState::kFailed,
+                                         "no audio was recorded");
+      }
+      return changed;
+    });
     return;
   }
+  if (!launch) return;
   StageRequest next;
   next.job_id = job_id;
   if (job->transcribe.state == tinto::JobState::kPending) {

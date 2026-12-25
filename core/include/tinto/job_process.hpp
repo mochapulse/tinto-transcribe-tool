@@ -54,6 +54,8 @@ bool ClaimWorkerMarker(const std::string& job_id, Stage stage);
 // Removes the marker when it names this process.
 void ReleaseWorkerMarker(const std::string& job_id, Stage stage);
 bool LaunchedWorkerDied(const std::string& job_id, Stage stage);
+// A worker of the stage is running, or was launched and has not ended.
+bool HasLiveWorker(const std::string& job_id, Stage stage);
 
 // <job>/<stage>.launched: a worker of this stage has run, so it is never launched again on its
 // own (the user may since have deleted what it made).

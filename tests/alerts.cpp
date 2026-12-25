@@ -24,6 +24,7 @@
 #include "tinto/app/app.hpp"
 #include "tinto/job_recorder.hpp"
 #include "tinto/job_store.hpp"
+#include "tinto/job_update.hpp"
 
 namespace fs = std::filesystem;
 using namespace tinto::app;
@@ -453,11 +454,11 @@ void TestDeadWorkers(const fs::path& home, const fs::path& worker) {
 
   // While recording, before the automatic transcription was launched. (Windows may or may not
   // have seen the worker publish itself before it died.)
-  auto id = record("record-open", "Opening").job_id;
+  auto id = record("record-audio", "Opening").job_id;
   CHECK(settle(id));
   CHECK(state(id, Stage::kRecord).interrupted);
   CHECK(state(id, Stage::kTranscribe).state == "complete");
-  CHECK(state(id, Stage::kDiarize).state == "failed");  // no audio
+  CHECK(state(id, Stage::kDiarize).state == "complete");
 #ifndef _WIN32
   CHECK(count("tinto: recording failed|Opening") == 1);
 #endif
@@ -486,6 +487,27 @@ void TestDeadWorkers(const fs::path& home, const fs::path& worker) {
     CHECK(state(id, Stage::kDiarize).state == "failed");
     CHECK(count(std::string("tinto: recording failed|") + name) == 1);
 #endif
+  }
+
+  // Nothing was saved: there is nothing to process, so neither stage is launched or left pending.
+  id = record("record-open", "Empty").job_id;
+  CHECK(settle(id));
+  CHECK(state(id, Stage::kRecord).interrupted);
+  CHECK(state(id, Stage::kTranscribe).state == "failed");
+  CHECK(state(id, Stage::kDiarize).state == "failed");
+  // The same when the recorder died while opening: no audio.wav yet, or one without a header.
+  for (const bool empty_file : {false, true}) {
+    tinto::Job opening;
+    opening.config_snapshot = R"({"auto_process":true})";
+    CHECK(tinto::jobs::CreateJob(opening));
+    CHECK(tinto::jobs::UpdateJob(opening.id, [](tinto::Job& j) {
+      return tinto::TransitionStage(j, tinto::Stage::kRecord, tinto::JobState::kRunning);
+    }));
+    if (empty_file) std::ofstream(tinto::jobs::JobDir(opening.id) / "audio.wav");
+    CHECK(settle(opening.id));
+    CHECK(state(opening.id, Stage::kRecord).interrupted);
+    CHECK(state(opening.id, Stage::kTranscribe).state == "failed");
+    CHECK(state(opening.id, Stage::kDiarize).state == "failed");
   }
 
   // The same end when nobody was there to remove it: a marker that names no process.

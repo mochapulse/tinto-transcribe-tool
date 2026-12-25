@@ -118,6 +118,11 @@ class FakeRecorder : public IRecordBackend {
       return false;
     }
     CrashAt("record-open");  // recording, before any automatic stage was launched
+    if (Env("TINTO_TEST_FAKE_CRASH") == "record-audio") {  // the same, with one second saved
+      recorder.AddSegment({0.0, 1.0, std::vector<float>(16000, 0.5f)});
+      recorder.Commit();
+      CrashAt("record-audio");
+    }
     if (run.ready) run.ready();
     double clock = 0.0;
     while (!run.worker->StopRequested()) {

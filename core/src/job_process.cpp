@@ -65,6 +65,12 @@ bool LaunchedWorkerDied(const std::string& job_id, Stage stage) {
   return pid > 0 && !ProcessExists(pid) && !IsStageWorkerAlive(job_id, stage);
 }
 
+bool HasLiveWorker(const std::string& job_id, Stage stage) {
+  if (IsStageWorkerAlive(job_id, stage)) return true;
+  const auto pid = ReadPidFile(WorkerMarkerPath(job_id, stage));
+  return pid > 0 && ProcessExists(pid);
+}
+
 void MarkStageLaunched(const std::string& job_id, Stage stage) {
   std::ofstream(LaunchedPath(job_id, stage), std::ios::trunc) << "1\n";
 }
