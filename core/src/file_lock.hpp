@@ -9,6 +9,7 @@
 #else
 #include <fcntl.h>
 #include <sys/file.h>
+#include <cerrno>
 #include <unistd.h>
 #endif
 
@@ -29,7 +30,11 @@ class FileLock {
     }
 #else
     fd_ = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
-    if (fd_ >= 0) locked_ = ::flock(fd_, wait ? LOCK_EX : LOCK_EX | LOCK_NB) == 0;
+    if (fd_ < 0) return;
+    int status = 0;
+    // A stop request (a signal without SA_RESTART) interrupts the wait; it is not a failure.
+    do { status = ::flock(fd_, wait ? LOCK_EX : LOCK_EX | LOCK_NB); } while (status != 0 && errno == EINTR);
+    locked_ = status == 0;
 #endif
   }
 
