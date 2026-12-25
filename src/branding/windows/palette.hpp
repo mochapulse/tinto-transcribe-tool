@@ -4,6 +4,15 @@
 #include <windows.h>
 
 namespace tinto::branding {
+inline constexpr COLORREF core_espresso = RGB(0x1C, 0x19, 0x17);
+inline constexpr COLORREF core_espresso_deep = RGB(0x15, 0x13, 0x12);
+inline constexpr COLORREF core_slate = RGB(0x27, 0x27, 0x2A);
+inline constexpr COLORREF core_crema = RGB(0xF5, 0xF0, 0xE6);
+inline constexpr COLORREF core_amber = RGB(0xD9, 0x77, 0x06);
+inline constexpr COLORREF core_amber_dark = RGB(0xB4, 0x53, 0x09);
+inline constexpr COLORREF core_amber_light = RGB(0xF5, 0x9E, 0x0B);
+inline constexpr COLORREF core_paper = RGB(0xF7, 0xF6, 0xF3);
+inline constexpr float core_icon_radius = 0.215f;  // fraction of the icon size
 inline constexpr COLORREF light_bg_canvas = RGB(0xF7, 0xF6, 0xF3);
 inline constexpr COLORREF light_bg_surface = RGB(0xFF, 0xFF, 0xFF);
 inline constexpr COLORREF light_bg_surface_subtle = RGB(0xF5, 0xF0, 0xE6);
@@ -19,8 +28,13 @@ inline constexpr COLORREF light_text_on_espresso = RGB(0xF5, 0xF0, 0xE6);
 inline constexpr COLORREF light_accent = RGB(0xD9, 0x77, 0x06);
 inline constexpr COLORREF light_accent_text = RGB(0x9A, 0x46, 0x08);
 inline constexpr COLORREF light_accent_hover = RGB(0xF5, 0x9E, 0x0B);
+inline constexpr COLORREF light_accent_soft = RGB(0xD9, 0x77, 0x06);
+inline constexpr float light_accent_soft_alpha = 0.14f;
 inline constexpr COLORREF light_focus_ring = RGB(0xB4, 0x53, 0x09);
+inline constexpr COLORREF light_error = RGB(0xB4, 0x23, 0x18);
+inline constexpr COLORREF light_on_error = RGB(0xFF, 0xFF, 0xFF);
 inline constexpr COLORREF light_icon_bg = RGB(0x1C, 0x19, 0x17);
+inline constexpr bool light_has_icon_border = false;
 inline constexpr COLORREF light_mark_body = RGB(0x1C, 0x19, 0x17);
 inline constexpr COLORREF light_mark_accent = RGB(0xD9, 0x77, 0x06);
 inline constexpr COLORREF dark_bg_canvas = RGB(0x15, 0x13, 0x12);
@@ -38,8 +52,14 @@ inline constexpr COLORREF dark_text_on_espresso = RGB(0xF5, 0xF0, 0xE6);
 inline constexpr COLORREF dark_accent = RGB(0xD9, 0x77, 0x06);
 inline constexpr COLORREF dark_accent_text = RGB(0xF5, 0x9E, 0x0B);
 inline constexpr COLORREF dark_accent_hover = RGB(0xF5, 0x9E, 0x0B);
+inline constexpr COLORREF dark_accent_soft = RGB(0xD9, 0x77, 0x06);
+inline constexpr float dark_accent_soft_alpha = 0.20f;
 inline constexpr COLORREF dark_focus_ring = RGB(0xF5, 0x9E, 0x0B);
+inline constexpr COLORREF dark_error = RGB(0xF9, 0x70, 0x66);
+inline constexpr COLORREF dark_on_error = RGB(0x1C, 0x19, 0x17);
 inline constexpr COLORREF dark_icon_bg = RGB(0x1C, 0x19, 0x17);
+inline constexpr COLORREF dark_icon_border = RGB(0x33, 0x2F, 0x2B);
+inline constexpr bool dark_has_icon_border = true;
 inline constexpr COLORREF dark_mark_body = RGB(0xF5, 0xF0, 0xE6);
 inline constexpr COLORREF dark_mark_accent = RGB(0xD9, 0x77, 0x06);
 }  // namespace tinto::branding

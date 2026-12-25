@@ -1,6 +1,7 @@
 # tinto desktop assets
 
-The supplied brand kit defines the espresso cup, amber band and crema highlights.
+The supplied brand kit defines the espresso cup with an amber band. The cup body is crema on dark
+backgrounds and espresso on light ones; the band is always amber.
 The original archive stays local. Edit the SVG sources and CSS here.
 
 | File | Use |
@@ -20,7 +21,14 @@ No graphics tools are needed at runtime.
 
 Use lowercase **tinto** in a bold system sans serif. Use espresso text on amber
 (5.49:1) and on the brighter hover fill (8.14:1). The darker light-theme link
-color measures 5.97:1 on paper. Use a solid, offset focus outline. Keep native
+color measures 5.97:1 on paper. Amber `#D97706` gives 2.95:1 on paper `#F7F6F3` and 2.80:1 on `#F5F0E6`, below the 3:1 needed by
+graphics that carry information: on the light theme, status dots and other small indicators use
+accent text `#9A4608` (5.97:1 and 5.68:1). Amber stays in the mark and in button fills with espresso
+text. Use a solid, offset focus outline.
+
+Failed stages and destructive actions use `--error` (`#B42318` light, `#F97066` dark), with
+`--on-error` for text on an error fill (6.57:1 and 6.28:1). A failed stage also has its own shape, so
+colour is never the only signal. Keep native
 menus and notifications under OS theme control.
 
 Open [review.html](review.html) locally. A shows a tray flyout and
@@ -36,7 +44,8 @@ The Windows tray ([ui/tray](../../ui/tray/README.md)) enables RC and compiles
 private include paths so both RC and C++ can resolve the resources.
 Include `resource.h` and load `MAKEINTRESOURCEW(IDI_TINTO)` from the executable.
 
-The export script also generates `windows/palette.hpp` for C++17 from the
-explicit CSS theme blocks. Keep opaque colors in six-digit hex form on individual
-lines. The header exposes values such as `tinto::branding::dark_accent` as
-Win32 `COLORREF`. Translucent fills and the optional icon border stay in CSS.
+The export script also generates `windows/palette.hpp` for C++17 and `palette/tinto-palette.json`
+from every token of the CSS, and fails if one cannot be exported or if the two dark blocks differ.
+Keep one declaration per line. The header exposes values such as `tinto::branding::dark_accent` as
+Win32 `COLORREF`; a translucent color adds a `_alpha` constant, and `light_has_icon_border` is false
+where the CSS border is transparent.

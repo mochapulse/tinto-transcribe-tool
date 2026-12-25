@@ -57,6 +57,8 @@
   --accent-hover: #F59E0B;
   --accent-soft: rgba(217, 119, 6, 0.14);
   --focus-ring: #B45309;
+  --error: #B42318;
+  --on-error: #FFFFFF;
 
   /* Icon / Logo Surface Helpers */
   --icon-bg: #1C1917;
@@ -95,6 +97,8 @@
   --accent-hover: #F59E0B;
   --accent-soft: rgba(217, 119, 6, 0.20);
   --focus-ring: #F59E0B;
+  --error: #F97066;
+  --on-error: #1C1917;
 
   /* Icon / Logo Surface Helpers */
   --icon-bg: #1C1917;
@@ -130,6 +134,8 @@
     --accent-hover: #F59E0B;
     --accent-soft: rgba(217, 119, 6, 0.20);
     --focus-ring: #F59E0B;
+    --error: #F97066;
+    --on-error: #1C1917;
 
     --icon-bg: #1C1917;
     --icon-border: #332F2B;
