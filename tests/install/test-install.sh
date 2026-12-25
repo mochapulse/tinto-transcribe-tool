@@ -3,6 +3,7 @@
 # Everything happens under <scratch> with a temporary prefix and TINTO_HOME; nothing system-wide
 # is touched and no network is used (local packages only).
 set -euo pipefail
+export PS4='+ ${SECONDS}s L${LINENO} '; set -x  # TEMPORARY
 
 installer=$(realpath "$1")
 tinto=$(realpath "$2")
