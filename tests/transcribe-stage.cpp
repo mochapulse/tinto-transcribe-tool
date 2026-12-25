@@ -68,8 +68,10 @@ class FakeTranscriber : public ITranscriber {
     Transcript t;
     t.text = "w" + std::to_string(first) + "-" + std::to_string(last);
     t.backend = backend;
+    t.tokens = tokens;
     return t;
   }
+  std::vector<Token> tokens;  // timed sentences returned for every window
   std::string backend = "CPU";
   std::mutex m;
   std::vector<long> starts;
@@ -273,6 +275,28 @@ void TestResumeLegacyWallTimes() {
         "alignment preserves the localized headings from the resumed run");
 }
 
+void TestSentencesSurviveResume() {
+  const auto id = NewJob(kTotal, JobState::kComplete);
+  MakeAudio(id, kTotal);
+  FakeTranscriber tx;
+  tx.tokens = {{" one.", 0.25, 0.5}};
+  auto o = Opts(id);
+  o.cancel = [&] { return tx.starts.size() >= 1; };
+  const auto first = RunTranscribeStage(tx, o);
+  const auto committed = SegmentsOf(id, first.run_id);
+  Check(committed.size() == 1 && committed[0]["sentences"].size() == 1 &&
+            committed[0]["sentences"][0]["start_frame"] == 4000 &&
+            committed[0]["sentences"][0]["end_frame"] == 8000 &&
+            committed[0]["sentences"][0]["text"] == "one.",
+        "a window stores its timed sentences");
+  o.cancel = nullptr;
+  const auto second = RunTranscribeStage(tx, o);
+  const auto segs = SegmentsOf(id, second.run_id);
+  Check(second.state == JobState::kComplete && segs.size() == 6 && segs[0] == committed[0] &&
+            segs[1]["sentences"][0]["start_frame"] == kWindow + 4000,
+        "resume keeps committed sentences and offsets the new ones");
+}
+
 void TestCrashBetweenWriteAndCheckpoint() {
   // A window whose segment reached segments.json but whose checkpoint did not
   // must be redone exactly once (no duplicate).
@@ -454,6 +478,7 @@ int main(int argc, char** argv) {
   TestSha();
   TestPercent();
   TestUninterruptedAndResume();
+  TestSentencesSurviveResume();
   TestCrashBetweenWriteAndCheckpoint();
   TestNeverPastWatermark();
   TestCorruptWav();

@@ -52,9 +52,11 @@ class FakeTranscriber : public ITranscriber {
                         const CancelTranscription&) override {
     Transcript t;
     t.text = "words number " + std::to_string(++n);
+    t.tokens = sentences;
     return t;
   }
   int n = 0;
+  std::vector<Token> sentences;  // timed sentences of every window; none by default
 };
 
 class FakeDiarizer : public IDiarizer {
@@ -162,6 +164,38 @@ int main(int argc, char** argv) {
         "legacy segment preserves the original UTC heading");
   Check(Slurp(legacy_segments) == legacy, "legacy segment data is untouched");
   Check(LatestDiarizeRun(job.id) == a.run_id, "diarize run untouched");
+
+  // Sentences: each is labelled on its own, equal neighbours of a window join,
+  // and their times are offset by the window's place in audio.wav.
+  FakeTranscriber timed;
+  timed.sentences = {{" first.", 0.0, 3.0}, {" second.", 3.0, 6.0}, {" third.", 12.0, 16.0},
+                     {" \t", 16.0, 17.0}, {" fourth.", 17.0, 99.0}};
+  to.window_frames = 20 * kRate;
+  jobs::UpdateJob(job.id, [&](Job& j) {
+    j.transcribe = StageStatus{};
+    return true;
+  });
+  const auto again = RunTranscribeStage(timed, to);
+  Check(again.state == JobState::kComplete, "timed transcribe completes: " + again.error);
+  const auto timed_dir = jobs::JobDir(job.id) / "transcribe" / again.run_id;
+  const auto stored = Slurp(timed_dir / "segments.json");
+  Check(stored.find("\"sentences\"") != std::string::npos, "sentences are stored");
+  // Second window (20-40 s): its third sentence starts at 32 s, its last ends at the window end.
+  Check(stored.find("\"end_frame\": 640000") != std::string::npos &&
+            stored.find("\"start_frame\": 512000") != std::string::npos,
+        "sentence frames are absolute and clamped to their window");
+  const auto c = AlignJob(job.id);
+  Check(c.ok, "align sentences: " + c.error);
+  const auto by_sentence = Slurp(c.aligned_path);
+  // Turns: 0-10 s Speaker 1, 10-20 s Speaker 2, 20-30 s Speaker 1, 30-40 s Speaker 2.
+  Check(by_sentence.find("**[00:00:00.000 — 00:00:06.000] · Speaker 1**") != std::string::npos &&
+            by_sentence.find("\n\nfirst. second.\n") != std::string::npos,
+        "neighbouring sentences of one speaker form one block");
+  Check(by_sentence.find("**[00:00:12.000 — 00:00:20.000] · Speaker 2**") != std::string::npos,
+        "a sentence gets its own speaker inside a window");
+  Check(by_sentence.find("00:12 into the meeting") != std::string::npos,
+        "a block shows the meeting time of its first sentence");
+  Check(by_sentence.find("words number") == std::string::npos, "no window block beside sentences");
 
   if (failures == 0) std::cout << "align-transcribe: all checks passed\n";
   return failures == 0 ? 0 : 1;
