@@ -47,11 +47,11 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
           -DBUILD_SHARED_LIBS=ON -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON -DGGML_CUDA=OFF
           -DTINTO_WITH_WHISPER=ON -DTINTO_WITH_DIARIZATION=ON
-      - run: cmake --build build --config Release --parallel 2
+      - run: cmake --build build --config Release --parallel 4
       # A test that hangs fails after 5 minutes instead of consuming the job (tests with their own TIMEOUT keep it).
       - name: Test Linux build
         if: matrix.platform == 'linux'
-        run: ctest --test-dir build -C Release --output-on-failure --timeout 300
+        run: ctest --test-dir build -C Release --output-on-failure --timeout 300 --parallel 4
       - name: Test Windows build
         if: matrix.platform == 'windows'
         shell: pwsh
@@ -61,7 +61,7 @@ jobs:
         run: |
           # Build-tree executables live in several directories. Keep this DLL path local to CTest.
           $env:PATH = "$(Join-Path $PWD 'build\bin');$env:PATH"
-          ctest --test-dir build -C Release --output-on-failure --timeout 300
+          ctest --test-dir build -C Release --output-on-failure --timeout 300 --parallel 4
       - name: Show the worker and test logs of a failure
         if: failure()
         shell: bash
@@ -178,8 +178,8 @@ jobs:
           -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_CUDA=OFF
           -DTINTO_WITH_WHISPER=ON -DTINTO_WITH_DIARIZATION=ON
           -DTINTO_BUILD_SANDBOX=ON -DTINTO_BUILD_BENCH=ON
-      - run: cmake --build build --parallel 2
-      - run: ctest --test-dir build --output-on-failure --timeout 300
+      - run: cmake --build build --parallel 4
+      - run: ctest --test-dir build --output-on-failure --timeout 300 --parallel 4
       - name: Show the worker and test logs of a failure
         if: failure()
         shell: bash
