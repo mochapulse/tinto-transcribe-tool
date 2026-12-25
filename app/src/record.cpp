@@ -119,6 +119,15 @@ RecordResult App::RecordJob(const RecordRequest& request, const Progress& progre
         })) return fail("record: could not enable automatic processing for " + job.id);
   }
   result.job_id = job.id;
+  // Names the process that is to record, so that its death before the recording starts is seen.
+  // Released on every normal return; a crash leaves it.
+  struct Marker {
+    std::string id;
+    bool held;
+    ~Marker() {
+      if (held) tinto::jobs::ReleaseWorkerMarker(id, tinto::Stage::kRecord);
+    }
+  } marker{job.id, tinto::jobs::ClaimWorkerMarker(job.id, tinto::Stage::kRecord)};
   // A job created by this command that never started recording is removed; one
   // that started, or that the caller already owned, keeps its state.
   const bool owns_job = existing_id.empty();
@@ -154,6 +163,7 @@ RecordResult App::RecordJob(const RecordRequest& request, const Progress& progre
       launch.args.push_back(request.device);
     }
     launch.log_path = tinto::paths::logs_dir() / "tinto.log";
+    launch.marker = tinto::jobs::WorkerMarkerPath(job.id, tinto::Stage::kRecord);
     internal::SetEnv(kJobEnv, job.id);
     const auto started = tinto::LaunchWorker(launch);
     // Only the worker may see the variable; the companion started below must not inherit it.

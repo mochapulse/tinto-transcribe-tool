@@ -19,6 +19,7 @@ App::App(Services services) : services_(std::move(services)) {}
 JobsResult App::ListJobs() {
   JobsResult result;
   for (const auto& id : tinto::jobs::ListJobIds()) {
+    Recover(id, true);
     const auto job = tinto::jobs::LoadJob(id);
     if (!job) {
       JobSummary invalid;
@@ -29,7 +30,6 @@ JobsResult App::ListJobs() {
       continue;
     }
     result.jobs.push_back(internal::SummaryOf(*job));
-    AlertInterrupted(result.jobs.back());
   }
   return result;
 }
@@ -37,13 +37,16 @@ JobsResult App::ListJobs() {
 StatusResult App::Status(const StatusRequest& request) {
   StatusResult result;
   std::string error;
-  const auto job = FindJob("status", request.job_id, error);
+  auto job = FindJob("status", request.job_id, error);
+  if (job) {
+    Recover(request.job_id, true);
+    job = FindJob("status", request.job_id, error);
+  }
   if (!job) {
     result.outcome = Failure(error);
     return result;
   }
   result.job = internal::SummaryOf(*job);
-  AlertInterrupted(result.job);
   result.committed_frames = job->committed_frames;
   result.committed_seconds = static_cast<double>(job->committed_frames) / 16000.0;
   return result;
@@ -78,7 +81,11 @@ StopResult App::StopStage(const StopRequest& request) {
   const std::string stage_name = ToString(request.stage);
   const tinto::Stage stage = ToCore(request.stage);
   std::string error;
-  const auto job = FindJob("stop", request.job_id, error);
+  auto job = FindJob("stop", request.job_id, error);
+  if (job) {
+    Recover(request.job_id, false);
+    job = FindJob("stop", request.job_id, error);
+  }
   if (!job) {
     result.outcome = Failure(error);
     return result;
@@ -86,7 +93,6 @@ StopResult App::StopStage(const StopRequest& request) {
 
   const std::string prefix = "stop: " + stage_name + " of job " + request.job_id;
   if (!tinto::jobs::IsStageWorkerAlive(request.job_id, stage)) {
-    AlertInterrupted(internal::SummaryOf(*job));
     const auto view = internal::ViewOf(*job, stage);
     result.outcome = Failure(prefix + " is not running (state: " + view.state +
                              (view.interrupted ? ", interrupted" : "") + ")");

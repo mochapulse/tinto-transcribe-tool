@@ -170,6 +170,75 @@ void App::AlertInterrupted(const JobSummary& job) {
 #endif
 }
 
+void App::Recover(const std::string& job_id, bool launch) {
+  auto job = tinto::jobs::LoadJob(job_id);
+  if (!job) return;
+  for (const auto stage : {Stage::kRecord, Stage::kTranscribe, Stage::kDiarize}) {
+    const auto core_stage = ToCore(stage);
+    if (job->stage(core_stage).state != tinto::JobState::kPending ||
+        !tinto::jobs::LaunchedWorkerDied(job_id, core_stage)) {
+      continue;
+    }
+    bool finished = false;
+    tinto::jobs::UpdateJob(job_id, [&](tinto::Job& j) {
+      const auto fail = [&](tinto::Stage which, const std::string& message) {
+        return j.stage(which).state == tinto::JobState::kPending &&
+               tinto::TransitionStage(j, which, tinto::JobState::kRunning) &&
+               tinto::TransitionStage(j, which, tinto::JobState::kFailed, message);
+      };
+      // Checked again under the job lock: only one process finishes the stage.
+      if (j.stage(core_stage).state != tinto::JobState::kPending ||
+          !tinto::jobs::LaunchedWorkerDied(job_id, core_stage)) {
+        return false;
+      }
+      finished = fail(core_stage, std::string("the ") + ToString(stage) +
+                                      " worker stopped before it started");
+      if (finished && stage == Stage::kRecord && internal::AutomaticProcessing(j)) {
+        fail(tinto::Stage::kTranscribe, "no audio was recorded");
+        fail(tinto::Stage::kDiarize, "no audio was recorded");
+      }
+      return finished;
+    });
+    if (finished) AlertStageEnd(job_id, stage);
+    job = tinto::jobs::LoadJob(job_id);
+    if (!job) return;
+  }
+  AlertInterrupted(internal::SummaryOf(*job));
+
+  if (!launch || !internal::AutomaticProcessing(*job) || !tinto::jobs::RecordInterrupted(job_id)) {
+    return;
+  }
+  StageRequest next;
+  next.job_id = job_id;
+  if (job->transcribe.state == tinto::JobState::kPending) {
+    next.stage = Stage::kTranscribe;
+  } else if (job->diarize.state == tinto::JobState::kPending &&
+             internal::ReadyForAutomaticDiarization(*job) &&
+             !tinto::jobs::IsStageWorkerAlive(job_id, tinto::Stage::kTranscribe)) {
+    // A transcription worker that is still there launches diarization itself.
+    next.stage = Stage::kDiarize;
+    next.pending_only = true;
+  } else {
+    return;
+  }
+  const auto core_stage = ToCore(next.stage);
+  bool claimed = false;
+  // Under the job lock, so that two commands looking at once launch one worker.
+  tinto::jobs::UpdateJob(job_id, [&](tinto::Job& j) {
+    std::error_code ec;
+    if (j.stage(core_stage).state == tinto::JobState::kPending &&
+        !std::filesystem::exists(tinto::jobs::WorkerMarkerPath(job_id, core_stage), ec) &&
+        !tinto::jobs::WasStageLaunched(job_id, core_stage) &&
+        !tinto::jobs::IsStageWorkerAlive(job_id, core_stage)) {
+      claimed = tinto::jobs::ClaimWorkerMarker(job_id, core_stage);
+    }
+    return false;
+  });
+  if (!claimed) return;
+  const auto started = StartStage(next);
+  ReportLaunchFailure(job_id, next.stage, started.outcome);
+}
+
 void App::ReportLaunchFailure(const std::string& job_id, Stage stage, const Outcome& outcome) {
   if (internal::ReportStageLaunchFailure(job_id, ToCore(stage), outcome)) {
     AlertStageEnd(job_id, stage);
@@ -183,6 +252,7 @@ StageResult App::RunWorker(const char* verb, const StageRequest& request,
   result.job_id = request.job_id;
   const tinto::Stage stage = ToCore(request.stage);
   tinto::WorkerControl worker(tinto::jobs::StagePidPath(request.job_id, stage));
+  tinto::jobs::MarkStageLaunched(request.job_id, stage);
   if (!worker.Acquire() || !worker.Publish()) {
     result.outcome = Failure("");
     return result;
@@ -221,7 +291,7 @@ StageResult App::RunWorker(const char* verb, const StageRequest& request,
   result = RunTranscribeWorker(*services_.models, request, model, worker);
   const auto job = tinto::jobs::LoadJob(request.job_id);
   // The stage may have outlived a recorder that was killed; say so without waiting for a command.
-  if (job) AlertInterrupted(internal::SummaryOf(*job));
+  if (job) Recover(job->id, false);
   if (!job || !internal::AutomaticProcessing(*job)) return result;
   internal::ReportStageLaunchFailure(job->id, tinto::Stage::kTranscribe, result.outcome);
   if (result.outcome.ok() && internal::ReadyForAutomaticDiarization(*job) &&
@@ -260,13 +330,16 @@ StageResult App::StartOrResume(const char* verb_c, const StageRequest& request,
   }
   const Stage stage = request.stage;
   const std::string stage_name = ToString(stage);
-  const auto job = FindJob(verb, request.job_id, error);
+  auto job = FindJob(verb, request.job_id, error);
+  if (job) {
+    Recover(request.job_id, false);
+    job = FindJob(verb, request.job_id, error);
+  }
   if (!job) {
     result.outcome = Failure(error);
     return result;
   }
 
-  AlertInterrupted(internal::SummaryOf(*job));
   const auto view = internal::ViewOf(*job, ToCore(stage));
   if (request.pending_only) {
     if (stage != Stage::kDiarize || verb != "start") {
@@ -367,6 +440,7 @@ StageResult App::StartOrResume(const char* verb_c, const StageRequest& request,
     if (request.speakers) add("--speakers", std::to_string(*request.speakers));
     if (request.pending_only) launch.args.push_back("--pending-only");
     launch.log_path = tinto::paths::logs_dir() / (request.job_id + "-" + stage_name + ".log");
+    launch.marker = tinto::jobs::WorkerMarkerPath(request.job_id, ToCore(stage));
     launch.ready = [&](std::int32_t pid) {
       return tinto::jobs::ReadStagePid(request.job_id, ToCore(stage)) == pid;
     };
@@ -381,6 +455,8 @@ StageResult App::StartOrResume(const char* verb_c, const StageRequest& request,
     return result;
   }
   result = RunWorker(verb_c, request, model);
+  // Not reached by a worker that crashed: its marker stays.
+  tinto::jobs::ReleaseWorkerMarker(request.job_id, ToCore(stage));
   if (!result.outcome.ok() || result.state == "complete") {
     AlertStageEnd(request.job_id, request.stage);
   }

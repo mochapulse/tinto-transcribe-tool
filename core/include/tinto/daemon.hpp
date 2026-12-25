@@ -19,6 +19,9 @@ struct WorkerLaunch {
   // Windows only: the launcher waits until `ready(pid)` is true (default: the global PID
   // file names the worker).
   std::function<bool(std::int32_t)> ready;
+  // When set, this file holds the worker's PID before the worker runs any code, so that a
+  // worker that dies at any point of its start can still be told apart from one not launched.
+  std::filesystem::path marker;
 };
 
 enum class LaunchStatus {
@@ -70,6 +73,12 @@ std::int32_t ReadPid();
 
 // Check if the published worker with this PID is active.
 bool IsProcessAlive(std::int32_t pid);
+
+// Whether the process exists at all, published or not (on Windows a worker that is still
+// starting is not "alive" yet).
+bool ProcessExists(std::int32_t pid);
+
+std::int32_t CurrentProcessIdentifier();
 
 // Request graceful shutdown. Prints an error and returns false on failure.
 bool SendStop(std::int32_t pid);

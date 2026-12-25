@@ -202,7 +202,7 @@ LaunchResult LaunchWorker(const WorkerLaunch& launch) {
   startup.lpAttributeList = handles.attributes;
   PROCESS_INFORMATION info{};
   if (!CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, TRUE,
-                      DETACHED_PROCESS | EXTENDED_STARTUPINFO_PRESENT, nullptr,
+                      DETACHED_PROCESS | EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED, nullptr,
                       nullptr, &startup.StartupInfo, &info)) {
     result.error = "cannot launch the worker (Windows error " + std::to_string(GetLastError()) + ")";
     return result;
@@ -210,6 +210,8 @@ LaunchResult LaunchWorker(const WorkerLaunch& launch) {
   Handle process(info.hProcess);
   Handle thread(info.hThread);
   result.pid = static_cast<std::int32_t>(info.dwProcessId);
+  if (!launch.marker.empty()) std::ofstream(launch.marker, std::ios::trunc) << result.pid << "\n";
+  ResumeThread(thread.Get());
   constexpr DWORD kStartupWaitMs = 30000;
   const auto deadline = GetTickCount64() + kStartupWaitMs;
   do {
@@ -243,6 +245,14 @@ LaunchResult LaunchWorker(const WorkerLaunch& launch) {
   const std::string exe = launch.executable.string();
   const std::string log_path = launch.log_path.string();
 
+  const std::string marker = launch.marker.string();
+  // Closed by the child's exec (or exit): the launcher returns only after the marker is written.
+  int recorded[2] = {-1, -1};
+  if (!marker.empty() && pipe2(recorded, O_CLOEXEC) != 0) {
+    result.error = std::string("pipe failed: ") + std::strerror(errno);
+    return result;
+  }
+
   // Flush so buffered output is not duplicated in the child.
   std::cout.flush();
   std::cerr.flush();
@@ -250,15 +260,41 @@ LaunchResult LaunchWorker(const WorkerLaunch& launch) {
   const pid_t pid = fork();
   if (pid < 0) {
     result.error = std::string("fork failed: ") + std::strerror(errno);
+    if (recorded[0] >= 0) {
+      close(recorded[0]);
+      close(recorded[1]);
+    }
     return result;
   }
   if (pid > 0) {
+    if (recorded[0] >= 0) {
+      close(recorded[1]);
+      char unused;
+      while (read(recorded[0], &unused, 1) < 0 && errno == EINTR) {}
+      close(recorded[0]);
+    }
     result.status = LaunchStatus::kStarted;
     result.pid = static_cast<std::int32_t>(pid);
     return result;
   }
 
   // Child: detach from the controlling terminal, log to the file, become the worker.
+  if (!marker.empty()) {
+    // Only async-signal-safe calls here: the launcher may have other threads.
+    char text[24];
+    char* end = text + sizeof text;
+    char* digit = end;
+    *--digit = '\n';
+    for (long long left = getpid(); left > 0; left /= 10) {
+      *--digit = static_cast<char>('0' + left % 10);
+    }
+    const int fd = open(marker.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd >= 0) {
+      const ssize_t written = write(fd, digit, static_cast<std::size_t>(end - digit));
+      (void)written;
+      close(fd);
+    }
+  }
   if (setsid() < 0) _exit(126);
   const int log_fd = open(log_path.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0644);
   const int null_fd = open("/dev/null", O_RDONLY);
@@ -397,6 +433,19 @@ bool IsProcessAlive(std::int32_t pid) {
   return name_end == std::string::npos || line.compare(name_end, 3, ") Z") != 0;
 #endif
 }
+
+bool ProcessExists(std::int32_t pid) {
+#ifdef _WIN32
+  if (pid <= 0) return false;
+  Handle process(OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(pid)));
+  if (!process) return GetLastError() == ERROR_ACCESS_DENIED;
+  return WaitForSingleObject(process.Get(), 0) == WAIT_TIMEOUT;
+#else
+  return IsProcessAlive(pid);
+#endif
+}
+
+std::int32_t CurrentProcessIdentifier() { return static_cast<std::int32_t>(CurrentPid()); }
 
 bool SendStop(std::int32_t pid) {
 #ifdef _WIN32

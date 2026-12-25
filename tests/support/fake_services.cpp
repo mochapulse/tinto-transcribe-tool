@@ -23,6 +23,11 @@ int EnvInt(const char* name, int fallback) {
   return v.empty() ? fallback : std::atoi(v.c_str());
 }
 
+// Ends the process without any cleanup, as a crash would, when the test asks for this point.
+void CrashAt(const char* point) {
+  if (Env("TINTO_TEST_FAKE_CRASH") == point) std::_Exit(3);
+}
+
 class FakeTranscriber : public tinto::ITranscriber {
  public:
   explicit FakeTranscriber(std::string model) : model_(std::move(model)) {}
@@ -70,6 +75,7 @@ class FakeModels : public IModelFactory {
   }
   std::unique_ptr<ITranscriber> MakeTranscriber(const ResolvedModel& model, const std::string&,
                                                 int) override {
+    CrashAt("model-load");
     return std::make_unique<FakeTranscriber>(model.id);
   }
   std::string DiarizationModelId(const std::string&) override { return "fake-diarizer"; }
@@ -89,8 +95,15 @@ class FakeModels : public IModelFactory {
 // A steady stream of synthetic speech instead of a microphone.
 class FakeRecorder : public IRecordBackend {
  public:
-  bool Check(std::string&) override { return true; }
+  bool Check(std::string&) override {
+    // The detached worker is the process that has the job in its environment.
+    if (!Env("TINTO_RECORD_JOB").empty()) CrashAt("record-check");
+    return true;
+  }
   bool Run(const RecordRun& run, std::string& error) override {
+    std::this_thread::sleep_for(
+        std::chrono::milliseconds(EnvInt("TINTO_TEST_FAKE_START_DELAY_MS", 0)));
+    CrashAt("record-run");
     const auto wall_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                              std::chrono::system_clock::now().time_since_epoch())
                              .count();
@@ -104,6 +117,7 @@ class FakeRecorder : public IRecordBackend {
       recorder.Close(tinto::JobState::kFailed, "worker could not publish itself");
       return false;
     }
+    CrashAt("record-open");  // recording, before any automatic stage was launched
     if (run.ready) run.ready();
     double clock = 0.0;
     while (!run.worker->StopRequested()) {

@@ -45,4 +45,19 @@ class StagePidFile {
   bool ok_ = false;
 };
 
+// <job>/<stage>.worker names the process that is to run a stage, from before it starts until it
+// ends normally: a marker whose process is gone while the stage is still pending means the worker
+// died before it could start the stage.
+std::filesystem::path WorkerMarkerPath(const std::string& job_id, Stage stage);
+// Names this process in the marker, unless another live process is already named there.
+bool ClaimWorkerMarker(const std::string& job_id, Stage stage);
+// Removes the marker when it names this process.
+void ReleaseWorkerMarker(const std::string& job_id, Stage stage);
+bool LaunchedWorkerDied(const std::string& job_id, Stage stage);
+
+// <job>/<stage>.launched: a worker of this stage has run, so it is never launched again on its
+// own (the user may since have deleted what it made).
+void MarkStageLaunched(const std::string& job_id, Stage stage);
+bool WasStageLaunched(const std::string& job_id, Stage stage);
+
 }  // namespace tinto::jobs

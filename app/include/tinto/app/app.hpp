@@ -70,6 +70,10 @@ class App {
   // Records that an automatic stage could not be launched, and announces it.
   void ReportLaunchFailure(const std::string& job_id, Stage stage, const Outcome& outcome);
 
+  // Run by the commands that read a job. Finishes a stage whose worker died before starting it,
+  // announces interrupted stages and, with `launch`, starts the automatic stage that an
+  // interrupted recording never started.
+  void Recover(const std::string& job_id, bool launch);
   // Announces, once, each stage of the job found interrupted (Linux; the Windows tray does this).
   void AlertInterrupted(const JobSummary& job);
 
