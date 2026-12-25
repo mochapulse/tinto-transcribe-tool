@@ -370,6 +370,21 @@ void TestNeverPastWatermark() {
         "T5 stays below 100 until the record is complete");
 }
 
+// Checks made at the same moment must not take each other for the recorder.
+void TestConcurrentChecks() {
+  const auto id = NewJob(20000, JobState::kRunning);
+  std::atomic<int> alive{0};
+  std::vector<std::thread> readers;
+  for (int i = 0; i < 8; ++i) {
+    readers.emplace_back([&] {
+      for (int n = 0; n < 300; ++n) alive += jobs::RecordInterrupted(id) ? 0 : 1;
+    });
+  }
+  for (auto& reader : readers) reader.join();
+  Check(alive == 0, "every concurrent check sees the interruption: " + std::to_string(alive.load()) +
+                        " did not");
+}
+
 // A recorder that dies leaves the job saying `running`; only its lock is released.
 void TestInterruptedRecord() {
   const auto id = NewJob(20000, JobState::kRunning);
@@ -509,6 +524,7 @@ int main(int argc, char** argv) {
   TestCrashBetweenWriteAndCheckpoint();
   TestNeverPastWatermark();
   TestInterruptedRecord();
+  TestConcurrentChecks();
   TestCorruptWav();
   TestLockAndRecordFailure();
   TestInferenceFailureKeepsCheckpoint();
