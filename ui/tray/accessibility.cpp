@@ -109,7 +109,12 @@ class Item : public RuntimeClass<RuntimeClassFlags<ClassicCom>, IRawElementProvi
     *out = nullptr;
     return S_OK;
   }
-  IFACEMETHODIMP SetFocus() override { return S_OK; }
+  IFACEMETHODIMP SetFocus() override {
+    AccessibleItem item;
+    if (!Find(host_, id_, item)) return UIA_E_ELEMENTNOTAVAILABLE;
+    if (item.role && item.enabled) host_.Focus(id_);
+    return S_OK;
+  }
   IFACEMETHODIMP get_FragmentRoot(IRawElementProviderFragmentRoot** out) override;
   IFACEMETHODIMP Invoke() override {
     AccessibleItem item;

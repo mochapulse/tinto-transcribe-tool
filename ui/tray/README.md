@@ -1,6 +1,7 @@
 # tinto tray (Windows)
 
-`tinto-tray.exe` puts tinto in the notification area. It ships in the Windows ZIP next to
+`tinto-tray.exe` puts tinto in the notification area. It is tinto's graphical interface on Windows
+and offers what the CLI does; no separate desktop window is planned for Windows. It ships in the Windows ZIP next to
 `tinto.exe`; `install.ps1` adds it to the Start menu as **tinto**.
 
 ## Use
@@ -10,7 +11,10 @@
 - A left click or keyboard selection opens the panel; a right click opens the tinto menu. Both
   close with Esc or a click elsewhere. In the panel, the Menu key or Shift+F10 opens the menu.
 - The panel has six tabs: **Capture**, **Jobs**, **Trash**, **Setup**, **Health** and **Help**.
-  It has a fixed size of 360 by 600 DIPs and shrinks to fit a smaller screen.
+  It has a fixed size of 360 by 600 DIPs, follows the monitor's scaling and shrinks when the panel
+  would not fit the screen, as at high scaling on a small one.
+- An error appears at the bottom. A long one is shortened so that it covers no button; press it to
+  read all of it, and press it again to shorten it.
 - **Capture** has the record button, the elapsed time (or the length of the recorded speech), the
   state and name of the job, the live signal (microphone in amber, system audio in gray), the three
   stages, the recording options and the three newest jobs. The round button is disabled while a job
@@ -61,6 +65,23 @@
   notifications back (Do not disturb, or turned off in Settings); the job is unaffected.
 - The theme list at the top (or **Theme** in the menu) picks System, Light or Dark. The choice is
   kept in `~/.tinto/tray.ini`.
+
+## Keyboard and screen readers
+
+| Key | Does |
+| --- | --- |
+| Tab, Shift+Tab, arrow keys | Move between the controls of the panel, the menu, a list or a dialog |
+| Enter, Space | Press the focused control |
+| Esc | Close the dialog or list, else the panel |
+| Up, Down on the first or last shown row; Page Up, Page Down, Home, End | Scroll the job or trash list |
+| F2 | Edit the name (Capture and the job view) |
+| Menu key, Shift+F10 | Open the tinto menu |
+
+The panel is drawn by the tray, so it describes itself through UI Automation: a text item with the
+state, the stages, the texts of the screen and the whole error message, then every control with its
+name, state (selected, on or off) and whether it is enabled. Controls can be invoked and focused
+from there. A screen reader is not told by itself when a poll brings a new error or new progress of
+a setup; it reads them when you move to the text item.
 
 Only the tray in the default install folder (`%LOCALAPPDATA%\Programs\tinto`) registers the icon
 GUID; other copies identify the icon by window and ID.

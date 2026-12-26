@@ -732,6 +732,15 @@ int main() {
     const auto system = MakeRecordRequest({SourceChoice::kSystem, "USB headset", true});
     CHECK(system.source == Source::kSystem && system.device.empty());
   }
+  // A job card is told apart by its date and length too, not only by its name.
+  {
+    ViewState view;
+    view.tab = Tab::kJobs;
+    Recorder canvas;
+    const Screen screen = Draw(canvas, Recording(), view);
+    const Control* card = Find(screen, Action::kShowJob, 1);
+    CHECK(card && card->name == "Open job Weekly sync, Dec 24, 09:00, 00:47:10, Ready");
+  }
   // A blank or unchanged name keeps the previous one.
   CHECK(IsNewName("Untitled_4", "Budget review"));
   CHECK(IsNewName("", "Budget"));

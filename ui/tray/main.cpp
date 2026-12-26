@@ -42,6 +42,7 @@ constexpr UINT kTrayMessage = WM_APP + 1;
 constexpr UINT kBackendMessage = WM_APP + 2;
 constexpr UINT kInvokeMessage = WM_APP + 3;
 constexpr UINT kEndRenameMessage = WM_APP + 4;  // wParam: RenameEnd, lParam: the edit control
+constexpr UINT kFocusMessage = WM_APP + 5;      // wParam: the control to focus
 constexpr UINT kTrayId = 1;
 constexpr UINT_PTR kFrameTimer = 1;
 constexpr UINT kFrameMs = 33;
@@ -205,6 +206,7 @@ class Tray : public IAccessibleHost {
   }
 
   void Invoke(int id) override { PostMessageW(window_, kInvokeMessage, id, 0); }
+  void Focus(int id) override { PostMessageW(window_, kFocusMessage, id, 0); }
 
  private:
   // What a screen reader hears before the controls.
@@ -1137,6 +1139,15 @@ class Tray : public IAccessibleHost {
     AccessibleFocusChanged(window_, *this, focus_);
   }
 
+  // Assistive technology moves the focus, as Tab does.
+  void SetKeyboardFocus(int id) {
+    EndRename(true);
+    keyboard_ = true;
+    focus_ = id;
+    Redraw();
+    AccessibleFocusChanged(window_, *this, focus_);
+  }
+
   // Arrow keys on the first or last shown job bring the next one into view.
   bool ScrollList(bool back) {
     if (!keyboard_ || view_state_.dialog.open || view_state_.dropdown.open) return false;
@@ -1209,6 +1220,9 @@ class Tray : public IAccessibleHost {
         return 0;
       case kInvokeMessage:
         Activate(static_cast<int>(wParam));
+        return 0;
+      case kFocusMessage:
+        SetKeyboardFocus(static_cast<int>(wParam));
         return 0;
       case kEndRenameMessage:
         FinishRename(static_cast<RenameEnd>(wParam), reinterpret_cast<HWND>(lParam));
