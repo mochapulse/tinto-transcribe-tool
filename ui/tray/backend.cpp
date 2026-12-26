@@ -18,27 +18,25 @@ constexpr auto kQuitTimeout = std::chrono::seconds(5);
 constexpr std::size_t kLengthsPerPoll = 8;
 constexpr auto kLengthsPause = std::chrono::milliseconds(50);
 
-// The run `align` and "open" use by default: the latest, else the newest with a file.
-std::filesystem::path FileOf(const std::vector<app::RunInfo>& runs) {
-  std::string path;
-  for (const auto& run : runs) {
-    if (!run.path.empty() && (run.latest || path.empty())) path = run.path;
-    if (run.latest && !run.path.empty()) break;
-  }
-  return std::filesystem::u8path(path);
-}
-
-// The newer of the latest transcript and the latest aligned one: a transcript made again after
-// an alignment is the one to read.
+// The newest transcript file of all runs, plain or aligned, whichever run is the latest: the one
+// written or aligned last is the one to read. On equal times the aligned one.
 std::filesystem::path TranscriptOf(const app::RunsResult& runs) {
-  const auto text = FileOf(runs.transcribe);
-  const auto aligned = FileOf(runs.diarize);
-  if (aligned.empty()) return text;
-  if (text.empty()) return aligned;
-  std::error_code ec;
-  const auto text_time = std::filesystem::last_write_time(text, ec);
-  const auto aligned_time = std::filesystem::last_write_time(aligned, ec);
-  return text_time > aligned_time ? text : aligned;
+  std::filesystem::path newest;
+  std::filesystem::file_time_type newest_time{};
+  for (const auto* list : {&runs.transcribe, &runs.diarize}) {
+    for (const auto& run : *list) {
+      if (run.path.empty()) continue;
+      const auto path = std::filesystem::u8path(run.path);
+      std::error_code ec;
+      const auto time = std::filesystem::last_write_time(path, ec);
+      if (ec) continue;
+      if (newest.empty() || time >= newest_time) {
+        newest = path;
+        newest_time = time;
+      }
+    }
+  }
+  return newest;
 }
 
 // A listed job as the tracker sees it on its own, past the grace periods that only concern the
@@ -324,6 +322,11 @@ void Backend::Align(app::AlignRequest request) {
   Run([this, request = std::move(request)](client::Client& client) {
     const auto result = client.Align(request);
     if (result.outcome.ok()) {
+      // An alignment that changed nothing leaves the file as it was: date it now, so that it is
+      // the one "open" gives.
+      std::error_code ec;
+      std::filesystem::last_write_time(std::filesystem::u8path(result.aligned_path),
+                                       std::filesystem::file_time_type::clock::now(), ec);
       std::lock_guard lock(mutex_);
       notice_ = "Aligned: " + std::to_string(result.speakers) +
                 (result.speakers == 1 ? " speaker" : " speakers");
