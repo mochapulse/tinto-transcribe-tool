@@ -52,10 +52,14 @@ bool ScrollFocus(const Screen& screen, bool back, ViewState& view, int& focus);
 // Closes the open drop-down or dialog and returns the id of the control that opened it, which gets
 // the focus back; 0 when nothing was open.
 int CloseOverlay(ViewState& view);
-// The control to focus: `wanted` while it can be pressed. With none wanted (a screen that opens)
+// The control to focus: `wanted` while it is shown, also when disabled (it ignores presses), so
+// that a button does not lose the focus to its own action. With none wanted (a screen that opens)
 // the record button, else the first. A wanted control that is gone never falls back to the record
 // button.
 int KeepFocus(const Screen& screen, int wanted);
+// The next control that can be pressed after `from` (before it with `back`), wrapping around. From
+// none, or one that is not shown, the first; 0 when there is none.
+int StepFocus(const Screen& screen, int from, bool back);
 // Pixels per DIP: the monitor's scale, shrunk so that the panel fits the work area less a margin.
 float FitScale(float monitor_scale, Size panel, float work_width, float work_height, float margin);
 

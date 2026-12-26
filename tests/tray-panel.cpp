@@ -818,6 +818,44 @@ int main() {
     CHECK(KeepFocus(screen, Control{Action::kDelete}.id()) != 0);
     CHECK(KeepFocus({}, record) == 0);
   }
+  // A button that its own press disables keeps the focus, so it does not jump to the theme list;
+  // Tab goes on from there.
+  {
+    PanelModel model = Recording();
+    model.checking = true;
+    model.task = Task::kCalibrate;
+    for (const auto& [tab, action] : {std::pair{Tab::kHealth, Action::kDoctor},
+                                      std::pair{Tab::kSetup, Action::kCalibrate}}) {
+      ViewState view;
+      view.tab = tab;
+      Recorder canvas;
+      const Screen screen = Draw(canvas, model, view);
+      const Control* pressed = Find(screen, action);
+      CHECK(pressed && !pressed->enabled);
+      if (!pressed) continue;
+      const int id = pressed->id();
+      CHECK(KeepFocus(screen, id) == id);
+      std::size_t at = 0, before = 0, after = 0;
+      while (screen.controls[at].id() != id) ++at;
+      for (std::size_t i = 0; i < screen.controls.size(); ++i) {
+        if (!screen.controls[i].enabled || !screen.controls[i].focusable) continue;
+        if (i < at) before = i;
+        if (i > at && after == 0) after = i;
+      }
+      CHECK(StepFocus(screen, id, true) == screen.controls[before].id());
+      // Past the last enabled control it starts again at the first.
+      CHECK(StepFocus(screen, id, false) ==
+            (after != 0 ? screen.controls[after].id() : Control{Action::kThemeMenu}.id()));
+    }
+    Recorder canvas;
+    const Screen screen = Draw(canvas, Recording(), {});
+    const int theme = Control{Action::kThemeMenu}.id();
+    const int first_tab = Control{Action::kSelectTab, 0}.id();
+    CHECK(StepFocus(screen, theme, false) == first_tab);
+    CHECK(StepFocus(screen, first_tab, true) == theme);
+    CHECK(StepFocus(screen, 0, false) == theme && StepFocus(screen, 0, true) == theme);
+    CHECK(StepFocus({}, theme, false) == 0);
+  }
   // A list row's index never collides with another action's id.
   CHECK((Control{Action::kSelectTab, 100}.id() != Control{Action::kThemeMenu, 0}.id()));
   // Stage words.
