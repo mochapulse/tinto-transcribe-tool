@@ -131,6 +131,29 @@ std::vector<State> Samples(bool dark) {
   ViewState devices = at(Tab::kCapture);
   devices.dropdown =
       DeviceDropdown(recording.devices, "USB headset", {18, 310, 342, 340});
+  // The job list, long and scrolled, and the job view with runs, choices and dialogs.
+  PanelModel many = ready;
+  for (int i = 0; i < 20; ++i) {
+    JobItem job = sync;
+    job.id = "2026-12-10_08-00-" + std::to_string(10 + i) + ".000";
+    job.name = "Meeting " + std::to_string(i + 1);
+    many.jobs.push_back(job);
+  }
+  ViewState scrolled = at(Tab::kJobs);
+  scrolled.scroll = 4;
+  PanelModel aligned = ready;
+  aligned.viewed.stages[1] = {0.63, false, false, true, false};
+  aligned.runs.job_id = aligned.viewed.id;
+  aligned.runs.transcribe = {{"2026-12-24_09-10-00.000", "large-v3-turbo"}};
+  aligned.runs.diarize = {{"2026-12-24_09-20-00.000", "", "complete", "", "", true, 2, ""}};
+  aligned.has_transcript = true;
+  aligned.notice = "Aligned: 2 speakers";
+  ViewState runs = at(Tab::kJobs, true);
+  runs.dropdown = ChoiceDropdown(aligned, Control{Action::kTextRunMenu}.id(), {18, 420, 138, 448});
+  ViewState deleting = at(Tab::kJobs, true);
+  deleting.dropdown = DeleteDropdown({183, 456, 342, 486});
+  ViewState audio = at(Tab::kJobs, true);
+  audio.dialog = DeleteDialog("Weekly sync", sync.id, app::DeleteTarget::kAudio);
   const int record = Control{Action::kToggleRecording}.id();
 
   return {{recording, at(Tab::kCapture), record},
@@ -152,7 +175,13 @@ std::vector<State> Samples(bool dark) {
           {connecting, at(Tab::kCapture)},
           {recording, renaming},
           {recording, devices},
-          {long_error, at(Tab::kCapture)}};
+          {long_error, at(Tab::kCapture)},
+          {many, at(Tab::kJobs)},
+          {many, scrolled},
+          {aligned, at(Tab::kJobs, true), Control{Action::kStageAct, 1}.id()},
+          {aligned, runs},
+          {aligned, deleting},
+          {aligned, audio}};
 }
 
 }  // namespace

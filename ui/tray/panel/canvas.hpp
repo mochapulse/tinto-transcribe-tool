@@ -68,6 +68,9 @@ enum class Icon {
   kDoc,
   kPeople,
   kSliders,
+  kChevronUp,
+  kCopy,
+  kLink,
 };
 
 class ICanvas {

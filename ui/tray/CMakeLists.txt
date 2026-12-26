@@ -12,6 +12,7 @@ set(tray_panel_sources
   panel/menu.cpp
   panel/tab_capture.cpp
   panel/tab_jobs.cpp
+  panel/choices.cpp
   panel/tab_trash.cpp
   panel/tab_setup.cpp
   panel/tab_health.cpp

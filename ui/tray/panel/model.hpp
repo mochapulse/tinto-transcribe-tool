@@ -30,6 +30,9 @@ struct JobItem {
   std::array<client::StageBar, 3> stages{};
   bool recording = false;
   bool busy = false;  // a stage runs: it cannot be deleted
+  bool audio_deleted = false;
+  std::array<bool, 3> pending{};  // a command for the stage has no answer yet
+  std::string problem;            // error text of a failed stage
 
   // What is shown for the job: its name, else its ID.
   const std::string& Label() const { return name.empty() ? id : name; }
@@ -42,6 +45,15 @@ struct RecordOptions {
   SourceChoice source = SourceChoice::kBoth;
   std::string device;  // an input name; empty is the default microphone
   bool process = true;  // transcribe and label speakers automatically
+};
+
+// The options of the next transcription or speaker run, as indices into the choice lists; 0 is
+// automatic. Kept while the tray runs.
+struct StageOptions {
+  int model = 0;
+  int lang = 0;
+  std::array<int, 2> threads{};  // transcribe, speakers
+  int speakers = 0;
 };
 
 struct PanelModel {
@@ -66,6 +78,12 @@ struct PanelModel {
   JobItem viewed;             // the job of the job view; an empty ID is none
   RecordOptions options;
   std::vector<std::string> devices;  // input names
+  StageOptions stage_options;
+  app::RunsResult runs;         // of the viewed job
+  bool has_transcript = false;  // the viewed job has a transcript file to open
+  std::string align_text;       // chosen transcription run; empty is the latest
+  std::string align_who;        // chosen speaker run; empty is the latest
+  std::string notice;           // what the last command did; shown in the job view
 };
 
 enum class Action {
@@ -91,6 +109,20 @@ enum class Action {
   kCancel,
   kQuit,
   kUnavailable,  // drawn disabled until the tray supports it; arg tells them apart
+  kScrollUp,     // a page of the job list
+  kScrollDown,
+  kStageAct,  // start, resume or run again; also stops a stage. arg: app::Stage
+  kModelMenu,
+  kLangMenu,
+  kThreadsMenu,  // arg: app::Stage
+  kSpeakersMenu,
+  kTextRunMenu,
+  kWhoRunMenu,
+  kChoose,  // an item of the list opened by one of the menus above; arg: index
+  kAlign,
+  kOpenTranscript,
+  kCopyId,
+  kAskDelete,  // arg: app::DeleteTarget
 };
 
 enum class Role { kButton, kTab, kMenuItem };
@@ -113,6 +145,9 @@ struct Screen {
   std::vector<Control> controls;  // in drawing and keyboard order
   std::string text;               // the texts that are not controls, for assistive technology
   Rect name_field{};              // where the shown job's name is edited; empty when it cannot be
+  int list_first = 0;             // the job list: the first row shown, how many fit and how many
+  int list_page = 0;              // there are; all 0 on other screens
+  int list_total = 0;
 };
 
 struct Dialog {
@@ -122,6 +157,7 @@ struct Dialog {
   std::string ok;
   Action action = Action::kDismiss;
   bool destructive = false;
+  app::DeleteTarget target = app::DeleteTarget::kJob;
 };
 
 struct Dropdown {
@@ -131,6 +167,8 @@ struct Dropdown {
   std::vector<std::string> items;
   int checked = -1;
   Action action = Action::kDismiss;  // a choice is this action with the item's index as arg
+  int opener = 0;                    // Control id of the field that opened it, where not implied
+  std::vector<std::string> values;   // what each item stands for, where the data can change
 };
 
 struct ViewState {
@@ -138,6 +176,7 @@ struct ViewState {
   Tab tab = Tab::kCapture;
   bool job_view = false;  // the Jobs tab shows one job
   std::string job_id;     // the job of the job view
+  int scroll = 0;         // the first row of the job list
   bool renaming = false;  // the window's edit control is over Screen::name_field
   Dialog dialog;
   Dropdown dropdown;
