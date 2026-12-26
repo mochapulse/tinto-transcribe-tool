@@ -92,11 +92,9 @@ int Init(tinto::app::App& app, const std::string& command, const std::vector<std
     const auto choice = SetupMenu(app, progress);
     if (choice != SetupChoice::kConfigure) return choice == SetupChoice::kFailed ? 1 : 0;
   }
-  auto result = app.Setup(request, progress);
+  // The text report is printed between the two halves of a full setup.
+  const auto result = json ? app.Init(request, progress) : app.Setup(request, progress);
   if (json) {
-    if (result.outcome.ok() && !request.skip_models && !request.calibrate_only) {
-      result.outcome = app.InstallModels(progress);
-    }
     std::cout << tinto::app::ToJson(result) << "\n";
     return Finish(result.outcome);
   }

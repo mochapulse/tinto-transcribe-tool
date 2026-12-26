@@ -137,6 +137,31 @@ void TestQueries() {
   }
   CHECK(transport.sent.at(2).find(R"("job_id":"a")") != std::string::npos);
 
+  // A full setup subscribes to progress first; the lines arrive before the answer.
+  transport.answers.push_back(R"({"jsonrpc":"2.0","id":4,"result":{"enabled":true}})");
+  transport.answers.push_back(
+      R"({"jsonrpc":"2.0","method":"progress","params":{"id":5,"line":"calibrate: measuring"}})");
+  transport.answers.push_back(
+      R"({"jsonrpc":"2.0","id":5,"result":{"outcome":{"ok":true},"profile":{"path":"/p","cores_physical":8,"transcription_model":"small","avx2":true},"cuda":{"available":false,"reason":"none"},"warnings":["w"]}})");
+  std::vector<std::string> lines;
+  tinto::app::SetupRequest request;
+  request.skip_models = true;
+  const auto setup = client.Init(request, [&](const std::string& line) { lines.push_back(line); });
+  CHECK(setup.outcome.ok() && !client.broken());
+  CHECK(lines == std::vector<std::string>({"calibrate: measuring"}));
+  CHECK(setup.profile.path == "/p" && setup.profile.cores_physical == 8);
+  CHECK(setup.profile.transcription_model == "small" && setup.profile.avx2);
+  CHECK(!setup.cuda.available && setup.cuda.reason == "none");
+  CHECK(setup.warnings == std::vector<std::string>({"w"}));
+  CHECK(transport.sent.at(3).find(R"("method":"subscribe_progress")") != std::string::npos);
+  CHECK(transport.sent.at(4).find(R"("method":"init")") != std::string::npos);
+  CHECK(transport.sent.at(4).find(R"("skip_models":true)") != std::string::npos);
+  CHECK(transport.sent.at(4).find("calibrate_only") == std::string::npos);
+
+  // Without a callback nothing is subscribed.
+  transport.answers.push_back(R"({"jsonrpc":"2.0","id":6,"result":{"outcome":{"ok":true}}})");
+  CHECK(client.Init(request).outcome.ok());
+  CHECK(transport.sent.at(5).find(R"("method":"init")") != std::string::npos);
 }
 
 JobSummary Job(const std::string& id, const char* record, const char* transcribe,
@@ -331,6 +356,10 @@ void TestLifecycle(const fs::path& home, const fs::path& worker, const std::stri
     CHECK(trash.entries[0].job_id == recorded.job_id && trash.entries[0].days_left == 15);
     CHECK(trash.entries[0].name == "Sprint review \xE4\xBC\x9A");
   }
+  tinto::app::SetupRequest setup;
+  setup.skip_models = true;
+  CHECK(client.Init(setup, [](const std::string&) {}).outcome.ok());
+  CHECK(fs::is_regular_file(home / "profile.json"));
   CHECK(!client.broken());
   if (g_failures == 0) fs::remove_all(home, ec);
 }

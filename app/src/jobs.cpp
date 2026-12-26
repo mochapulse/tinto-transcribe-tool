@@ -64,7 +64,7 @@ std::vector<RunInfo> ReadRuns(const fs::path& stage_dir, const char* meta_name, 
 
 std::string PathIfPresent(const fs::path& path) {
   std::error_code ec;
-  return fs::is_regular_file(path, ec) ? path.string() : std::string();
+  return fs::is_regular_file(path, ec) ? path.u8string() : std::string();
 }
 
 }  // namespace

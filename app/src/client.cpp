@@ -95,13 +95,25 @@ struct Client::Call {
     json request = {{"jsonrpc", "2.0"}, {"id", id}, {"method", method}};
     if (!params.is_null()) request["params"] = std::move(params);
     std::string line;
-    if (client.broken_ || !client.transport_.WriteLine(request.dump()) ||
-        !client.transport_.ReadLine(line)) {
-      client.broken_ = true;
-      outcome = Failed("tinto did not answer");
-      return;
+    json reply;
+    bool sent = !client.broken_ && client.transport_.WriteLine(request.dump());
+    for (;;) {
+      if (!sent || !client.transport_.ReadLine(line)) {
+        client.broken_ = true;
+        outcome = Failed("tinto did not answer");
+        return;
+      }
+      reply = json::parse(line, nullptr, false);
+      // Progress notifications come before the answer.
+      if (!reply.is_object() || reply.contains("id") ||
+          Get<std::string>(reply, "method", "") != "progress") {
+        break;
+      }
+      if (const auto note = reply.find("params");
+          note != reply.end() && note->is_object() && client.progress_) {
+        client.progress_(Get<std::string>(*note, "line", ""));
+      }
     }
-    const json reply = json::parse(line, nullptr, false);
     if (!reply.is_object() || Get(reply, "id", -1) != id) {
       client.broken_ = true;
       outcome = Failed("tinto sent an unexpected answer");
@@ -216,6 +228,48 @@ app::RunsResult Client::Runs(const std::string& job_id) {
   out.job_id = Get<std::string>(call.result, "job_id", "");
   out.transcribe = ParseRuns(call.result, "transcribe");
   out.diarize = ParseRuns(call.result, "diarize");
+  return out;
+}
+
+app::SetupResult Client::Init(const app::SetupRequest& request, const ProgressLine& progress) {
+  app::SetupResult out;
+  if (progress) {
+    out.outcome = Call(*this, "subscribe_progress", {{"enabled", true}}).outcome;
+    if (!out.outcome.ok()) return out;
+  }
+  progress_ = progress;
+  Call call(*this, "init",
+            {{"skip_models", request.skip_models}, {"lazy", request.lazy},
+             {"verify", request.verify}, {"clip", request.clip}});
+  progress_ = nullptr;
+  out.outcome = call.outcome;
+  out.warnings = Strings(call.result, "warnings");
+  if (const auto cuda = call.result.find("cuda"); cuda != call.result.end() && cuda->is_object()) {
+    out.cuda.available = Get(*cuda, "available", false);
+    out.cuda.reason = Get<std::string>(*cuda, "reason", "");
+  }
+  const auto profile = call.result.find("profile");
+  if (profile == call.result.end() || !profile->is_object()) return out;
+  auto& p = out.profile;
+  const auto text = [&](const char* key) { return Get<std::string>(*profile, key, ""); };
+  const auto number = [&](const char* key) { return Get(*profile, key, 0); };
+  p.path = text("path");
+  p.os = text("os");
+  p.distro = text("distro");
+  p.cpu = text("cpu");
+  p.cores_physical = number("cores_physical");
+  p.threads_logical = number("threads_logical");
+  p.ram_gb = number("ram_gb");
+  p.vram_mb = number("vram_mb");
+  p.avx2 = Get(*profile, "avx2", false);
+  p.gpu = text("gpu");
+  p.accel = text("accel");
+  p.transcription_model = text("transcription_model");
+  p.diarization_model = text("diarization_model");
+  p.decision_source = text("decision_source");
+  p.threads_batch = number("threads_batch");
+  p.lang = text("lang");
+  p.backend = text("backend");
   return out;
 }
 

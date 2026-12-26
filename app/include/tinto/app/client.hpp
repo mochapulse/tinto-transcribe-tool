@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <string>
 
 #include "tinto/app/types.hpp"
@@ -40,12 +41,18 @@ class Client {
   app::TrashListResult Trash();
   app::DevicesResult Devices();
   app::RunsResult Runs(const std::string& job_id);
+  // The full setup (`calibrate_only` is not sent). It can download models and take minutes, and
+  // the server answers nothing else meanwhile: give it a channel of its own. With `progress`,
+  // each line the setup reports is handed over as it arrives, on the calling thread.
+  using ProgressLine = std::function<void(const std::string& line)>;
+  app::SetupResult Init(const app::SetupRequest& request, const ProgressLine& progress = {});
 
   bool broken() const { return broken_; }
 
  private:
   struct Call;
   ITransport& transport_;
+  ProgressLine progress_;  // of the call in progress
   int next_id_ = 0;
   bool broken_ = false;
 };
