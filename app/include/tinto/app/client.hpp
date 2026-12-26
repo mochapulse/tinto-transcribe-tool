@@ -37,6 +37,10 @@ class Client {
   app::RenameResult Rename(const std::string& job_id, const std::string& name);
   app::TrashResult Delete(const std::string& job_id);
 
+  app::TrashListResult Trash();
+  app::DevicesResult Devices();
+  app::RunsResult Runs(const std::string& job_id);
+
   bool broken() const { return broken_; }
 
  private:

@@ -52,6 +52,36 @@ app::JobSummary ParseJob(const json& doc) {
   return job;
 }
 
+std::vector<std::string> Strings(const json& object, const char* key) {
+  std::vector<std::string> out;
+  const auto it = object.find(key);
+  if (it == object.end() || !it->is_array()) return out;
+  for (const auto& item : *it) {
+    if (item.is_string()) out.push_back(item.get<std::string>());
+  }
+  return out;
+}
+
+std::vector<app::RunInfo> ParseRuns(const json& object, const char* key) {
+  std::vector<app::RunInfo> out;
+  const auto it = object.find(key);
+  if (it == object.end() || !it->is_array()) return out;
+  for (const auto& item : *it) {
+    if (!item.is_object()) continue;
+    app::RunInfo run;
+    run.run_id = Get<std::string>(item, "run_id", "");
+    run.model = Get<std::string>(item, "model", "");
+    run.state = Get<std::string>(item, "state", "");
+    run.started = Get<std::string>(item, "started", "");
+    run.finished = Get<std::string>(item, "finished", "");
+    run.latest = Get(item, "latest", false);
+    run.speakers = Get(item, "speakers", 0);
+    run.path = Get<std::string>(item, "path", "");
+    out.push_back(std::move(run));
+  }
+  return out;
+}
+
 }  // namespace
 
 // One request and its answer. `result` is an object only when the outcome is ok or a use case
@@ -146,6 +176,46 @@ app::TrashResult Client::Delete(const std::string& job_id) {
   Call call(*this, "delete", {{"job_id", job_id}});
   app::TrashResult out;
   out.outcome = call.outcome;
+  return out;
+}
+
+app::TrashListResult Client::Trash() {
+  Call call(*this, "trash", nullptr);
+  app::TrashListResult out;
+  out.outcome = call.outcome;
+  const auto entries = call.result.find("entries");
+  if (entries == call.result.end() || !entries->is_array()) return out;
+  for (const auto& item : *entries) {
+    if (!item.is_object()) continue;
+    app::TrashEntry entry;
+    entry.trash_id = Get<std::string>(item, "trash_id", "");
+    entry.job_id = Get<std::string>(item, "job_id", "");
+    const auto target = Get<std::string>(item, "target", "job");
+    if (target == "transcript") entry.target = app::DeleteTarget::kTranscript;
+    if (target == "audio") entry.target = app::DeleteTarget::kAudio;
+    entry.name = Get<std::string>(item, "name", "");
+    entry.deleted_at = Get<std::string>(item, "deleted_at", "");
+    entry.days_left = Get(item, "days_left", 0);
+    out.entries.push_back(std::move(entry));
+  }
+  return out;
+}
+
+app::DevicesResult Client::Devices() {
+  Call call(*this, "devices", nullptr);
+  app::DevicesResult out;
+  out.outcome = call.outcome;
+  out.inputs = Strings(call.result, "inputs");
+  return out;
+}
+
+app::RunsResult Client::Runs(const std::string& job_id) {
+  Call call(*this, "runs", {{"job_id", job_id}});
+  app::RunsResult out;
+  out.outcome = call.outcome;
+  out.job_id = Get<std::string>(call.result, "job_id", "");
+  out.transcribe = ParseRuns(call.result, "transcribe");
+  out.diarize = ParseRuns(call.result, "diarize");
   return out;
 }
 

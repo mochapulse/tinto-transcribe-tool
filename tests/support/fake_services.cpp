@@ -146,6 +146,9 @@ Services MakeFakeServices() {
   Services services;
   services.models = std::make_shared<FakeModels>();
   services.recorder = std::make_shared<FakeRecorder>();
+  services.list_inputs = [] {
+    return std::vector<std::string>{"Fake microphone", "Fake headset"};
+  };
   // Alerts go to a file the tests read, never to the desktop.
   if (const auto file = Env("TINTO_TEST_ALERTS"); !file.empty()) {
     services.notify = [path = file](const tinto::app::Alert& alert) {

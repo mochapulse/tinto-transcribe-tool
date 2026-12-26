@@ -8,6 +8,7 @@
 
 #include "tinto/config.hpp"
 #include "tinto/bench_table.hpp"
+#include "tinto/capture_factory.hpp"
 #include "tinto/diarization.hpp"
 #include "tinto/diarize_stage.hpp"
 #include "tinto/models.hpp"
@@ -153,6 +154,7 @@ Services MakeRealServices(CaptureFactory capture, std::function<bool()> source_f
     const auto result = tinto::InspectCudaAddon(false).backend;
     return CudaCapability{result.available, result.reason};
   };
+  services.list_inputs = [] { return tinto::ListCaptureInputs(); };
   services.models = std::make_shared<RealModels>();
   services.recorder = std::make_shared<RealRecorder>(std::move(capture), std::move(source_finished));
 #ifdef __linux__

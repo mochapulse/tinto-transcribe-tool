@@ -55,6 +55,9 @@ with the server's `version` and `schema_version` in `error.data`:
 | `record` | optional `source` (`input`, `system`, `both`), `device`, `job_id`, `process`, `name` | `tinto record --json` |
 | `calibrate` | optional `lazy`, `verify`, `clip` | `tinto calibrate --json` (see the note below) |
 | `health` | optional `detailed` (verify checksums, like `doctor`) | `tinto health --json` |
+| `trash` | none | no command; see [Delete and restore](#delete-and-restore) |
+| `devices` | none | no command; see [Input devices](#input-devices) |
+| `runs` | `job_id` | no command; see [Runs of a job](#runs-of-a-job) |
 
 Job and run IDs are opaque strings. New directories use the machine's local date and time with
 millisecond precision, for example `2026-12-21_08-19-34.123`. Existing UTC IDs with a random suffix
@@ -108,6 +111,30 @@ The same objects carry `audio_deleted`. When it
 is `true` the recording is not playable and `start` or `resume` fail.
 
 Deleted data is kept 15 days. Every request, like every command, then removes older entries.
+
+`trash` lists what can still be restored, newest first:
+`{outcome, entries: [{trash_id, job_id, target, name, deleted_at, days_left}]}`. `target` is
+`job`, `transcript` or `audio`, `name` is the job's display name (empty when unnamed),
+`deleted_at` is UTC ISO 8601 and `days_left` counts the days before the purge, rounded up.
+`restore` takes the `job_id` and, for a partial deletion, the `target`: it brings back the newest
+matching entry, so an older deletion of the same job and target cannot be picked.
+
+## Runs of a job
+
+`runs` answers `{outcome, job_id, transcribe: [run], diarize: [run]}`, oldest run first. A run is
+`{run_id, model, state, started, finished, latest, speakers, path}`. `latest` marks the run that
+`align` uses when no run ID is given. `state` is the state recorded by a transcription run; a
+diarization run is `complete` once published, else `incomplete`. `speakers` is set for
+diarization. `path` is `transcript.md` for transcription and, for diarization, `aligned.md` once
+the run was aligned; it is empty when the file does not exist. `started` and `finished` are UTC
+and empty when not recorded.
+
+## Input devices
+
+`devices` answers `{outcome, inputs: [name]}`: the input devices that `record` accepts as
+`device` (a case-insensitive part of the name is enough). It enumerates without opening any
+device. On PulseAudio and PipeWire, sink monitors are left out: they are the `system` source. The
+list is empty when there is no device or the audio system cannot be reached.
 
 ## CUDA status
 

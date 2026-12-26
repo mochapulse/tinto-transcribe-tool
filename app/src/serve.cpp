@@ -105,15 +105,31 @@ json ProtocolVersion(const json& params) {
   return {{"version", server}, {"schema_version", kSchemaVersion}};
 }
 
+void RejectParams(const json& params, const char* method) {
+  if (!(params.is_null() || (params.is_object() && params.empty()))) {
+    throw Error(kErrInvalidParams, std::string(method) + ": takes no params");
+  }
+}
+
 json Dispatch(App& app, const std::string& method, const json& params) {
   // A server can live for weeks: every request purges, as every command does.
   app.PurgeTrash();
   if (method == "protocol_version") return ProtocolVersion(params);
   if (method == "jobs") {
-    if (!(params.is_null() || (params.is_object() && params.empty()))) {
-      throw Error(kErrInvalidParams, "jobs: takes no params");
-    }
+    RejectParams(params, "jobs");
     return Parsed(ToJson(app.ListJobs()));
+  }
+  if (method == "trash") {
+    RejectParams(params, "trash");
+    return Parsed(ToJson(app.ListTrash()));
+  }
+  if (method == "devices") {
+    RejectParams(params, "devices");
+    return Parsed(ToJson(app.Devices()));
+  }
+  if (method == "runs") {
+    Require(params, "runs", {"job_id"});
+    return Parsed(ToJson(app.Runs(ParseParams<RunsRequest>(params, "runs"))));
   }
   if (method == "status") {
     Require(params, "status", {"job_id"});

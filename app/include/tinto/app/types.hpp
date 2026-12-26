@@ -123,6 +123,52 @@ struct TrashResult {
   std::string trash_id;  // entry under trash/; empty when only stage state had to be cleared
 };
 
+// What is in the trash. `restore` brings back by job and target, the newest deletion first.
+struct TrashEntry {
+  std::string trash_id;                      // entry under trash/
+  std::string job_id;
+  DeleteTarget target = DeleteTarget::kJob;  // what was moved
+  std::string name;                          // the job's display name; empty means unnamed
+  std::string deleted_at;                    // UTC, ISO 8601
+  int days_left = 0;                         // before the entry is purged, rounded up
+};
+
+struct TrashListResult {
+  Outcome outcome;
+  std::vector<TrashEntry> entries;  // newest first
+};
+
+// ---- runs / input devices ---------------------------------------------------------------
+
+struct RunsRequest {
+  std::string job_id;
+};
+
+// One transcription or diarization run of a job.
+struct RunInfo {
+  std::string run_id;
+  std::string model;
+  std::string state;     // transcribe: as recorded by the run; diarize: complete or incomplete
+  std::string started;   // UTC; empty when not recorded
+  std::string finished;  // UTC; empty while unfinished
+  bool latest = false;   // the run `align` uses by default
+  int speakers = 0;      // diarize: speakers found
+  // transcribe: transcript.md; diarize: aligned.md, once aligned. Empty when there is none.
+  std::string path;
+};
+
+struct RunsResult {
+  Outcome outcome;
+  std::string job_id;               // set on success
+  std::vector<RunInfo> transcribe;  // oldest first
+  std::vector<RunInfo> diarize;     // oldest first
+};
+
+struct DevicesResult {
+  Outcome outcome;
+  std::vector<std::string> inputs;  // names `record` accepts as `device`
+};
+
 // ---- record / stages --------------------------------------------------------------
 
 enum class LaunchState { kNone, kStarted, kStarting };

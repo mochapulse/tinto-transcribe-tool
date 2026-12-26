@@ -45,23 +45,27 @@ struct CannedTransport : ITransport {
   }
 };
 
-// Runs each request line through the real server.
+// Runs each request line through the real server. A progress subscription is replayed, without
+// its answer, in front of later requests: every line is a session of its own here.
 struct ServeTransport : ITransport {
   tinto::app::App& app;
-  std::string answer;
+  std::string subscription;
+  std::istringstream answer;
   explicit ServeTransport(tinto::app::App& a) : app(a) {}
   bool WriteLine(const std::string& line) override {
-    std::istringstream in(line + "\n");
+    std::istringstream in(subscription + line + "\n");
     std::ostringstream out;
     tinto::app::Serve(app, in, out);
-    answer = out.str();
+    std::string text = out.str();
+    if (!subscription.empty()) text.erase(0, text.find('\n') + 1);
+    if (line.find(R"("method":"subscribe_progress")") != std::string::npos) {
+      subscription = line + "\n";
+    }
+    answer = std::istringstream(text);
     return true;
   }
   bool ReadLine(std::string& line) override {
-    if (answer.empty()) return false;
-    line = answer.substr(0, answer.find('\n'));
-    answer.clear();
-    return true;
+    return static_cast<bool>(std::getline(answer, line));
   }
 };
 
@@ -98,6 +102,41 @@ void TestProtocolErrors() {
   CannedTransport closed;
   Client dead(closed);
   CHECK(dead.Jobs().outcome.message == "tinto did not answer" && dead.broken());
+}
+
+void TestQueries() {
+  CannedTransport transport;
+  Client client(transport);
+  transport.answers.push_back(
+      R"({"jsonrpc":"2.0","id":1,"result":{"outcome":{"ok":true},"entries":[{"trash_id":"t","job_id":"a","target":"audio","name":"Retro","deleted_at":"2026-12-25T10:00:00Z","days_left":15},{"trash_id":"u","job_id":"b","target":"job"}]}})");
+  const auto trash = client.Trash();
+  CHECK(trash.outcome.ok() && trash.entries.size() == 2);
+  if (trash.entries.size() == 2) {
+    const auto& first = trash.entries[0];
+    CHECK(first.trash_id == "t" && first.job_id == "a" && first.name == "Retro");
+    CHECK(first.target == tinto::app::DeleteTarget::kAudio && first.days_left == 15);
+    CHECK(first.deleted_at == "2026-12-25T10:00:00Z");
+    CHECK(trash.entries[1].target == tinto::app::DeleteTarget::kJob);
+  }
+
+  transport.answers.push_back(
+      R"({"jsonrpc":"2.0","id":2,"result":{"outcome":{"ok":true},"inputs":["Mic A","Mic B"]}})");
+  const auto devices = client.Devices();
+  CHECK(devices.outcome.ok() && devices.inputs == std::vector<std::string>({"Mic A", "Mic B"}));
+
+  transport.answers.push_back(
+      R"({"jsonrpc":"2.0","id":3,"result":{"outcome":{"ok":true},"job_id":"a","transcribe":[{"run_id":"r1","model":"m","state":"complete","started":"s","finished":"f","latest":true,"speakers":0,"path":"/p"}],"diarize":[{"run_id":"d1","speakers":2,"latest":false}]}})");
+  const auto runs = client.Runs("a");
+  CHECK(runs.outcome.ok() && runs.job_id == "a");
+  CHECK(runs.transcribe.size() == 1 && runs.diarize.size() == 1);
+  if (runs.transcribe.size() == 1 && runs.diarize.size() == 1) {
+    const auto& run = runs.transcribe[0];
+    CHECK(run.run_id == "r1" && run.model == "m" && run.state == "complete");
+    CHECK(run.started == "s" && run.finished == "f" && run.latest && run.path == "/p");
+    CHECK(runs.diarize[0].speakers == 2 && !runs.diarize[0].latest);
+  }
+  CHECK(transport.sent.at(2).find(R"("job_id":"a")") != std::string::npos);
+
 }
 
 JobSummary Job(const std::string& id, const char* record, const char* transcribe,
@@ -275,8 +314,23 @@ void TestLifecycle(const fs::path& home, const fs::path& worker, const std::stri
   CHECK(Wait([&] { return look() == Phase::kReady && view.stages[2].complete; }));
   CHECK(view.name == "Sprint review \xE4\xBC\x9A" && !view.busy);
   CHECK(client.Status(view.job_id).committed_seconds > 0.0);
+  const auto runs = client.Runs(view.job_id);
+  CHECK(runs.outcome.ok() && runs.transcribe.size() == 1 && runs.diarize.size() == 1);
+  if (runs.transcribe.size() == 1 && runs.diarize.size() == 1) {
+    CHECK(runs.transcribe[0].latest && runs.transcribe[0].state == "complete");
+    CHECK(fs::is_regular_file(fs::u8path(runs.transcribe[0].path)));
+    CHECK(runs.diarize[0].latest && runs.diarize[0].speakers > 0);
+  }
+  const auto devices = client.Devices();
+  CHECK(devices.outcome.ok() && devices.inputs.size() == 2);
   CHECK(client.Delete(view.job_id).outcome.ok());
   CHECK(client.Jobs().jobs.empty());
+  const auto trash = client.Trash();
+  CHECK(trash.outcome.ok() && trash.entries.size() == 1);
+  if (trash.entries.size() == 1) {
+    CHECK(trash.entries[0].job_id == recorded.job_id && trash.entries[0].days_left == 15);
+    CHECK(trash.entries[0].name == "Sprint review \xE4\xBC\x9A");
+  }
   CHECK(!client.broken());
   if (g_failures == 0) fs::remove_all(home, ec);
 }
@@ -286,6 +340,7 @@ void TestLifecycle(const fs::path& home, const fs::path& worker, const std::stri
 int main(int argc, char** argv) {
   if (argc < 4) return 2;
   TestProtocolErrors();
+  TestQueries();
   TestViews();
   TestTimeAndWave();
   TestLifecycle(argv[1], argv[2], argv[3]);

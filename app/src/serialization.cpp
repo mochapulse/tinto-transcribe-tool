@@ -54,6 +54,16 @@ json Out(const ProfileInfo& v) {
           {"threads_batch", v.threads_batch}, {"lang", v.lang}, {"backend", v.backend}};
 }
 
+json Out(const std::vector<RunInfo>& runs) {
+  json out = json::array();
+  for (const auto& r : runs) {
+    out.push_back({{"run_id", r.run_id}, {"model", r.model}, {"state", r.state},
+                   {"started", r.started}, {"finished", r.finished}, {"latest", r.latest},
+                   {"speakers", r.speakers}, {"path", r.path}});
+  }
+  return out;
+}
+
 std::string Dump(json value) {
   value["schema_version"] = kSchemaVersion;
   return value.dump();
@@ -201,6 +211,27 @@ std::string ToJson(const HealthResult& v) {
                {"worker_running", v.worker_running}});
 }
 
+std::string ToJson(const TrashListResult& v) {
+  json entries = json::array();
+  for (const auto& e : v.entries) {
+    entries.push_back({{"trash_id", e.trash_id}, {"job_id", e.job_id},
+                       {"target", ToString(e.target)}, {"name", e.name},
+                       {"deleted_at", e.deleted_at}, {"days_left", e.days_left}});
+  }
+  return Dump({{"outcome", Out(v.outcome)}, {"entries", entries}});
+}
+
+std::string ToJson(const RunsResult& v) {
+  return Dump({{"outcome", Out(v.outcome)}, {"job_id", v.job_id},
+               {"transcribe", Out(v.transcribe)}, {"diarize", Out(v.diarize)}});
+}
+
+std::string ToJson(const DevicesResult& v) {
+  return Dump({{"outcome", Out(v.outcome)}, {"inputs", v.inputs}});
+}
+
+std::string ToJson(const RunsRequest& v) { return Dump({{"job_id", v.job_id}}); }
+
 std::string ToJson(const StatusRequest& v) { return Dump({{"job_id", v.job_id}}); }
 
 std::string ToJson(const RecordRequest& v) {
@@ -255,6 +286,12 @@ std::string ToJson(const SetupRequest& v) {
 std::string ToJson(const HealthRequest& v) { return Dump({{"detailed", v.detailed}}); }
 
 bool FromJson(const std::string& text, StatusRequest& out, std::string& error) {
+  Reader r(text, {"job_id"}, error);
+  r.Str("job_id", out.job_id);
+  return r.ok();
+}
+
+bool FromJson(const std::string& text, RunsRequest& out, std::string& error) {
   Reader r(text, {"job_id"}, error);
   r.Str("job_id", out.job_id);
   return r.ok();

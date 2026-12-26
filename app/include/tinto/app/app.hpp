@@ -34,11 +34,15 @@ class App {
   JobsResult ListJobs();
   StatusResult Status(const StatusRequest& request);
   RenameResult Rename(const RenameRequest& request);
+  RunsResult Runs(const RunsRequest& request);
+  // The input devices a recording can select. Opens none.
+  DevicesResult Devices();
 
   // Move a job, or its transcripts or audio, to the trash and back. Refused while a worker of
   // the job is active.
   TrashResult Delete(const DeleteRequest& request);
   TrashResult Restore(const RestoreRequest& request);
+  TrashListResult ListTrash();
   // Removes trash entries older than 15 days. Entrypoints call it on every command. Returns
   // warnings.
   std::vector<std::string> PurgeTrash();
