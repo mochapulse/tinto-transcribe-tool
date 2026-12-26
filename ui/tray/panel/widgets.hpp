@@ -42,13 +42,14 @@ class Ui {
   void Caption(float x, float y, float width, const std::string& text);
   void Button(Rect box, const std::string& label, std::optional<Icon> icon, Action action,
               ButtonKind kind = ButtonKind::kPlain, bool enabled = true, int arg = 0);
-  void IconButton(Rect box, Icon icon, const std::string& name, Action action, bool enabled = true);
+  void IconButton(Rect box, Icon icon, const std::string& name, Action action, bool enabled = true,
+                  int arg = 0);
   void Toggle(float x, float y, float width, const std::string& label, bool value, Action action,
               int arg, bool enabled);
   // A field that opens a drop-down, with an optional label before the value. `name` is what
   // assistive technology reads.
   void Select(Rect box, const std::string& label, const std::string& value,
-              const std::string& name, Action action, bool enabled = true);
+              const std::string& name, Action action, bool enabled = true, int arg = 0);
   // One of three choices; a choice is `action` with its index as arg. `group` names the set.
   void Segmented(Rect box, const std::array<const char*, 3>& labels, int selected, Action action,
                  const std::string& group);

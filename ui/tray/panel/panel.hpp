@@ -22,6 +22,25 @@ Dropdown DeviceDropdown(const std::vector<std::string>& devices, const std::stri
 app::RecordRequest MakeRecordRequest(const RecordOptions& options);
 // False for a blank or unchanged name: the previous one is kept.
 bool IsNewName(const std::string& previous, const std::string& typed);
+// What a stage's button does in the job view; kNone has no button.
+enum class StageAction { kNone, kStop, kStart, kResume, kRunAgain };
+StageAction StageActionFor(const JobItem& job, int stage);
+// The `start` or `resume` request for a stage with the chosen options.
+app::StageRequest MakeStageRequest(const std::string& job_id, app::Stage stage,
+                                   const StageOptions& options);
+// The list of the menu whose Control id is `opener`, under `anchor`.
+Dropdown ChoiceDropdown(const PanelModel& model, int opener, Rect anchor);
+// Applies the item of such a list.
+void Choose(PanelModel& model, const Dropdown& list, int item);
+// What can be deleted; a choice is kAskDelete with the app::DeleteTarget as arg.
+Dropdown DeleteDropdown(Rect anchor);
+// The confirmation that names what goes to the trash.
+Dialog DeleteDialog(const std::string& label, const std::string& job_id, app::DeleteTarget target);
+// The job list's first row after scrolling `rows` (negative is up).
+int ScrolledTo(const Screen& screen, int rows);
+// When the keyboard would leave the shown rows from the first or last one and there are more,
+// scrolls one row and moves `focus` to the row that comes into view.
+bool ScrollFocus(const Screen& screen, bool back, ViewState& view, int& focus);
 // Closes the open drop-down or dialog and returns the id of the control that opened it, which gets
 // the focus back; 0 when nothing was open.
 int CloseOverlay(ViewState& view);

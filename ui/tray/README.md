@@ -23,13 +23,22 @@
 - There is no name field before recording. Double-click the name, press F2 or use the pencil to
   edit it in place, also while it records: Enter or a click elsewhere saves, Esc cancels, and a
   blank name keeps the previous one. A job without a name shows its ID.
-- A job's card (or **Current job** in the menu) opens its view under **Jobs**: rename, open the
-  folder, stop its recording, and delete it (to the trash, restorable for 15 days with
-  `tinto restore`; not while one of its stages runs). A failed stage shows a cross.
+- **Jobs** lists every job, newest first, with its length and the state of its stages. Scroll with
+  the mouse wheel, the arrow keys, Page Up, Page Down, Home, End or the two arrow buttons, which
+  also serve assistive technology.
+- A job's card (or **Current job** in the menu) opens its view: rename, open the folder, copy the
+  ID, and one card per stage with **Start**, **Stop**, **Resume** or **Run again**. Transcription
+  takes a model, a language and a thread count; speaker labels take a speaker count and a thread
+  count. **Auto** leaves the choice to tinto. The options apply to the next start and are not kept
+  after the tray quits. A failed stage shows a cross.
+- **Align** merges speaker labels into the transcript, from the latest runs or the chosen ones.
+  **Open transcript** opens the newest Markdown transcript, aligned or not, in the application for
+  `.md` files, else in Notepad.
+- **Delete** offers the whole job, only the transcripts or only the audio, and asks first. All go to
+  the trash, restorable for 15 days with `tinto restore`; not while a stage of the job runs.
 - **Help** lists what tinto does, its version and **Quit tinto tray**, which the menu has too.
-- Not available in the tray yet: the full job list, stage controls, alignment, the trash list, setup,
-  calibration, the CUDA add-on, health and doctor. Those screens say so and point to the command
-  line.
+- Not available in the tray yet: the trash list, setup, calibration, the CUDA add-on, health and
+  doctor. Those screens say so and point to the command line.
 - It shows a Windows notification when a job completes or a stage fails. It learns this by polling
   (every 5 seconds, every second while the panel is open), so what happened while it was closed is
   not announced, nor is a stage that is run again and ends between two polls. Windows may hold
@@ -60,6 +69,7 @@ The tray links neither the core, whisper nor sherpa.
 | Button, toggle, drop-down, dialog, bars and dots | `panel/widgets.cpp` |
 | Header, tab bar, error banner, scaling, recording request | `panel/panel.cpp` |
 | One file per tab, and the right-click menu | `panel/tab_*.cpp`, `panel/menu.cpp` |
+| Stage options, run and delete choices | `panel/choices.cpp` |
 | Protocol client, job state mapping, alerts, waveform columns | `app/include/tinto/app/` (`client.hpp`, `job_view.hpp`, `alerts.hpp`) |
 
 Nothing in `panel/` includes a platform header. A screen is drawn through `ICanvas` and returns its

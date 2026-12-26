@@ -14,7 +14,32 @@ namespace {
 
 constexpr auto kStartTimeout = std::chrono::seconds(40);
 constexpr auto kQuitTimeout = std::chrono::seconds(5);
-constexpr std::size_t kRecentJobs = 3;  // the jobs whose length is read
+// Audio lengths read per poll, so that a long list never holds back the job state.
+constexpr std::size_t kLengthsPerPoll = 8;
+constexpr auto kLengthsPause = std::chrono::milliseconds(50);
+
+// The run `align` and "open" use by default: the latest, else the newest with a file.
+std::filesystem::path FileOf(const std::vector<app::RunInfo>& runs) {
+  std::string path;
+  for (const auto& run : runs) {
+    if (!run.path.empty() && (run.latest || path.empty())) path = run.path;
+    if (run.latest && !run.path.empty()) break;
+  }
+  return std::filesystem::u8path(path);
+}
+
+// The newer of the latest transcript and the latest aligned one: a transcript made again after
+// an alignment is the one to read.
+std::filesystem::path TranscriptOf(const app::RunsResult& runs) {
+  const auto text = FileOf(runs.transcribe);
+  const auto aligned = FileOf(runs.diarize);
+  if (aligned.empty()) return text;
+  if (text.empty()) return aligned;
+  std::error_code ec;
+  const auto text_time = std::filesystem::last_write_time(text, ec);
+  const auto aligned_time = std::filesystem::last_write_time(aligned, ec);
+  return text_time > aligned_time ? text : aligned;
+}
 
 // A listed job as the tracker sees it on its own, past the grace periods that only concern the
 // job being started or handed to the next stage.
@@ -190,12 +215,26 @@ void Backend::SetWatched(bool watched) {
 void Backend::ClearError() {
   std::lock_guard lock(mutex_);
   command_error_.clear();
+  notice_.clear();
+  snapshot_.notice.clear();
   snapshot_.error = connection_error_;
+}
+
+void Backend::SetViewed(std::string job_id) {
+  std::lock_guard lock(mutex_);
+  if (viewed_ == job_id) return;
+  viewed_ = std::move(job_id);
+  notice_.clear();
+  snapshot_.notice.clear();
+  poll_now_ = true;
+  wake_.notify_all();
 }
 
 void Backend::Run(Command command) {
   std::lock_guard lock(mutex_);
   command_error_.clear();
+  notice_.clear();
+  snapshot_.notice.clear();
   snapshot_.error = connection_error_;
   commands_.push_back(std::move(command));
   wake_.notify_all();
@@ -242,8 +281,55 @@ void Backend::Rename(std::string job_id, std::string name) {
   });
 }
 
-void Backend::Delete(std::string job_id) {
-  Run([job_id = std::move(job_id)](client::Client& client) { return client.Delete(job_id).outcome; });
+void Backend::Delete(std::string job_id, app::DeleteTarget target) {
+  Run([job_id = std::move(job_id), target](client::Client& client) {
+    return client.Delete(job_id, target).outcome;
+  });
+}
+
+// Marks the stage until a poll that began after the answer has shown its effect.
+void Backend::RunStage(StageCommand stage, Command command) {
+  {
+    std::lock_guard lock(mutex_);
+    for (const auto& [other, done] : stages_) {
+      if (other.job_id == stage.job_id && other.stage == stage.stage) return;
+    }
+    stages_.push_back({stage, false});
+    snapshot_.pending.push_back(stage);
+  }
+  Run([this, stage, command = std::move(command)](client::Client& client) {
+    const auto outcome = command(client);
+    std::lock_guard lock(mutex_);
+    for (auto& [other, done] : stages_) {
+      if (other.job_id == stage.job_id && other.stage == stage.stage) done = true;
+    }
+    return outcome;
+  });
+}
+
+void Backend::StartStage(app::StageRequest request, bool resume) {
+  const StageCommand stage{request.job_id, request.stage};
+  RunStage(stage, [request = std::move(request), resume](client::Client& client) {
+    return (resume ? client.Resume(request) : client.Start(request)).outcome;
+  });
+}
+
+void Backend::StopStage(std::string job_id, app::Stage stage) {
+  RunStage({job_id, stage}, [job_id, stage](client::Client& client) {
+    return client.Stop({job_id, stage}).outcome;
+  });
+}
+
+void Backend::Align(app::AlignRequest request) {
+  Run([this, request = std::move(request)](client::Client& client) {
+    const auto result = client.Align(request);
+    if (result.outcome.ok()) {
+      std::lock_guard lock(mutex_);
+      notice_ = "Aligned: " + std::to_string(result.speakers) +
+                (result.speakers == 1 ? " speaker" : " speakers");
+    }
+    return result.outcome;
+  });
 }
 
 // The channel's client, starting a server and checking its version when needed.
@@ -275,6 +361,9 @@ void Backend::Poll() {
   while (!quit_) {
     poll_now_ = false;
     const bool devices_wanted = std::exchange(want_devices_, false);
+    const std::string viewed = viewed_;
+    std::size_t answered = 0;  // stage commands whose effect this poll will see
+    for (const auto& command : stages_) answered += command.second ? 1 : 0;
     lock.unlock();
 
     app::Outcome outcome;
@@ -300,7 +389,19 @@ void Backend::Poll() {
     double seconds = 0.0;
     std::vector<JobEntry> entries;
     std::vector<app::Alert> alerts;
+    app::RunsResult runs;
+    std::filesystem::path transcript;
+    std::size_t read = 0;
+    bool more = false;  // lengths left to read
     if (outcome.ok()) {
+      if (!viewed.empty()) {
+        runs = client->Runs(viewed);
+        if (runs.outcome.ok()) {
+          transcript = TranscriptOf(runs);
+        } else {
+          runs = {};  // the job is gone
+        }
+      }
       alerts = alert_tracker.Update(jobs.jobs, now_ms,
                                     static_cast<std::int64_t>(std::time(nullptr)));
       view = tracker.Update(jobs.jobs, pending, now_ms);
@@ -315,15 +416,18 @@ void Backend::Poll() {
         } else {
           entry.view = Settled(*job);
         }
-        const bool finished = job->stage(app::Stage::kRecord).state == "complete";
-        if (entry.seconds <= 0.0 && finished) {
+        entry.audio_deleted = job->audio_deleted;
+        const auto& record = job->stage(app::Stage::kRecord).state;
+        if (entry.seconds <= 0.0 && (record == "complete" || record == "failed")) {
           if (const auto known = lengths.find(job->id); known != lengths.end()) {
             entry.seconds = known->second;
-          } else if (entries.size() < kRecentJobs) {
+          } else if (read < kLengthsPerPoll) {
+            ++read;  // a job that cannot be read is not asked again
             const auto status = client->Status(job->id);
-            if (status.outcome.ok()) {
-              entry.seconds = lengths[job->id] = status.committed_seconds;
-            }
+            entry.seconds = lengths[job->id] =
+                status.outcome.ok() ? status.committed_seconds : 0.0;
+          } else {
+            more = true;
           }
         }
         entries.push_back(std::move(entry));
@@ -354,7 +458,21 @@ void Backend::Poll() {
       if (devices_read && devices.outcome.ok()) snapshot_.devices = std::move(devices.inputs);
       snapshot_.recorded_seconds = seconds;
       snapshot_.ready = true;
+      snapshot_.runs = std::move(runs);
+      snapshot_.transcript = std::move(transcript);
     }
+    // Commands are answered in order, so the first `answered` are the ones seen.
+    for (auto it = stages_.begin(); answered > 0 && it != stages_.end();) {
+      if (it->second) {
+        it = stages_.erase(it);
+        --answered;
+      } else {
+        ++it;
+      }
+    }
+    snapshot_.pending.clear();
+    for (const auto& command : stages_) snapshot_.pending.push_back(command.first);
+    snapshot_.notice = notice_;
     alerts_.insert(alerts_.end(), std::make_move_iterator(alerts.begin()),
                    std::make_move_iterator(alerts.end()));
     snapshot_.error = command_error_.empty() ? connection_error_ : command_error_;
@@ -362,8 +480,9 @@ void Backend::Poll() {
     changed_();
     lock.lock();
 
-    wake_.wait_for(lock, std::chrono::seconds(watched_ ? 1 : 5),
-                   [this] { return quit_ || poll_now_; });
+    const std::chrono::milliseconds pause =
+        more && watched_ ? kLengthsPause : std::chrono::seconds(watched_ ? 1 : 5);
+    wake_.wait_for(lock, pause, [this] { return quit_ || poll_now_; });
   }
   lock.unlock();
   poll_channel_->client.reset();
@@ -388,9 +507,14 @@ void Backend::Act() {
     lock.unlock();
 
     app::Outcome outcome;
-    if (client::Client* client = Connect(*act_channel_, outcome)) outcome = command(*client);
+    client::Client* client = Connect(*act_channel_, outcome);
+    if (client) outcome = command(*client);
 
     lock.lock();
+    if (!client) {  // the command never ran: no stage keeps waiting for it
+      stages_.clear();
+      snapshot_.pending.clear();
+    }
     if (!outcome.ok()) {
       pending_ = client::Pending::kNone;
       command_error_ = outcome.message;

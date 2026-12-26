@@ -22,10 +22,17 @@ namespace tinto::tray {
 
 class ServeProcess;
 
-// A job of the list. `seconds` is its audio length, read for the newest jobs; 0 when unknown.
+// A job of the list. `seconds` is its audio length; 0 while it is not read yet or unknown.
 struct JobEntry {
   client::JobView view;
   double seconds = 0.0;
+  bool audio_deleted = false;
+};
+
+// A start, resume or stop of a stage that is not yet seen in the job list.
+struct StageCommand {
+  std::string job_id;
+  app::Stage stage = app::Stage::kTranscribe;
 };
 
 struct Snapshot {
@@ -33,6 +40,10 @@ struct Snapshot {
   std::vector<JobEntry> jobs;        // newest first
   std::vector<std::string> devices;  // input names, read when the panel is watched
   double recorded_seconds = 0.0;  // length of the shown job's audio, when it is not recording
+  app::RunsResult runs;             // of the viewed job
+  std::filesystem::path transcript;  // the viewed job's newest transcript file; empty without one
+  std::vector<StageCommand> pending;
+  std::string notice;             // what the last command did, when it says something
   std::string error;              // the last failed command, or why tinto cannot be reached
   bool ready = false;             // the job list was read at least once
 };
@@ -48,12 +59,17 @@ class Backend {
   Snapshot Get() const;
   std::vector<app::Alert> TakeAlerts();  // completions and failures seen since the last call
   void SetWatched(bool watched);  // a watched backend polls every second, else every 5 seconds
-  void ClearError();
+  void ClearError();  // the notice too
+  void SetViewed(std::string job_id);  // the job whose runs are read; empty is none
 
   void StartRecording(app::RecordRequest request);
   void StopRecording(std::string job_id);
   void Rename(std::string job_id, std::string name);
-  void Delete(std::string job_id);
+  void Delete(std::string job_id, app::DeleteTarget target = app::DeleteTarget::kJob);
+  // Starts, or with `resume` continues, a stage of an existing job.
+  void StartStage(app::StageRequest request, bool resume);
+  void StopStage(std::string job_id, app::Stage stage);
+  void Align(app::AlignRequest request);
 
  private:
   struct Channel;
@@ -61,6 +77,7 @@ class Backend {
 
   client::Client* Connect(Channel& channel, app::Outcome& outcome);
   void Run(Command command);
+  void RunStage(StageCommand stage, Command command);
   void Poll();
   void Act();
 
@@ -76,6 +93,9 @@ class Backend {
   client::Pending pending_ = client::Pending::kNone;
   std::string started_job_;  // the job a pending start created
   std::chrono::steady_clock::time_point pending_since_;
+  std::vector<std::pair<StageCommand, bool>> stages_;  // second: the command has its answer
+  std::string viewed_;
+  std::string notice_;
   std::string command_error_;
   std::string connection_error_;
   bool watched_ = false;

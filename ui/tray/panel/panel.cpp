@@ -103,7 +103,7 @@ Screen DrawPanel(ICanvas& canvas, const PanelModel& model, const ViewState& view
       if (view.job_view) {
         DrawJobView(ui, model);
       } else {
-        DrawJobsTab(ui, model);
+        DrawJobsTab(ui, model, view.scroll);
       }
       break;
     case Tab::kTrash:
@@ -173,11 +173,26 @@ int CloseOverlay(ViewState& view) {
   const Action field = view.dropdown.action == Action::kSetDevice ? Action::kDeviceMenu
                                                                   : Action::kThemeMenu;
   const int opener = view.dialog.open     ? Control{Action::kDelete}.id()
-                     : view.dropdown.open ? Control{field}.id()
+                     : view.dropdown.open ? (view.dropdown.opener != 0 ? view.dropdown.opener
+                                                                       : Control{field}.id())
                                           : 0;
   view.dialog = {};
   view.dropdown = {};
   return opener;
+}
+
+int ScrolledTo(const Screen& screen, int rows) {
+  return std::max(0, std::min(screen.list_first + rows, screen.list_total - screen.list_page));
+}
+
+bool ScrollFocus(const Screen& screen, bool back, ViewState& view, int& focus) {
+  const int row = back ? screen.list_first : screen.list_first + screen.list_page - 1;
+  if (screen.list_page == 0 || focus != Control{Action::kShowJob, row}.id()) return false;
+  const int next = row + (back ? -1 : 1);
+  if (next < 0 || next >= screen.list_total) return false;
+  view.scroll = ScrolledTo(screen, back ? -1 : 1);
+  focus = Control{Action::kShowJob, next}.id();
+  return true;
 }
 
 int KeepFocus(const Screen& screen, int wanted) {

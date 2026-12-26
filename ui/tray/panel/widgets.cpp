@@ -114,9 +114,10 @@ void Ui::Button(Rect box, const std::string& label, std::optional<Icon> icon, Ac
   Add({action, arg, box, 7, label, enabled});
 }
 
-void Ui::IconButton(Rect box, Icon icon, const std::string& name, Action action, bool enabled) {
+void Ui::IconButton(Rect box, Icon icon, const std::string& name, Action action, bool enabled,
+                    int arg) {
   Glyph(icon, box, 14, enabled ? Tone::kText : Tone::kDisabled);
-  Add({action, 0, box, 6, name, enabled});
+  Add({action, arg, box, 6, name, enabled});
 }
 
 void Ui::Toggle(float x, float y, float width, const std::string& label, bool value, Action action,
@@ -138,7 +139,7 @@ void Ui::Toggle(float x, float y, float width, const std::string& label, bool va
 }
 
 void Ui::Select(Rect box, const std::string& label, const std::string& value,
-                const std::string& name, Action action, bool enabled) {
+                const std::string& name, Action action, bool enabled, int arg) {
   canvas.Fill(box, 7, Tone::kSurface);
   canvas.Stroke(box, 7, Tone::kBorder);
   float left = box.left + 9;
@@ -153,7 +154,7 @@ void Ui::Select(Rect box, const std::string& label, const std::string& value,
                               : Tone::kText);
   Glyph(Icon::kChevronDown, {box.right - 22, box.top, box.right - 4, box.bottom}, 9,
         enabled ? Tone::kMuted : Tone::kDisabled);
-  Add({action, 0, box, 7, name, enabled});
+  Add({action, arg, box, 7, name, enabled});
 }
 
 void Ui::Segmented(Rect box, const std::array<const char*, 3>& labels, int selected, Action action,

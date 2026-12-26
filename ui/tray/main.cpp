@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
@@ -332,7 +333,6 @@ class Tray : public IAccessibleHost {
     model_.busy = view.busy;
     model_.job_id = view.job_id;
     model_.job_name = view.name.empty() ? view.job_id : view.name;
-    model_.message = snapshot.error.empty() ? view.problem : snapshot.error;
     model_.state = snapshot.ready            ? std::string(client::ToString(view.phase))
                    : snapshot.error.empty() ? std::string("Connecting\u2026")
                                             : std::string("tinto is not available");
@@ -340,8 +340,10 @@ class Tray : public IAccessibleHost {
     UpdateClock();
 
     model_.jobs.clear();
-    for (const JobEntry& entry : snapshot.jobs) model_.jobs.push_back(Listed(entry));
-    SelectViewed();
+    for (const JobEntry& entry : snapshot.jobs) {
+      model_.jobs.push_back(Listed(entry, snapshot.pending));
+    }
+    SelectViewed(snapshot);
     model_.devices = snapshot.devices;
     // A device that was unplugged falls back to the default one.
     std::string& device = model_.options.device;
@@ -366,7 +368,7 @@ class Tray : public IAccessibleHost {
     Redraw();
   }
 
-  static JobItem Listed(const JobEntry& entry) {
+  static JobItem Listed(const JobEntry& entry, const std::vector<StageCommand>& pending) {
     const client::JobView& view = entry.view;
     JobItem job;
     job.id = view.job_id;
@@ -376,16 +378,50 @@ class Tray : public IAccessibleHost {
     job.stages = view.stages;
     job.recording = !view.recording_id.empty() && view.recording_id == view.job_id;
     job.busy = view.busy;
+    job.audio_deleted = entry.audio_deleted;
+    job.problem = view.problem;
+    for (const StageCommand& command : pending) {
+      if (command.job_id == job.id) job.pending[static_cast<std::size_t>(command.stage)] = true;
+    }
     return job;
   }
 
-  // The job view shows the chosen job; when it is gone the list comes back.
-  void SelectViewed() {
+  // The job view shows the chosen job; when it is gone the list comes back. Its runs arrive
+  // with a later poll.
+  void SelectViewed(const Snapshot& snapshot) {
     model_.viewed = {};
     for (const JobItem& job : model_.jobs) {
       if (job.id == view_state_.job_id) model_.viewed = job;
     }
     if (model_.viewed.id.empty()) view_state_.job_view = false;
+
+    if (runs_job_ != view_state_.job_id) {
+      runs_job_ = view_state_.job_id;
+      model_.align_text.clear();
+      model_.align_who.clear();
+      copy_notice_.clear();
+    }
+    const bool known = !runs_job_.empty() && snapshot.runs.job_id == runs_job_;
+    model_.runs = known ? snapshot.runs : app::RunsResult{};
+    transcript_ = known ? snapshot.transcript : fs::path();
+    model_.has_transcript = !transcript_.empty();
+    // A run that was deleted is no longer chosen.
+    const auto keep = [](const std::vector<app::RunInfo>& runs, std::string& chosen) {
+      if (std::none_of(runs.begin(), runs.end(),
+                       [&](const app::RunInfo& run) { return run.run_id == chosen; })) {
+        chosen.clear();
+      }
+    };
+    if (known) {
+      keep(model_.runs.transcribe, model_.align_text);
+      keep(model_.runs.diarize, model_.align_who);
+    }
+    model_.notice = copy_notice_.empty() ? snapshot.notice : copy_notice_;
+    // The job view reports its own job's failure, the other screens the shown job's.
+    const bool viewing = view_state_.tab == Tab::kJobs && view_state_.job_view;
+    model_.message = !snapshot.error.empty() ? snapshot.error
+                     : viewing               ? model_.viewed.problem
+                                             : view_.problem;
   }
 
   void ViewJob(const std::string& job_id) {
@@ -393,8 +429,14 @@ class Tray : public IAccessibleHost {
     view_state_.tab = Tab::kJobs;
     view_state_.job_view = true;
     view_state_.job_id = job_id;
-    SelectViewed();
+    Refresh();
     Place();
+  }
+
+  void Refresh() {
+    const bool viewing = view_state_.tab == Tab::kJobs && view_state_.job_view;
+    backend_->SetViewed(viewing ? view_state_.job_id : std::string());
+    SelectViewed(backend_->Get());
   }
 
   void UpdateClock() {
@@ -511,6 +553,7 @@ class Tray : public IAccessibleHost {
 
   // The controls changed: keep the focus on one of them and tell assistive technology.
   void Changed() {
+    Refresh();
     focus_ = KeepFocus(Layout(), focus_);
     hover_ = 0;
     Redraw();
@@ -526,6 +569,7 @@ class Tray : public IAccessibleHost {
     UpdateTimer();
     backend_->SetWatched(false);
     backend_->ClearError();
+    copy_notice_.clear();
   }
 
   // Keyboard dismissal gives the focus back to the notification area.
@@ -549,6 +593,73 @@ class Tray : public IAccessibleHost {
     if (job_id.empty()) return;
     const auto folder = client::JobDir(job_id);
     ShellExecuteW(window_, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+  }
+
+  // --- Job view -------------------------------------------------------------------------
+
+  // The viewed job's stage button: stop, start, run again or resume.
+  void ActOnStage(app::Stage stage) {
+    const JobItem& job = model_.viewed;
+    if (job.id.empty()) return;
+    const StageAction action = StageActionFor(job, static_cast<int>(stage));
+    if (action == StageAction::kNone) return;
+    if (action == StageAction::kStop) {
+      backend_->StopStage(job.id, stage);
+      return;
+    }
+    app::StageRequest request = MakeStageRequest(job.id, stage, model_.stage_options);
+    if (stage == app::Stage::kRecord) {
+      const app::RecordRequest record = MakeRecordRequest(model_.options);
+      if (record.source != app::Source::kDefault) request.source = ToName(record.source);
+      if (!record.device.empty()) request.device = record.device;
+    }
+    backend_->StartStage(std::move(request), action == StageAction::kResume);
+  }
+
+  static std::string ToName(app::Source source) {
+    return source == app::Source::kInput    ? "input"
+           : source == app::Source::kSystem ? "system"
+                                            : "both";
+  }
+
+  void OpenTranscript() {
+    if (transcript_.empty()) return;
+    const auto opened = reinterpret_cast<INT_PTR>(ShellExecuteW(
+        window_, L"open", transcript_.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
+    // No application for Markdown: Notepad always reads it.
+    if (opened <= 32) {
+      const std::wstring quoted = L"\"" + transcript_.wstring() + L"\"";
+      ShellExecuteW(window_, L"open", L"notepad.exe", quoted.c_str(), nullptr, SW_SHOWNORMAL);
+    }
+  }
+
+  bool CopyText(const std::wstring& text) {
+    if (!OpenClipboard(window_)) return false;
+    bool copied = false;
+    const std::size_t bytes = (text.size() + 1) * sizeof(wchar_t);
+    if (EmptyClipboard()) {
+      if (HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes)) {
+        if (void* target = GlobalLock(memory)) {
+          std::memcpy(target, text.c_str(), bytes);
+          GlobalUnlock(memory);
+          copied = SetClipboardData(CF_UNICODETEXT, memory) != nullptr;
+        }
+        if (!copied) GlobalFree(memory);  // else the clipboard owns it
+      }
+    }
+    CloseClipboard();
+    return copied;
+  }
+
+  // Scrolls the job list by rows.
+  void Scroll(int rows) {
+    if (view_state_.menu || view_state_.dialog.open || view_state_.dropdown.open) return;
+    const Screen screen = Layout();
+    if (screen.list_total == 0) return;
+    const int first = ScrolledTo(screen, rows);
+    if (first == screen.list_first) return;
+    view_state_.scroll = first;
+    Changed();
   }
 
   // --- Name editing ---------------------------------------------------------------------
@@ -664,18 +775,12 @@ class Tray : public IAccessibleHost {
     return reinterpret_cast<LRESULT>(edit_brush_);
   }
 
-  void AskDelete() {
-    const std::string job = TargetJob();
-    if (job.empty()) return;
-    confirm_job_ = job;
-    view_state_.dialog = {true,
-                          "Delete job?",
-                          "\u201C" + model_.viewed.Label() +
-                              "\u201D goes to the trash. Restore it within 15 days with: "
-                              "tinto restore " + confirm_job_,
-                          "Delete",
-                          Action::kDelete,
-                          true};
+  void AskDelete(app::DeleteTarget target) {
+    view_state_.dropdown = {};
+    if (model_.viewed.id.empty()) return;
+    confirm_job_ = model_.viewed.id;
+    view_state_.dialog = DeleteDialog(model_.viewed.Label(), confirm_job_, target);
+    focus_ = Control{Action::kCancel}.id();
   }
 
   void SetTheme(Theme theme) {
@@ -693,6 +798,7 @@ class Tray : public IAccessibleHost {
     }
     if (!found || !found->enabled) return;
     const Control control = *found;
+    copy_notice_.clear();
     switch (control.action) {
       case Action::kDismiss:
       case Action::kCancel:
@@ -702,6 +808,7 @@ class Tray : public IAccessibleHost {
         view_state_.menu = false;
         view_state_.tab = static_cast<Tab>(control.arg);
         view_state_.job_view = false;
+        view_state_.scroll = 0;
         Place();
         break;
       case Action::kShowJob:
@@ -767,15 +874,55 @@ class Tray : public IAccessibleHost {
         OpenFolder(TargetJob());
         break;
       case Action::kDelete:
-        AskDelete();
+        view_state_.dropdown = DeleteDropdown(control.box);
+        focus_ = Control{Action::kAskDelete}.id();
+        break;
+      case Action::kAskDelete:
+        AskDelete(static_cast<app::DeleteTarget>(control.arg));
         break;
       case Action::kConfirm:
         if (view_state_.dialog.action == Action::kDelete) {
-          backend_->Delete(confirm_job_);
-          view_state_.job_view = false;
-          focus_ = Control{Action::kSelectTab, static_cast<int>(Tab::kJobs)}.id();
+          const app::DeleteTarget target = view_state_.dialog.target;
+          backend_->Delete(confirm_job_, target);
+          if (target == app::DeleteTarget::kJob) {
+            view_state_.job_view = false;
+            focus_ = Control{Action::kSelectTab, static_cast<int>(Tab::kJobs)}.id();
+          } else {
+            focus_ = Control{Action::kDelete}.id();
+          }
         }
         view_state_.dialog = {};
+        break;
+      case Action::kScrollUp:
+      case Action::kScrollDown:
+        view_state_.scroll = ScrolledTo(
+            screen, control.action == Action::kScrollUp ? -screen.list_page : screen.list_page);
+        break;
+      case Action::kStageAct:
+        ActOnStage(static_cast<app::Stage>(control.arg));
+        break;
+      case Action::kModelMenu:
+      case Action::kLangMenu:
+      case Action::kThreadsMenu:
+      case Action::kSpeakersMenu:
+      case Action::kTextRunMenu:
+      case Action::kWhoRunMenu:
+        view_state_.dropdown = ChoiceDropdown(model_, id, control.box);
+        focus_ = Control{Action::kChoose, view_state_.dropdown.checked}.id();
+        break;
+      case Action::kChoose:
+        Choose(model_, view_state_.dropdown, control.arg);
+        focus_ = view_state_.dropdown.opener;
+        view_state_.dropdown = {};
+        break;
+      case Action::kAlign:
+        backend_->Align({model_.viewed.id, model_.align_text, model_.align_who});
+        break;
+      case Action::kOpenTranscript:
+        OpenTranscript();
+        break;
+      case Action::kCopyId:
+        copy_notice_ = CopyText(Widen(model_.viewed.id)) ? "ID copied" : "Could not copy the ID";
         break;
       case Action::kQuit:
         DestroyWindow(window_);
@@ -819,6 +966,14 @@ class Tray : public IAccessibleHost {
     AccessibleFocusChanged(window_, *this, focus_);
   }
 
+  // Arrow keys on the first or last shown job bring the next one into view.
+  bool ScrollList(bool back) {
+    if (!keyboard_ || view_state_.dialog.open || view_state_.dropdown.open) return false;
+    if (!ScrollFocus(Layout(), back, view_state_, focus_)) return false;
+    Changed();
+    return true;
+  }
+
   // Shift+F10 and the menu key show the menu where the panel is.
   void OpenMenu() {
     EndRename(true);
@@ -841,6 +996,14 @@ class Tray : public IAccessibleHost {
       } else {
         Dismiss();
       }
+    } else if ((key == VK_UP || key == VK_DOWN) && ScrollList(key == VK_UP)) {
+      return;
+    } else if (key == VK_PRIOR || key == VK_NEXT || key == VK_HOME || key == VK_END) {
+      const Screen screen = Layout();
+      Scroll(key == VK_HOME    ? -screen.list_total
+             : key == VK_END   ? screen.list_total
+             : key == VK_PRIOR ? -screen.list_page
+                               : screen.list_page);
     } else if (key == VK_TAB || key == VK_LEFT || key == VK_RIGHT || key == VK_UP ||
                key == VK_DOWN) {
       MoveFocus(key == VK_LEFT || key == VK_UP || (key == VK_TAB && shift));
@@ -950,6 +1113,17 @@ class Tray : public IAccessibleHost {
         keyboard_ = false;
         Activate(HitTest(lParam));
         return 0;
+      case WM_MOUSEWHEEL: {
+        // Touchpads send parts of a notch.
+        wheel_ += GET_WHEEL_DELTA_WPARAM(wParam);
+        const int rows = wheel_ / WHEEL_DELTA;
+        wheel_ -= rows * WHEEL_DELTA;
+        if (rows != 0) {
+          EndRename(true);
+          Scroll(-rows);
+        }
+        return 0;
+      }
       case WM_KEYDOWN:
         Key(wParam);
         return 0;
@@ -1003,6 +1177,10 @@ class Tray : public IAccessibleHost {
   PanelModel model_;
   ViewState view_state_;
   std::string confirm_job_;  // the job the delete dialog is about
+  std::string runs_job_;     // the job the chosen runs belong to
+  std::string copy_notice_;
+  fs::path transcript_;      // of the viewed job
+  int wheel_ = 0;
   client::JobView view_;
   std::string recording_id_;
   double recorded_seconds_ = 0.0;

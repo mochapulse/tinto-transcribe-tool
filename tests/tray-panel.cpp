@@ -197,6 +197,171 @@ int main() {
     CHECK(Find(after, Action::kDelete)->enabled && !Find(after, Action::kToggleRecording));
     CHECK(ready.Wrote("Weekly sync") && ready.Wrote("00:47:10"));
   }
+  // Jobs tab: every job, scrolled by rows, with buttons that page for pointer, keyboard and
+  // assistive technology.
+  {
+    PanelModel model = Recording();
+    model.jobs.clear();
+    for (int i = 0; i < 23; ++i) {
+      JobItem job;
+      job.id = "job-" + std::to_string(i);
+      job.name = "Meeting " + std::to_string(i);
+      model.jobs.push_back(job);
+    }
+    ViewState view;
+    view.tab = Tab::kJobs;
+    Recorder canvas;
+    const Screen top = Draw(canvas, model, view);
+    CHECK(top.list_total == 23 && top.list_first == 0 && top.list_page >= 7);
+    CHECK(Find(top, Action::kShowJob, 0) && !Find(top, Action::kShowJob, top.list_page));
+    CHECK(!Find(top, Action::kScrollUp)->enabled && Find(top, Action::kScrollDown)->enabled);
+    CHECK(Find(top, Action::kScrollDown)->name == "Scroll down");
+    CHECK(canvas.Wrote("ALL JOBS") && canvas.Wrote("of 23"));
+    CHECK(UniqueIds(top) && Inside(top, PanelSize(view)));
+    view.scroll = 1000;  // past the end: the last page
+    Recorder end;
+    const Screen last = Draw(end, model, view);
+    CHECK(last.list_first == 23 - last.list_page && Find(last, Action::kShowJob, 22));
+    CHECK(Find(last, Action::kScrollUp)->enabled && !Find(last, Action::kScrollDown)->enabled);
+    CHECK(ScrolledTo(top, 3) == 3 && ScrolledTo(top, -3) == 0);
+    CHECK(ScrolledTo(top, 100) == 23 - top.list_page);
+    // Moving the focus past the last shown row scrolls one row and keeps going.
+    int focus = Control{Action::kShowJob, top.list_page - 1}.id();
+    view.scroll = 0;
+    CHECK(ScrollFocus(top, false, view, focus));
+    CHECK(view.scroll == 1 && focus == (Control{Action::kShowJob, top.list_page}.id()));
+    focus = Control{Action::kShowJob, last.list_first}.id();
+    CHECK(ScrollFocus(last, true, view, focus));
+    CHECK(view.scroll == last.list_first - 1);
+    focus = Control{Action::kShowJob, 2}.id();
+    CHECK(!ScrollFocus(top, false, view, focus));
+    // A banner leaves fewer rows, none of them under it.
+    model.message = "transcribe: failed";
+    Recorder other;
+    view.scroll = 0;
+    const Screen banner = Draw(other, model, view);
+    CHECK(banner.list_page > 0 && banner.list_page < top.list_page);
+  }
+  // Job view: each stage offers what its state allows, with the options of the next run.
+  {
+    PanelModel model = Recording();
+    model.phase = Phase::kReady;
+    model.recording = model.job_recording = model.busy = false;
+    JobItem job = model.jobs[1];
+    job.stages = {{{1.0, false, false, false, true}, {0.63, false, false, true, false}, {}}};
+    model.viewed = job;
+    ViewState view;
+    view.tab = Tab::kJobs;
+    view.job_view = true;
+    Recorder canvas;
+    const Screen screen = Draw(canvas, model, view);
+    CHECK(!Find(screen, Action::kStageAct, 0));
+    CHECK(Find(screen, Action::kStageAct, 1)->name == "Resume Transcribe");
+    CHECK(Find(screen, Action::kStageAct, 2)->name == "Start Speakers");
+    CHECK(Find(screen, Action::kModelMenu) && Find(screen, Action::kLangMenu) &&
+          Find(screen, Action::kThreadsMenu, 1) && Find(screen, Action::kThreadsMenu, 2) &&
+          Find(screen, Action::kSpeakersMenu));
+    CHECK(Find(screen, Action::kCopyId) && Find(screen, Action::kOpenFolder));
+    CHECK(!Find(screen, Action::kOpenTranscript)->enabled);
+    CHECK(!Find(screen, Action::kAlign)->enabled);
+    CHECK(Find(screen, Action::kDelete)->enabled);
+    CHECK(UniqueIds(screen) && Inside(screen, PanelSize(view)));
+    CHECK(StageActionFor(job, 1) == StageAction::kResume);
+    CHECK(StageActionFor(job, 2) == StageAction::kStart);
+    job.stages[1] = {0.4, true, false, false, false};
+    job.stages[2] = {1.0, false, false, false, true};
+    job.busy = true;
+    model.viewed = job;
+    Recorder running;
+    const Screen busy = Draw(running, model, view);
+    CHECK(Find(busy, Action::kStageAct, 1)->name == "Stop Transcribe");
+    CHECK(Find(busy, Action::kStageAct, 2)->name == "Run again Speakers");
+    CHECK(!Find(busy, Action::kModelMenu)->enabled && !Find(busy, Action::kDelete)->enabled);
+    // While a command for a stage has no answer yet it cannot be pressed again.
+    job.stages[1] = {};
+    job.busy = false;
+    job.pending[1] = true;
+    model.viewed = job;
+    Recorder waiting;
+    const Screen pending = Draw(waiting, model, view);
+    CHECK(!Find(pending, Action::kStageAct, 1)->enabled && !Find(pending, Action::kDelete)->enabled);
+    // Without audio nothing can be started again.
+    job.pending[1] = false;
+    job.audio_deleted = true;
+    model.viewed = job;
+    Recorder gone;
+    const Screen silent = Draw(gone, model, view);
+    CHECK(!Find(silent, Action::kStageAct, 1)->enabled &&
+          !Find(silent, Action::kStageAct, 2)->enabled);
+    CHECK(gone.Wrote("Audio deleted"));
+    // Runs make the transcript openable and alignable.
+    job.audio_deleted = false;
+    model.viewed = job;
+    model.runs.job_id = job.id;
+    model.runs.transcribe = {{"2026-12-24_09-10-00.000", "small", "complete", "", "", true, 0, "t"}};
+    model.runs.diarize = {{"2026-12-24_09-20-00.000", "d", "complete", "", "", true, 2, ""}};
+    model.has_transcript = true;
+    Recorder ran;
+    const Screen after = Draw(ran, model, view);
+    CHECK(Find(after, Action::kOpenTranscript)->enabled && Find(after, Action::kAlign)->enabled);
+    CHECK(Find(after, Action::kTextRunMenu)->enabled && Find(after, Action::kWhoRunMenu)->enabled);
+    CHECK(Find(after, Action::kTextRunMenu)->name == "Text run: Latest");
+  }
+  // Stage, run and delete choices.
+  {
+    using tinto::app::Stage;
+    StageOptions options;
+    const auto plain = MakeStageRequest("j", Stage::kTranscribe, options);
+    CHECK(plain.job_id == "j" && plain.stage == Stage::kTranscribe && !plain.model &&
+          !plain.lang && !plain.threads && !plain.speakers);
+    options = {1, 1, {3, 1}, 2};
+    const auto text = MakeStageRequest("j", Stage::kTranscribe, options);
+    CHECK(text.model == std::string("turbo") && text.lang == std::string("es") &&
+          text.threads == 8 && !text.speakers);
+    const auto who = MakeStageRequest("j", Stage::kDiarize, options);
+    CHECK(!who.model && !who.lang && who.threads == 2 && who.speakers == 2);
+    const auto record = MakeStageRequest("j", Stage::kRecord, options);
+    CHECK(!record.model && !record.threads && !record.speakers);
+    PanelModel model = Recording();
+    model.runs.transcribe = {{"2026-12-24_09-10-00.000", "small"}, {"2026-12-24_11-00-00.000", "base"}};
+    const Rect anchor{18, 420, 138, 448};
+    Dropdown list = ChoiceDropdown(model, Control{Action::kTextRunMenu}.id(), anchor);
+    CHECK(list.items.size() == 3 && list.items[0] == "Latest" && list.checked == 0);
+    Choose(model, list, 1);  // newest first
+    CHECK(model.align_text == "2026-12-24_11-00-00.000");
+    list = ChoiceDropdown(model, Control{Action::kTextRunMenu}.id(), anchor);
+    CHECK(list.checked == 1);
+    // A run that arrives while the list is open does not shift the choice.
+    model.runs.transcribe.push_back({"2026-12-24_12-00-00.000", "small"});
+    Choose(model, list, 2);
+    CHECK(model.align_text == "2026-12-24_09-10-00.000");
+    list = ChoiceDropdown(model, Control{Action::kThreadsMenu, 2}.id(), anchor);
+    Choose(model, list, 2);
+    CHECK(model.stage_options.threads[1] == 2 && model.stage_options.threads[0] == 0);
+    ViewState view;
+    view.tab = Tab::kJobs;
+    view.job_view = true;
+    view.dropdown = list;
+    CHECK(CloseOverlay(view) == (Control{Action::kThreadsMenu, 2}.id()));
+    view.dropdown = DeleteDropdown(anchor);
+    CHECK(view.dropdown.items.size() == 3);
+    Recorder canvas;
+    const Screen menu = Draw(canvas, model, view);
+    CHECK(Find(menu, Action::kAskDelete, 0) && Find(menu, Action::kAskDelete, 2));
+    CHECK(CloseOverlay(view) == Control{Action::kDelete}.id());
+    // The dialog names what goes to the trash and how to get it back.
+    using tinto::app::DeleteTarget;
+    const Dialog whole = DeleteDialog("Sync", "j1", DeleteTarget::kJob);
+    const Dialog text_only = DeleteDialog("Sync", "j1", DeleteTarget::kTranscript);
+    const Dialog audio = DeleteDialog("Sync", "j1", DeleteTarget::kAudio);
+    CHECK(whole.destructive && text_only.destructive && audio.destructive);
+    CHECK(whole.title == "Delete job?" && text_only.title == "Delete transcripts?" &&
+          audio.title == "Delete audio?");
+    CHECK(whole.body.find("tinto restore j1") != std::string::npos);
+    CHECK(text_only.body.find("Sync") != std::string::npos &&
+          text_only.body.find("tinto restore j1 transcript") != std::string::npos);
+    CHECK(audio.body.find("tinto restore j1 audio") != std::string::npos);
+  }
   // A failed stage is a cross in the error color, on the capture tab and in the job view.
   {
     PanelModel failed = Recording();
