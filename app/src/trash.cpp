@@ -116,15 +116,16 @@ TrashListResult App::ListTrash() {
   std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) {
     return a.first != b.first ? a.first > b.first : a.second.trash_id > b.second.trash_id;
   });
-  // A partial deletion of a job that was deleted afterwards takes its name from that entry.
+  // A partial deletion of a job that was deleted afterwards takes its name from that entry. Every
+  // name is filled in before any entry is moved out of `found`.
   for (auto& [ms, entry] : found) {
     for (const auto& [other_ms, other] : found) {
       if (entry.name.empty() && other.job_id == entry.job_id && other.target == DeleteTarget::kJob) {
         entry.name = other.name;
       }
     }
-    result.entries.push_back(std::move(entry));
   }
+  for (auto& [ms, entry] : found) result.entries.push_back(std::move(entry));
   return result;
 }
 

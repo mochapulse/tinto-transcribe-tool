@@ -487,6 +487,17 @@ expect_equal("empty trash" "${n}" "0")
 call(r trash "{\"job_id\":\"${a}\"}")
 expect_error("${r}" -32602 invalid_params)
 
+# A partial deletion keeps its name when the whole job is deleted afterwards.
+call(r delete "{\"job_id\":\"${named_job}\",\"target\":\"audio\"}")
+call(r delete "{\"job_id\":\"${named_job}\"}")
+call(r trash)
+foreach(index 0 1)
+  string(JSON name GET "${r}" result entries ${index} name)
+  expect_equal("name of entry ${index} of a deleted job: ${r}" "${name}" "Retro")
+endforeach()
+call(r restore "{\"job_id\":\"${named_job}\"}")
+call(r restore "{\"job_id\":\"${named_job}\",\"target\":\"audio\"}")
+
 # A request purges entries older than 15 days.
 call(r delete "{\"job_id\":\"${named_job}\"}")
 string(JSON entry GET "${r}" result trash_id)
