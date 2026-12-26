@@ -200,6 +200,36 @@ int wmain(int argc, wchar_t** argv) {
     CHECK(Wait([&] { return !backend.Get().error.empty(); }));
     CHECK(backend.Get().notice.empty());
 
+    // With several speaker runs "open" gives the newest file, whichever run is the latest.
+    const std::string text = backend.Get().runs.transcribe[0].run_id;
+    const std::string first = backend.Get().runs.diarize[0].run_id;
+    const auto opens = [&](const std::string& run) {
+      return Wait([&] {
+        const auto s = backend.Get();
+        return s.transcript.filename() == "aligned.md" &&
+               s.transcript.parent_path().filename() == run;
+      });
+    };
+    const auto again = [&](std::size_t runs) {
+      backend.StartStage(speakers, false);
+      CHECK(Wait([&] {
+        const auto s = backend.Get();
+        return s.runs.diarize.size() == runs && s.view.stages[2].complete && s.pending.empty();
+      }));
+      return backend.Get().runs.diarize.back().run_id;
+    };
+    const std::string second_run = again(2);
+    backend.Align({id, text, second_run});
+    CHECK(opens(second_run));
+    const std::string third_run = again(3);  // not aligned
+    CHECK(opens(second_run));
+    backend.Align({id, text, third_run});
+    CHECK(opens(third_run));
+    // An older run aligned again is opened, also when its file needed no change.
+    backend.Align({id, text, first});
+    CHECK(opens(first));
+    CHECK(backend.Get().error.empty());
+
     backend.Delete(id, tinto::app::DeleteTarget::kTranscript);
     CHECK(Wait([&] {
       const auto s = backend.Get();
