@@ -245,14 +245,18 @@ void Ui::DrawDialog(const Dialog& dialog, Size panel) {
   screen.controls.clear();
   screen.text.clear();
   canvas.Fill({0, 0, panel.width, panel.height}, 0, Tone::kShadow, 0.45f);
-  const float left = panel.width / 2 - 150, top = panel.height / 2 - 75;
-  canvas.Fill({left, top, left + 300, top + 150}, 12, Tone::kSurface);
-  canvas.Stroke({left, top, left + 300, top + 150}, 12, Tone::kBorderStrong);
+  // As tall as the body needs, so that a long job name never cuts the restore command.
+  const float body = std::max(56.0f, canvas.TextHeight(dialog.body, 264, 12, false) + 4);
+  const float height = 94 + body;
+  const float left = panel.width / 2 - 150, top = (panel.height - height) / 2;
+  canvas.Fill({left, top, left + 300, top + height}, 12, Tone::kSurface);
+  canvas.Stroke({left, top, left + 300, top + height}, 12, Tone::kBorderStrong);
   Note(dialog.title, {left + 18, top + 12, left + 282, top + 40}, {15, true}, Tone::kText);
-  Note(dialog.body, {left + 18, top + 44, left + 282, top + 100}, {12, false, Align::kLeft, true},
-       Tone::kMuted);
-  Button({left + 90, top + 108, left + 182, top + 138}, "Cancel", std::nullopt, Action::kCancel);
-  Button({left + 190, top + 108, left + 282, top + 138}, dialog.ok, std::nullopt, Action::kConfirm,
+  Note(dialog.body, {left + 18, top + 44, left + 282, top + 44 + body},
+       {12, false, Align::kLeft, true}, Tone::kMuted);
+  const float row = top + height - 42;
+  Button({left + 90, row, left + 182, row + 30}, "Cancel", std::nullopt, Action::kCancel);
+  Button({left + 190, row, left + 282, row + 30}, dialog.ok, std::nullopt, Action::kConfirm,
          dialog.destructive ? ButtonKind::kDestructive : ButtonKind::kPrimary);
 }
 

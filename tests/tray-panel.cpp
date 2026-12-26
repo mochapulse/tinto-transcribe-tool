@@ -1,6 +1,7 @@
 // The tray's panel layout over a recording canvas: tabs, controls, overlays, failed stages and
 // scaling. No window or drawing library, so it also builds off Windows.
 #include <algorithm>
+#include <cmath>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -29,7 +30,14 @@ struct Recorder : ICanvas {
   void Fill(Rect box, float, Tone tone, float) override { fills.push_back({box, tone}); }
   void Stroke(Rect, float, Tone, float) override {}
   void Circle(float, float, float, Tone, float) override {}
-  void Text(const std::string& text, Rect, TextStyle, Tone) override { texts.push_back(text); }
+  std::vector<Rect> text_boxes;
+  void Text(const std::string& text, Rect box, TextStyle, Tone) override {
+    texts.push_back(text);
+    text_boxes.push_back(box);
+  }
+  float TextHeight(const std::string& text, float width, int size, bool bold) override {
+    return std::ceil(TextWidth(text, size, bold) / width) * size * 1.4f;
+  }
   float TextWidth(const std::string& text, int size, bool) override {
     return static_cast<float>(text.size()) * size * 0.5f;
   }
@@ -202,6 +210,25 @@ int main() {
           screen.controls[1].action == Action::kConfirm);
     CHECK(canvas.Filled(Tone::kError));
     CHECK(screen.text.find("It goes to the trash.") != std::string::npos);
+  }
+  // The dialog grows with its text: a long job name leaves the restore command whole.
+  {
+    ViewState view;
+    const std::string name(120, 'n');
+    const std::string body = "\"" + name + "\" goes to the trash. Restore it within 15 days with: "
+                             "tinto restore 2026-12-25_10-30-00.412";
+    view.dialog = {true, "Delete job?", body, "Delete", Action::kDelete, true};
+    Recorder canvas;
+    const Screen screen = Draw(canvas, Recording(), view);
+    const auto at = std::find(canvas.texts.begin(), canvas.texts.end(), body);
+    CHECK(at != canvas.texts.end());
+    if (at != canvas.texts.end()) {
+      const Rect box = canvas.text_boxes[at - canvas.texts.begin()];
+      CHECK(box.bottom - box.top >= canvas.TextHeight(body, box.right - box.left, 12, false));
+      CHECK(Find(screen, Action::kCancel)->box.top >= box.bottom);
+      CHECK(Find(screen, Action::kConfirm)->box.top >= box.bottom);
+    }
+    CHECK(Inside(screen, PanelSize(view)));
   }
   // The right-click menu.
   {

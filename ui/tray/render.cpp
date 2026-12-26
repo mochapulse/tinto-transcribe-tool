@@ -85,6 +85,10 @@ std::vector<State> Samples(bool dark) {
                    "\u201CWeekly sync\u201D goes to the trash. Restore it within 15 days with: "
                    "tinto restore 2026-12-25_10-30-00.412",
                    "Delete", Action::kDelete, true};
+  ViewState long_dialog = dialog;
+  long_dialog.dialog.body =
+      "\u201CQuarterly planning with the northern region sales and support teams, second half\u201D "
+      "goes to the trash. Restore it within 15 days with: tinto restore 2026-12-25_10-30-00.412";
   const int record = Control{Action::kToggleRecording}.id();
 
   return {{recording, at(Tab::kCapture), record},
@@ -95,6 +99,7 @@ std::vector<State> Samples(bool dark) {
           {recording, at(Tab::kJobs, true)},
           {failed, at(Tab::kJobs, true)},
           {ready, dialog},
+          {ready, long_dialog},
           {idle, list},
           {ready, at(Tab::kTrash)},
           {ready, at(Tab::kSetup)},

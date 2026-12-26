@@ -80,6 +80,8 @@ class ICanvas {
   // UTF-8, vertically centered in `box` and clipped to it.
   virtual void Text(const std::string& text, Rect box, TextStyle style, Tone tone) = 0;
   virtual float TextWidth(const std::string& text, int size, bool bold) = 0;
+  // The height of `text` wrapped to `width`.
+  virtual float TextHeight(const std::string& text, float width, int size, bool bold) = 0;
   // Centered in `box`, `size` high.
   virtual void Glyph(Icon icon, Rect box, int size, Tone tone) = 0;
 

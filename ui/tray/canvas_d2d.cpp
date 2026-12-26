@@ -180,6 +180,18 @@ class Surface::Canvas : public ICanvas {
     }
     return std::ceil(metrics.widthIncludingTrailingWhitespace) + 1;
   }
+  float TextHeight(const std::string& text, float width, int size, bool bold) override {
+    IDWriteTextFormat* format = surface_.Font({size, bold, Align::kLeft, true}, false);
+    const std::wstring wide = Widen(text);
+    ComPtr<IDWriteTextLayout> layout;
+    DWRITE_TEXT_METRICS metrics{};
+    if (format && SUCCEEDED(surface_.dwrite_->CreateTextLayout(
+                      wide.c_str(), static_cast<UINT32>(wide.size()), format, width, 1000,
+                      &layout))) {
+      layout->GetMetrics(&metrics);
+    }
+    return std::ceil(metrics.height);
+  }
   void Glyph(Icon icon, Rect box, int size, Tone tone) override {
     const float x = (box.left + box.right) / 2, y = (box.top + box.bottom) / 2;
     const float half = size / 2.0f;
