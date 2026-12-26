@@ -94,10 +94,13 @@ void DrawStatus(Ui& ui, const PanelModel& model, float y) {
     return;
   }
   if (!model.setup) return;
-  paragraph(std::string(TaskName(model.done_task)) + " finished.", Tone::kAccentText, true);
+  const bool clean = model.setup->warnings.empty();
+  paragraph(std::string(TaskName(model.done_task)) +
+                (clean ? " finished." : " finished with problems."),
+            clean ? Tone::kAccentText : Tone::kError, true);
   const std::string& picked = model.setup->profile.transcription_model;
   if (!picked.empty()) paragraph("Transcription model: " + picked, Tone::kText);
-  for (const auto& warning : model.setup->warnings) paragraph(warning, Tone::kMuted);
+  for (const auto& warning : model.setup->warnings) paragraph(warning, Tone::kText);
 }
 
 }  // namespace

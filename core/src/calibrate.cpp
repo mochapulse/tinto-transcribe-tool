@@ -119,7 +119,9 @@ class Flow {
     out.reason = reason;
     say_.Line(reason + "; using the built-in default pick: " + pick.transcription +
               " (decision source: builtin)");
+    out.warnings.push_back("the built-in default model was picked: " + reason);
     if (!options_.lazy) {
+      std::string why = "no download is available";
       const std::string file = BuiltinFileName(pick.transcription);
       const auto asset = std::find_if(env_.builtin_assets.begin(), env_.builtin_assets.end(),
                                       [&](const ModelAsset& a) { return file == a.name; });
@@ -129,7 +131,9 @@ class Flow {
             env_.models_dir / asset->name);
         out.model_ready = fetched.ok();
         if (!fetched.ok()) say_.Line("could not fetch the built-in model: " + fetched.message);
+        why = fetched.message;
       }
+      if (!out.model_ready) out.warnings.push_back("the built-in model was not downloaded: " + why);
     }
     return out;
   }
@@ -250,7 +254,9 @@ class Flow {
       std::string error;
       double rtf = 0;
       if (!env_.runner->Measure(file, clip_, p.device, rtf, error) || !(rtf > 0)) {
-        say_.Line("could not verify " + p.id + ": " + (error.empty() ? "measurement failed" : error));
+        out.warnings.push_back("could not verify " + p.id + ": " +
+                               (error.empty() ? "measurement failed" : error));
+        say_.Line(out.warnings.back());
         chosen = i;  // keep the unverified pick rather than guessing
         break;
       }

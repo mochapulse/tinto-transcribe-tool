@@ -83,6 +83,10 @@ the large model before it measures; pass `lazy: true` to skip that download.
 support models. `skip_models: true` (like `--skip-models`) only detects and writes the profile,
 without downloading. `calibrate_only` is silently set to false.
 
+`ok` does not mean that nothing went wrong: when the built-in model is picked instead of a measured
+one, its download fails or a `verify` measurement fails, `warnings` says so. The same array appears
+in `calibrate --json` and `init --json`.
+
 ## Long calls and progress
 
 `calibrate`, `init` and `cuda_setup` can download and measure for minutes. The server handles one

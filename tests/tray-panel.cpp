@@ -517,7 +517,14 @@ int main() {
     model.setup->profile.transcription_model = "small";
     Recorder done;
     Draw(done, model, view);
-    CHECK(done.Wrote("Calibration finished") && done.Wrote("Transcription model: small"));
+    CHECK(done.Wrote("Calibration finished.") && done.Wrote("Transcription model: small"));
+    // Ending with a problem is not shown as a plain success, and the reason is there.
+    model.setup->warnings = {"calibrate: the built-in model was not downloaded: download failed"};
+    Recorder warned;
+    const Screen problem = Draw(warned, model, view);
+    CHECK(warned.Wrote("Calibration finished with problems") && !warned.Wrote("finished."));
+    CHECK(problem.text.find("download failed") != std::string::npos);
+    model.setup->warnings.clear();
     // A CUDA report names the size; the confirmation names it again.
     model.done_task = Task::kCudaCheck;
     model.cuda = tinto::app::CudaSetupResult{};

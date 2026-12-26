@@ -46,7 +46,8 @@ and offers what the CLI does; no separate desktop window is planned for Windows.
   shown and the entry stays. A long list scrolls like the job list.
 - **Setup** shows this computer and the picked models. **Calibrate** is `tinto calibrate` and **Run
   setup** is `tinto init`, with the options above them; turning on **lazy** turns off **verify**, and
-  the reverse. They can download models. While one runs, the tab shows its latest progress lines and
+  the reverse. They can download models. One that ends with a problem (for example a model that could
+  not be downloaded) says "finished with problems" and why. While one runs, the tab shows its latest progress lines and
   no other can be started. A calibration clip of your own is chosen in the Windows file dialog.
 - **Install CUDA add-on (GPU)** first reports whether this computer can use it. When it can, a
   confirmation names the download size; nothing is downloaded before **Download**.
