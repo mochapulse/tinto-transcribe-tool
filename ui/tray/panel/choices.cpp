@@ -131,20 +131,18 @@ Dropdown DeleteDropdown(Rect anchor) {
           Action::kAskDelete, Control{Action::kDelete}.id()};
 }
 
-Dialog DeleteDialog(const std::string& label, const std::string& job_id, app::DeleteTarget target) {
+Dialog DeleteDialog(const std::string& label, app::DeleteTarget target) {
   const std::string name = "\xE2\x80\x9C" + label + "\xE2\x80\x9D";
-  const std::string restore = " Restore within 15 days with: tinto restore " + job_id;
+  const std::string restore = " Restore from the Trash tab within 15 days.";
   Dialog dialog{true, "Delete job?", name + " goes to the trash." + restore, "Delete",
                 Action::kDelete, true, target};
   if (target == app::DeleteTarget::kTranscript) {
     dialog.title = "Delete transcripts?";
     dialog.body = "Every transcript of " + name +
-                  " goes to the trash. The audio and speaker labels stay." + restore +
-                  " transcript";
+                  " goes to the trash. The audio and speaker labels stay." + restore;
   } else if (target == app::DeleteTarget::kAudio) {
     dialog.title = "Delete audio?";
-    dialog.body = "The recording of " + name + " goes to the trash. Transcripts stay." + restore +
-                  " audio";
+    dialog.body = "The recording of " + name + " goes to the trash. Transcripts stay." + restore;
   }
   return dialog;
 }

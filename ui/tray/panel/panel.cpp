@@ -107,7 +107,7 @@ Screen DrawPanel(ICanvas& canvas, const PanelModel& model, const ViewState& view
       }
       break;
     case Tab::kTrash:
-      DrawTrashTab(ui, model);
+      DrawTrashTab(ui, model, view.scroll);
       break;
     case Tab::kSetup:
       DrawSetupTab(ui, model);
@@ -187,11 +187,12 @@ int ScrolledTo(const Screen& screen, int rows) {
 
 bool ScrollFocus(const Screen& screen, bool back, ViewState& view, int& focus) {
   const int row = back ? screen.list_first : screen.list_first + screen.list_page - 1;
-  if (screen.list_page == 0 || focus != Control{Action::kShowJob, row}.id()) return false;
+  const Action item = view.tab == Tab::kTrash ? Action::kRestore : Action::kShowJob;
+  if (screen.list_page == 0 || focus != Control{item, row}.id()) return false;
   const int next = row + (back ? -1 : 1);
   if (next < 0 || next >= screen.list_total) return false;
   view.scroll = ScrolledTo(screen, back ? -1 : 1);
-  focus = Control{Action::kShowJob, next}.id();
+  focus = Control{item, next}.id();
   return true;
 }
 

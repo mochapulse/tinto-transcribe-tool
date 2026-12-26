@@ -21,6 +21,10 @@ inline constexpr int kTabCount = 6;
 inline constexpr std::size_t kWaveColumns = 100;
 inline constexpr std::size_t kWaveBucket = 480;
 
+// What the name field takes, in UTF-16 units: never more characters than tinto accepts
+// (kMaxJobNameLength in core; tests/tray-panel.cpp compares them).
+inline constexpr int kMaxNameUnits = 120;
+
 // A listed job.
 struct JobItem {
   std::string id;
@@ -83,7 +87,11 @@ struct PanelModel {
   bool has_transcript = false;  // the viewed job has a transcript file to open
   std::string align_text;       // chosen transcription run; empty is the latest
   std::string align_who;        // chosen speaker run; empty is the latest
-  std::string notice;           // what the last command did; shown in the job view
+  std::string notice;           // what the last command did; shown in the job view and the trash
+  bool trash_read = false;      // the trash was listed at least once
+  std::vector<app::TrashEntry> trash;  // newest first
+  std::string trash_error;             // why it cannot be listed
+  std::vector<std::string> restoring;  // trash IDs of restores that have no result yet
 };
 
 enum class Action {
@@ -109,7 +117,7 @@ enum class Action {
   kCancel,
   kQuit,
   kUnavailable,  // drawn disabled until the tray supports it; arg tells them apart
-  kScrollUp,     // a page of the job list
+  kScrollUp,     // a page of the job or trash list
   kScrollDown,
   kStageAct,  // start, resume or run again; also stops a stage. arg: app::Stage
   kModelMenu,
@@ -123,6 +131,7 @@ enum class Action {
   kOpenTranscript,
   kCopyId,
   kAskDelete,  // arg: app::DeleteTarget
+  kRestore,    // arg: index in PanelModel::trash
 };
 
 enum class Role { kButton, kTab, kMenuItem };
@@ -145,8 +154,8 @@ struct Screen {
   std::vector<Control> controls;  // in drawing and keyboard order
   std::string text;               // the texts that are not controls, for assistive technology
   Rect name_field{};              // where the shown job's name is edited; empty when it cannot be
-  int list_first = 0;             // the job list: the first row shown, how many fit and how many
-  int list_page = 0;              // there are; all 0 on other screens
+  int list_first = 0;             // the job or trash list: the first row shown, how many fit and
+  int list_page = 0;              // how many there are; all 0 on other screens
   int list_total = 0;
 };
 
@@ -176,7 +185,7 @@ struct ViewState {
   Tab tab = Tab::kCapture;
   bool job_view = false;  // the Jobs tab shows one job
   std::string job_id;     // the job of the job view
-  int scroll = 0;         // the first row of the job list
+  int scroll = 0;         // the first row of the job or trash list
   bool renaming = false;  // the window's edit control is over Screen::name_field
   Dialog dialog;
   Dropdown dropdown;

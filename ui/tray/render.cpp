@@ -118,14 +118,11 @@ std::vector<State> Samples(bool dark) {
   ViewState list = at(Tab::kCapture);
   list.dropdown = ThemeDropdown(idle.theme, {262, 8, 344, 32});
   ViewState dialog = at(Tab::kJobs, true);
-  dialog.dialog = {true, "Delete job?",
-                   "\u201CWeekly sync\u201D goes to the trash. Restore it within 15 days with: "
-                   "tinto restore 2026-12-25_10-30-00.412",
-                   "Delete", Action::kDelete, true};
-  ViewState long_dialog = dialog;
-  long_dialog.dialog.body =
-      "\u201CQuarterly planning with the northern region sales and support teams, second half\u201D "
-      "goes to the trash. Restore it within 15 days with: tinto restore 2026-12-25_10-30-00.412";
+  dialog.dialog = DeleteDialog("Weekly sync", app::DeleteTarget::kJob);
+  ViewState long_dialog = at(Tab::kJobs, true);
+  long_dialog.dialog = DeleteDialog(
+      "Quarterly planning with the northern region sales and support teams, second half",
+      app::DeleteTarget::kTranscript);
   ViewState renaming = at(Tab::kCapture);
   renaming.renaming = true;
   ViewState devices = at(Tab::kCapture);
@@ -153,7 +150,26 @@ std::vector<State> Samples(bool dark) {
   ViewState deleting = at(Tab::kJobs, true);
   deleting.dropdown = DeleteDropdown({183, 456, 342, 486});
   ViewState audio = at(Tab::kJobs, true);
-  audio.dialog = DeleteDialog("Weekly sync", sync.id, app::DeleteTarget::kAudio);
+  audio.dialog = DeleteDialog("Weekly sync", app::DeleteTarget::kAudio);
+  // The trash: entries, one being restored, a long one scrolled, empty and after a restore.
+  using tinto::app::DeleteTarget;
+  PanelModel trash = ready;
+  trash.trash_read = true;
+  trash.trash = {{"e1", "2026-12-20_10-00-00.000", DeleteTarget::kJob, "Untitled_1", "", 3},
+                 {"e2", sync.id, DeleteTarget::kAudio, "Weekly sync", "", 6},
+                 {"e3", "2026-12-23_16-00-00.000", DeleteTarget::kTranscript, "", "", 1},
+                 {"e4", sync.id, DeleteTarget::kJob,
+                  "Quarterly planning with the northern region sales and support teams", "", 15}};
+  trash.restoring = {"e2"};
+  PanelModel long_trash = trash;
+  long_trash.restoring.clear();
+  long_trash.notice = "Restored Weekly sync";
+  for (int i = 0; i < 12; ++i) long_trash.trash.push_back(trash.trash[0]);
+  PanelModel no_trash = ready;
+  no_trash.trash_read = true;
+  PanelModel refused = trash;
+  refused.restoring.clear();
+  refused.message = "restore: job 2026-12-24_09-00-00.000 is not there; restore the whole job first";
   const int record = Control{Action::kToggleRecording}.id();
 
   return {{recording, at(Tab::kCapture), record},
@@ -166,7 +182,10 @@ std::vector<State> Samples(bool dark) {
           {ready, dialog},
           {ready, long_dialog},
           {idle, list},
-          {ready, at(Tab::kTrash)},
+          {trash, at(Tab::kTrash), Control{Action::kRestore, 0}.id()},
+          {long_trash, at(Tab::kTrash)},
+          {no_trash, at(Tab::kTrash)},
+          {refused, at(Tab::kTrash)},
           {ready, at(Tab::kSetup)},
           {ready, at(Tab::kHealth)},
           {ready, at(Tab::kHelp)},

@@ -35,9 +35,13 @@
   **Open transcript** opens the newest Markdown transcript, aligned or not, in the application for
   `.md` files, else in Notepad.
 - **Delete** offers the whole job, only the transcripts or only the audio, and asks first. All go to
-  the trash, restorable for 15 days with `tinto restore`; not while a stage of the job runs.
+  the trash for 15 days; not while a stage of the job runs.
+- **Trash** lists what was deleted, newest first, with what it holds (the whole job, the transcripts
+  or the audio) and the days it has left. **Restore** brings back exactly that entry. When it cannot,
+  for example because newer files are in place or the job itself is still deleted, the reason is
+  shown and the entry stays. A long list scrolls like the job list.
 - **Help** lists what tinto does, its version and **Quit tinto tray**, which the menu has too.
-- Not available in the tray yet: the trash list, setup, calibration, the CUDA add-on, health and
+- Not available in the tray yet: setup, calibration, the CUDA add-on, health and
   doctor. Those screens say so and point to the command line.
 - It shows a Windows notification when a job completes or a stage fails. It learns this by polling
   (every 5 seconds, every second while the panel is open), so what happened while it was closed is

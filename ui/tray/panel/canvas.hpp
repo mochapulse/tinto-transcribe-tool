@@ -71,6 +71,7 @@ enum class Icon {
   kChevronUp,
   kCopy,
   kLink,
+  kUndo,
 };
 
 class ICanvas {

@@ -228,6 +228,17 @@ void Backend::SetViewed(std::string job_id) {
   wake_.notify_all();
 }
 
+void Backend::WatchTrash(bool watch) {
+  std::lock_guard lock(mutex_);
+  if (trash_wanted_ == watch) return;
+  trash_wanted_ = watch;
+  // A list from an earlier visit is not shown as current.
+  snapshot_.trash = {};
+  snapshot_.trash_read = false;
+  poll_now_ = true;
+  wake_.notify_all();
+}
+
 void Backend::Run(Command command) {
   std::lock_guard lock(mutex_);
   command_error_.clear();
@@ -335,6 +346,30 @@ void Backend::Align(app::AlignRequest request) {
   });
 }
 
+void Backend::Restore(app::RestoreRequest request, std::string label) {
+  const std::string entry = request.trash_id.value_or(std::string());
+  // `serve` takes only a part as `target`; the trash ID alone names a whole-job entry.
+  if (request.target == app::DeleteTarget::kJob) request.target.reset();
+  {
+    std::lock_guard lock(mutex_);
+    for (const auto& [other, done] : restores_) {
+      if (other == entry) return;
+    }
+    restores_.push_back({entry, false});
+    snapshot_.restoring.push_back(entry);
+  }
+  Run([this, request = std::move(request), label = std::move(label), entry](
+          client::Client& client) {
+    const auto result = client.Restore(request);
+    std::lock_guard lock(mutex_);
+    for (auto& [other, done] : restores_) {
+      if (other == entry) done = true;
+    }
+    if (result.outcome.ok()) notice_ = "Restored " + label;
+    return result.outcome;
+  });
+}
+
 // The channel's client, starting a server and checking its version when needed.
 client::Client* Backend::Connect(Channel& channel, app::Outcome& outcome) {
   if (channel.client && !channel.client->broken()) return channel.client.get();
@@ -365,6 +400,9 @@ void Backend::Poll() {
     poll_now_ = false;
     const bool devices_wanted = std::exchange(want_devices_, false);
     const std::string viewed = viewed_;
+    const bool trash_wanted = trash_wanted_ && watched_;
+    std::size_t restored = 0;  // restores whose effect this poll will see
+    for (const auto& restore : restores_) restored += restore.second ? 1 : 0;
     std::size_t answered = 0;  // stage commands whose effect this poll will see
     for (const auto& command : stages_) answered += command.second ? 1 : 0;
     lock.unlock();
@@ -394,6 +432,7 @@ void Backend::Poll() {
     std::vector<app::Alert> alerts;
     app::RunsResult runs;
     std::filesystem::path transcript;
+    app::TrashListResult trash;
     std::size_t read = 0;
     bool more = false;  // lengths left to read
     if (outcome.ok()) {
@@ -405,6 +444,7 @@ void Backend::Poll() {
           runs = {};  // the job is gone
         }
       }
+      if (trash_wanted) trash = client->Trash();
       alerts = alert_tracker.Update(jobs.jobs, now_ms,
                                     static_cast<std::int64_t>(std::time(nullptr)));
       view = tracker.Update(jobs.jobs, pending, now_ms);
@@ -464,6 +504,21 @@ void Backend::Poll() {
       snapshot_.runs = std::move(runs);
       snapshot_.transcript = std::move(transcript);
     }
+    // Not when the list stopped being wanted while it was read.
+    if (trash_wanted && trash_wanted_ && outcome.ok()) {
+      snapshot_.trash = std::move(trash);
+      snapshot_.trash_read = true;
+    }
+    for (auto it = restores_.begin(); restored > 0 && it != restores_.end();) {
+      if (it->second) {
+        it = restores_.erase(it);
+        --restored;
+      } else {
+        ++it;
+      }
+    }
+    snapshot_.restoring.clear();
+    for (const auto& restore : restores_) snapshot_.restoring.push_back(restore.first);
     // Commands are answered in order, so the first `answered` are the ones seen.
     for (auto it = stages_.begin(); answered > 0 && it != stages_.end();) {
       if (it->second) {
@@ -517,6 +572,8 @@ void Backend::Act() {
     if (!client) {  // the command never ran: no stage keeps waiting for it
       stages_.clear();
       snapshot_.pending.clear();
+      restores_.clear();
+      snapshot_.restoring.clear();
     }
     if (!outcome.ok()) {
       pending_ = client::Pending::kNone;

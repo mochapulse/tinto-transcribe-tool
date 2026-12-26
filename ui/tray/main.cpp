@@ -344,6 +344,7 @@ class Tray : public IAccessibleHost {
       model_.jobs.push_back(Listed(entry, snapshot.pending));
     }
     SelectViewed(snapshot);
+    ReadTrash(snapshot);
     model_.devices = snapshot.devices;
     // A device that was unplugged falls back to the default one.
     std::string& device = model_.options.device;
@@ -424,6 +425,14 @@ class Tray : public IAccessibleHost {
                                              : view_.problem;
   }
 
+  void ReadTrash(const Snapshot& snapshot) {
+    model_.trash_read = snapshot.trash_read;
+    model_.trash = snapshot.trash.entries;
+    model_.trash_error =
+        snapshot.trash.outcome.ok() ? std::string() : snapshot.trash.outcome.message;
+    model_.restoring = snapshot.restoring;
+  }
+
   void ViewJob(const std::string& job_id) {
     view_state_.menu = false;
     view_state_.tab = Tab::kJobs;
@@ -436,7 +445,10 @@ class Tray : public IAccessibleHost {
   void Refresh() {
     const bool viewing = view_state_.tab == Tab::kJobs && view_state_.job_view;
     backend_->SetViewed(viewing ? view_state_.job_id : std::string());
-    SelectViewed(backend_->Get());
+    backend_->WatchTrash(view_state_.tab == Tab::kTrash);
+    const Snapshot snapshot = backend_->Get();
+    SelectViewed(snapshot);
+    ReadTrash(snapshot);
   }
 
   void UpdateClock() {
@@ -691,7 +703,7 @@ class Tray : public IAccessibleHost {
     edit_ = CreateWindowExW(0, L"EDIT", Widen(edit_previous_).c_str(), WS_CHILD | ES_AUTOHSCROLL,
                             0, 0, 0, 0, window_, nullptr, instance_, nullptr);
     if (!edit_) return;
-    SendMessageW(edit_, EM_SETLIMITTEXT, 240, 0);
+    SendMessageW(edit_, EM_SETLIMITTEXT, kMaxNameUnits, 0);
     SendMessageW(edit_, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Job name"));
     SetWindowSubclass(edit_, NameProc, 1, 0);
     NameForScreenReaders(edit_, L"Job name");
@@ -779,8 +791,14 @@ class Tray : public IAccessibleHost {
     view_state_.dropdown = {};
     if (model_.viewed.id.empty()) return;
     confirm_job_ = model_.viewed.id;
-    view_state_.dialog = DeleteDialog(model_.viewed.Label(), confirm_job_, target);
+    view_state_.dialog = DeleteDialog(model_.viewed.Label(), target);
     focus_ = Control{Action::kCancel}.id();
+  }
+
+  // Exactly the listed entry, whatever else of the job is in the trash.
+  void Restore(const app::TrashEntry& entry) {
+    backend_->Restore({entry.job_id, entry.target, entry.trash_id},
+                      entry.name.empty() ? entry.job_id : entry.name);
   }
 
   void SetTheme(Theme theme) {
@@ -892,6 +910,9 @@ class Tray : public IAccessibleHost {
           }
         }
         view_state_.dialog = {};
+        break;
+      case Action::kRestore:
+        Restore(model_.trash[static_cast<std::size_t>(control.arg)]);
         break;
       case Action::kScrollUp:
       case Action::kScrollDown:
