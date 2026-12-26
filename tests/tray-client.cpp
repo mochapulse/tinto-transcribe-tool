@@ -389,8 +389,11 @@ void TestTabs(Client& client) {
   CHECK(client.Calibrate(calibrate, [&](const std::string&) { ++lines; }).outcome.ok());
   CHECK(lines > 0);
   const auto health = client.Health({true});
-  // A build without models lists no assets.
-  CHECK(health.outcome.ok() && health.ready && health.has_profile && !health.version.empty());
+  // A build without models lists no assets and is ready. One with models is not until each is
+  // present or pending, and nothing was downloaded here.
+  const bool complete = health.models_ready + health.models_pending == health.models_total;
+  CHECK(health.outcome.ok() == complete && health.ready == complete);
+  CHECK(health.has_profile && !health.version.empty());
   CHECK(health.assets.size() == health.models_total);
   CHECK(client.SetupCuda({}).outcome.ok());  // reports only, downloads nothing
 }

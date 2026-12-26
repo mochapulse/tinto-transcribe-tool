@@ -84,6 +84,10 @@ bool Inside(const Screen& screen, Size size) {
   });
 }
 
+bool Overlap(const Rect& a, const Rect& b) {
+  return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+}
+
 PanelModel Recording() {
   PanelModel model;
   model.version = "9.9.9";
@@ -442,6 +446,25 @@ int main() {
     int focus = Control{Action::kRestore, top.list_page - 1}.id();
     CHECK(ScrollFocus(top, false, view, focus));
     CHECK(view.scroll == 1 && focus == (Control{Action::kRestore, top.list_page}.id()));
+    // The notice takes a line too: nothing of the pager is drawn over it, at any list length.
+    view.scroll = 0;
+    model.notice = "Restored Weekly sync";
+    const std::vector<tinto::app::TrashEntry> entries = model.trash;
+    for (std::size_t count = 1; count <= 12; ++count) {
+      model.trash.assign(entries.begin(), entries.begin() + count);
+      Recorder noticed;
+      const Screen shown = Draw(noticed, model, view);
+      CHECK(shown.list_page == std::min<int>(8, static_cast<int>(count)));
+      CHECK((Find(shown, Action::kScrollDown) != nullptr) == (count > 8));
+      const auto at = std::find(noticed.texts.begin(), noticed.texts.end(), model.notice);
+      CHECK(at != noticed.texts.end());
+      if (at == noticed.texts.end()) continue;
+      const Rect notice = noticed.text_boxes[at - noticed.texts.begin()];
+      for (std::size_t i = 0; i < noticed.texts.size(); ++i) {
+        if (noticed.texts[i] != model.notice) CHECK(!Overlap(notice, noticed.text_boxes[i]));
+      }
+      for (const Control& control : shown.controls) CHECK(!Overlap(notice, control.box));
+    }
   }
   // Setup: the machine, the options, the two runs and the CUDA add-on.
   {
@@ -551,6 +574,23 @@ int main() {
     const Screen detail = Draw(doctor, model, view);
     CHECK(doctor.Wrote("Ready to record") && doctor.Wrote("ggml-small.bin"));
     CHECK(detail.text.find("Data: C:\\data") != std::string::npos);
+    // A long data folder wraps instead of being cut.
+    const std::string folder = model.health->data_dir;
+    model.health->data_dir = "C:\\Users\\a-rather-long-account-name\\OneDrive - Company\\Documents\\tinto data";
+    Recorder wrapped;
+    Draw(wrapped, model, view);
+    const auto at = std::find(wrapped.texts.begin(), wrapped.texts.end(),
+                              "Data: " + model.health->data_dir);
+    CHECK(at != wrapped.texts.end());
+    if (at != wrapped.texts.end()) {
+      const Rect box = wrapped.text_boxes[at - wrapped.texts.begin()];
+      CHECK(box.bottom - box.top >= wrapped.TextHeight(*at, box.right - box.left, 11, false));
+      CHECK(box.bottom <= kPanelSize.height);
+      for (std::size_t i = at - wrapped.texts.begin() + 1; i < wrapped.texts.size(); ++i) {
+        CHECK(wrapped.text_boxes[i].top >= box.bottom);
+      }
+    }
+    model.health->data_dir = folder;
     // A report that could not be built shows why.
     model.health = tinto::app::HealthResult{};
     model.health->outcome = {tinto::app::ErrorKind::kFailed, "health: the profile is from an older tinto"};
@@ -692,24 +732,69 @@ int main() {
     const auto system = MakeRecordRequest({SourceChoice::kSystem, "USB headset", true});
     CHECK(system.source == Source::kSystem && system.device.empty());
   }
+  // A job card is told apart by its date and length too, not only by its name.
+  {
+    ViewState view;
+    view.tab = Tab::kJobs;
+    Recorder canvas;
+    const Screen screen = Draw(canvas, Recording(), view);
+    const Control* card = Find(screen, Action::kShowJob, 1);
+    CHECK(card && card->name == "Open job Weekly sync, Dec 24, 09:00, 00:47:10, Ready");
+  }
   // A blank or unchanged name keeps the previous one.
   CHECK(IsNewName("Untitled_4", "Budget review"));
   CHECK(IsNewName("", "Budget"));
   CHECK(!IsNewName("Untitled_4", "Untitled_4"));
   CHECK(!IsNewName("Untitled_4", "") && !IsNewName("Untitled_4", " \t "));
-  // The error banner is as tall as its text and covers no control.
+  // However long the message, every control of a screen stays reachable under the banner.
+  {
+    PanelModel model = Recording();
+    model.phase = Phase::kReady;
+    model.has_transcript = true;
+    const std::string message = std::string(1500, 'e');
+    for (const Tab tab : {Tab::kCapture, Tab::kJobs, Tab::kSetup, Tab::kHealth, Tab::kHelp}) {
+      ViewState view;
+      view.tab = tab;
+      view.job_view = tab == Tab::kJobs;
+      Recorder clean, covered;
+      model.message.clear();
+      const Screen without = Draw(clean, model, view);
+      model.message = message;
+      const Screen with = Draw(covered, model, view);
+      for (const Control& control : without.controls) {
+        if (control.action != Action::kShowJob) CHECK(Find(with, control.action, control.arg));
+      }
+      // It is shortened on screen, read in full, and a press shows more of it.
+      CHECK(with.text.find(message) != std::string::npos && !covered.Wrote(message));
+      CHECK(covered.Wrote("e\xE2\x80\xA6"));
+      const Control* more = Find(with, Action::kToggleBanner);
+      CHECK(more && more->name == "Show the whole error message");
+      CHECK(UniqueIds(with) && Inside(with, PanelSize(view)));
+    }
+    // A short message is shown in full and is not a button.
+    model.message = "transcribe: failed";
+    Recorder canvas;
+    CHECK(!Find(Draw(canvas, model, {}), Action::kToggleBanner) && canvas.Wrote(model.message));
+  }
+  // Opened, the error banner is as tall as its text and covers no control.
   {
     PanelModel model = Recording();
     model.message = std::string(400, 'e');
+    ViewState view;
+    view.banner_open = true;
     Recorder canvas;
-    const Screen screen = Draw(canvas, model, {});
+    const Screen screen = Draw(canvas, model, view);
+    const Control* less = Find(screen, Action::kToggleBanner);
+    CHECK(less && less->name == "Shorten the error message");
     const auto at = std::find(canvas.texts.begin(), canvas.texts.end(), model.message);
     CHECK(at != canvas.texts.end());
     if (at != canvas.texts.end()) {
       const Rect box = canvas.text_boxes[at - canvas.texts.begin()];
       CHECK(box.bottom - box.top >= canvas.TextHeight(model.message, box.right - box.left, 11, false));
       CHECK(box.bottom <= kPanelSize.height);
-      for (const auto& control : screen.controls) CHECK(control.box.bottom <= box.top);
+      for (const auto& control : screen.controls) {
+        if (control.action != Action::kToggleBanner) CHECK(control.box.bottom <= box.top);
+      }
     }
   }
   // The record button takes the focus only when a screen opens, never as a stand-in for a

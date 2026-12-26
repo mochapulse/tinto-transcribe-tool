@@ -19,7 +19,9 @@ float JobCard(Ui& ui, const PanelModel& model, int index, float y) {
                  {11, false, Align::kRight}, summary.failed ? Tone::kError : Tone::kAccentText);
   for (int i = 0; i < 3; ++i) ui.StageDot(x + w - 52 + i * 11.0f, y + 32, job.stages[i]);
   ui.Glyph(Icon::kChevronRight, {x + w - 20, y, x + w - 4, y + 44}, 9, Tone::kMuted);
-  ui.Add({Action::kShowJob, index, card, 8, "Open job " + job.Label() + ", " + summary.text});
+  std::string name = "Open job " + job.Label() + ", " + job.when;
+  if (!job.length.empty()) name += ", " + job.length;
+  ui.Add({Action::kShowJob, index, card, 8, name + ", " + summary.text});
   return y + 50;
 }
 

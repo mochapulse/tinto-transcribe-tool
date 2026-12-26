@@ -241,13 +241,14 @@ draw its waveform. No audio leaves the machine; see [docs/live-signal.md](docs/l
 
 ## Windows tray
 
-The Windows package includes `tinto-tray.exe`, a notification-area icon with a Quick capture
-panel: start and stop, the live signal, the stages, and rename, open folder and delete for the
-shown job. Open it from the Start menu (**tinto**); a `tinto record` also starts it when it is not
-running. Closing it leaves recordings and processing running. See
-[ui/tray/README.md](ui/tray/README.md).
+The Windows package includes `tinto-tray.exe`, a notification-area icon that offers what the CLI
+does in one small panel: record, the jobs and their stages, align, delete and restore, calibrate,
+setup and the CUDA add-on, health and doctor, and update. Open it from the Start menu (**tinto**);
+a `tinto record` also starts it when it is not running. Closing it leaves recordings and processing
+running. A model file of your own (`--model <path>`) and values outside its lists (other
+languages, thread counts or speaker counts) are chosen on the command line. See [ui/tray/README.md](ui/tray/README.md).
 
-The CLI has every feature; the tray drives the same jobs through `tinto serve`.
+It drives the same jobs through `tinto serve`. Linux has no graphical interface yet.
 
 ## Desktop alerts
 

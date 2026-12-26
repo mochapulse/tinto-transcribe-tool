@@ -27,6 +27,7 @@ class IAccessibleHost {
   virtual std::wstring Title() = 0;
   virtual std::vector<AccessibleItem> Items() = 0;
   virtual void Invoke(int id) = 0;  // must return before acting
+  virtual void Focus(int id) = 0;   // moves the keyboard focus to a control
 
  protected:
   ~IAccessibleHost() = default;

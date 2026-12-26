@@ -104,6 +104,11 @@ std::vector<State> Samples(bool dark) {
       "an output device is enabled in the Windows sound settings, then start the recording "
       "again. The log with the full error is in the tinto data folder under logs.";
 
+  // A message too long for the short banner, over the job view.
+  PanelModel long_problem = failed;
+  long_problem.message = long_error.message + " " + long_error.message;
+  long_problem.has_transcript = true;
+
   PanelModel connecting = idle;
   connecting.state = "Connecting\u2026";
 
@@ -220,6 +225,8 @@ std::vector<State> Samples(bool dark) {
   cuda_dialog.dialog = CudaDialog(671088640);
   ViewState update_dialog = at(Tab::kHelp);
   update_dialog.dialog = UpdateDialog();
+  ViewState banner_open = at(Tab::kJobs, true);
+  banner_open.banner_open = true;
   const int record = Control{Action::kToggleRecording}.id();
 
   return {{recording, at(Tab::kCapture), record},
@@ -255,6 +262,8 @@ std::vector<State> Samples(bool dark) {
           {recording, renaming},
           {recording, devices},
           {long_error, at(Tab::kCapture)},
+          {long_problem, at(Tab::kJobs, true), Control{Action::kToggleBanner}.id()},
+          {long_problem, banner_open},
           {many, at(Tab::kJobs)},
           {many, scrolled},
           {aligned, at(Tab::kJobs, true), Control{Action::kStageAct, 1}.id()},

@@ -42,6 +42,7 @@ constexpr UINT kTrayMessage = WM_APP + 1;
 constexpr UINT kBackendMessage = WM_APP + 2;
 constexpr UINT kInvokeMessage = WM_APP + 3;
 constexpr UINT kEndRenameMessage = WM_APP + 4;  // wParam: RenameEnd, lParam: the edit control
+constexpr UINT kFocusMessage = WM_APP + 5;      // wParam: the control to focus
 constexpr UINT kTrayId = 1;
 constexpr UINT_PTR kFrameTimer = 1;
 constexpr UINT kFrameMs = 33;
@@ -205,6 +206,7 @@ class Tray : public IAccessibleHost {
   }
 
   void Invoke(int id) override { PostMessageW(window_, kInvokeMessage, id, 0); }
+  void Focus(int id) override { PostMessageW(window_, kFocusMessage, id, 0); }
 
  private:
   // What a screen reader hears before the controls.
@@ -370,7 +372,21 @@ class Tray : public IAccessibleHost {
     if (was_recording != !recording_id_.empty()) UpdateTimer();
     PositionEdit();
     OfferCuda();
+    KeepShownFocus();
     Redraw();
+  }
+
+  // A poll can remove the focused control, such as the row of a restored entry: the keyboard
+  // focus moves to one that is there. A control that is only disabled keeps it.
+  void KeepShownFocus() {
+    if (!keyboard_ || focus_ == 0 || edit_ || !IsWindowVisible(window_)) return;
+    const Screen screen = Layout();
+    for (const Control& control : screen.controls) {
+      if (control.id() == focus_) return;
+    }
+    focus_ = KeepFocus(screen, focus_);
+    AccessibleStructureChanged(window_, *this);
+    if (focus_ != 0) AccessibleFocusChanged(window_, *this, focus_);
   }
 
   void ReadTasks(const Snapshot& snapshot) {
@@ -509,11 +525,13 @@ class Tray : public IAccessibleHost {
     }
     model_.notice = copy_notice_.empty() ? snapshot.notice : copy_notice_;
     // The job view reports its own job's failure, the other screens the shown job's.
+    const std::string previous = model_.message;
     const bool viewing = view_state_.tab == Tab::kJobs && view_state_.job_view;
     model_.message = !update_error_.empty()     ? update_error_
                      : !snapshot.error.empty() ? snapshot.error
                      : viewing                 ? model_.viewed.problem
                                                : view_.problem;
+    if (model_.message != previous) view_state_.banner_open = false;
   }
 
   void ReadTrash(const Snapshot& snapshot) {
@@ -529,6 +547,8 @@ class Tray : public IAccessibleHost {
     view_state_.tab = Tab::kJobs;
     view_state_.job_view = true;
     view_state_.job_id = job_id;
+    // The card or menu item that was pressed is gone: the focus goes to the way back.
+    focus_ = Control{Action::kShowJobs}.id();
     Refresh();
     Place();
   }
@@ -1092,6 +1112,9 @@ class Tray : public IAccessibleHost {
       case Action::kCopyId:
         copy_notice_ = CopyText(Widen(model_.viewed.id)) ? "ID copied" : "Could not copy the ID";
         break;
+      case Action::kToggleBanner:
+        view_state_.banner_open = !view_state_.banner_open;
+        break;
       case Action::kQuit:
         DestroyWindow(window_);
         return;
@@ -1128,6 +1151,15 @@ class Tray : public IAccessibleHost {
     }
     keyboard_ = true;
     focus_ = ids[at];
+    Redraw();
+    AccessibleFocusChanged(window_, *this, focus_);
+  }
+
+  // Assistive technology moves the focus, as Tab does.
+  void SetKeyboardFocus(int id) {
+    EndRename(true);
+    keyboard_ = true;
+    focus_ = id;
     Redraw();
     AccessibleFocusChanged(window_, *this, focus_);
   }
@@ -1204,6 +1236,9 @@ class Tray : public IAccessibleHost {
         return 0;
       case kInvokeMessage:
         Activate(static_cast<int>(wParam));
+        return 0;
+      case kFocusMessage:
+        SetKeyboardFocus(static_cast<int>(wParam));
         return 0;
       case kEndRenameMessage:
         FinishRename(static_cast<RenameEnd>(wParam), reinterpret_cast<HWND>(lParam));

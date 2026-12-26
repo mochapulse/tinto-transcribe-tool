@@ -164,6 +164,7 @@ enum class Action {
   kCheckHealth,
   kDoctor,
   kUpdate,  // asks first
+  kToggleBanner,  // shows all of a long error message, or shortens it again
 };
 
 enum class Role { kButton, kTab, kMenuItem };
@@ -220,6 +221,7 @@ struct ViewState {
   std::string job_id;     // the job of the job view
   int scroll = 0;         // the first row of the job or trash list
   bool renaming = false;  // the window's edit control is over Screen::name_field
+  bool banner_open = false;  // a long error message is shown in full, over the controls
   Dialog dialog;
   Dropdown dropdown;
 };

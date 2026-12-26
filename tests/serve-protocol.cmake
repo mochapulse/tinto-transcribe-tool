@@ -525,10 +525,20 @@ expect_error("${r}" -32602 invalid_params)
 
 # health with `detailed` is what `doctor` checks.
 call(r health "{\"detailed\":true}")
-# A build without models has no assets to list; the report itself is what is checked.
+# A build without models lists no assets and is ready. One with models is not until each is
+# present or pending, and nothing was downloaded here.
+string(JSON total GET "${r}" result models_total)
+string(JSON present GET "${r}" result models_ready)
+string(JSON pending GET "${r}" result models_pending)
+math(EXPR complete "${present} + ${pending}")
+if(complete EQUAL total)
+  set(expected "ON;ON")
+else()
+  set(expected "OFF;OFF")
+endif()
 string(JSON ok GET "${r}" result outcome ok)
 string(JSON ready GET "${r}" result ready)
-expect_equal("doctor after a setup: ${r}" "${ok};${ready}" "ON;ON")
+expect_equal("doctor after a setup: ${r}" "${ok};${ready}" "${expected}")
 
 # A request purges entries older than 15 days.
 call(r delete "{\"job_id\":\"${named_job}\"}")
