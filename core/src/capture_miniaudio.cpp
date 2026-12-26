@@ -267,6 +267,27 @@ std::unique_ptr<ICapture> MakeCapture() {
   return std::make_unique<MiniaudioCapture>();
 }
 
+std::vector<std::string> ListCaptureInputs() {
+  std::vector<std::string> names;
+  ma_context context{};
+  if (!InitContext(context)) return names;
+  ma_device_info* capture = nullptr;
+  ma_uint32 count = 0;
+  if (ma_context_get_devices(&context, nullptr, nullptr, &capture, &count) == MA_SUCCESS) {
+    for (ma_uint32 i = 0; i < count; ++i) {
+#ifndef _WIN32
+      if (context.backend == ma_backend_pulseaudio) {
+        const std::string id = capture[i].id.pulse;
+        if (id.size() >= 8 && id.compare(id.size() - 8, 8, ".monitor") == 0) continue;
+      }
+#endif
+      names.emplace_back(capture[i].name);
+    }
+  }
+  ma_context_uninit(&context);
+  return names;
+}
+
 CaptureProbe ProbeCapture() {
   ma_context context{};
   CaptureProbe result;
