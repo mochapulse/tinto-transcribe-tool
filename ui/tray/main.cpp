@@ -372,7 +372,21 @@ class Tray : public IAccessibleHost {
     if (was_recording != !recording_id_.empty()) UpdateTimer();
     PositionEdit();
     OfferCuda();
+    KeepShownFocus();
     Redraw();
+  }
+
+  // A poll can remove the focused control, such as the row of a restored entry: the keyboard
+  // focus moves to one that is there. A control that is only disabled keeps it.
+  void KeepShownFocus() {
+    if (!keyboard_ || focus_ == 0 || edit_ || !IsWindowVisible(window_)) return;
+    const Screen screen = Layout();
+    for (const Control& control : screen.controls) {
+      if (control.id() == focus_) return;
+    }
+    focus_ = KeepFocus(screen, focus_);
+    AccessibleStructureChanged(window_, *this);
+    if (focus_ != 0) AccessibleFocusChanged(window_, *this, focus_);
   }
 
   void ReadTasks(const Snapshot& snapshot) {
@@ -533,6 +547,8 @@ class Tray : public IAccessibleHost {
     view_state_.tab = Tab::kJobs;
     view_state_.job_view = true;
     view_state_.job_id = job_id;
+    // The card or menu item that was pressed is gone: the focus goes to the way back.
+    focus_ = Control{Action::kShowJobs}.id();
     Refresh();
     Place();
   }
