@@ -17,7 +17,8 @@ relying on memory. Say which calls you could not verify.
 - **Logic.** The UI reaches tinto only through `tinto serve`. No `core/` headers, and no process or
   RPC work on the window message loop.
 - **Tray.** `Shell_NotifyIconW` with `NOTIFYICON_VERSION_4`; re-add the icon on `TaskbarCreated`;
-  right click, left click and keyboard selection open the flyout.
+  left click and keyboard selection open the flyout; right click opens the tinto menu, drawn in
+  the same window.
 - **Flyout.** Borderless tool window placed with `CalculatePopupWindowPosition`; closes on Esc and
   when it loses activation; DWM rounded corners.
 - **DPI.** Per-monitor v2. Lay out in DIPs and handle `WM_DPICHANGED`.
