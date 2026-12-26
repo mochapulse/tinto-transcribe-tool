@@ -90,6 +90,9 @@ Use `tinto health` to check your models and audio devices.
 
 On Windows, quit the tray from its menu before an update or uninstall.
 
+An installed copy updates itself with `tinto update` (also `tinto upgrade` or `tinto -u`), which runs the installer
+with `--update` for the folder it is installed in.
+
 Upgrades replace the install and never migrate data. An install or update first removes every
 file of the installed version (the `tinto` folder: binaries, libraries and licences, and the
 command link or PATH entry), then installs the new one; there is no UI-less install. Your data

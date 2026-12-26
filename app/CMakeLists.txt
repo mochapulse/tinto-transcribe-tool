@@ -31,6 +31,7 @@ add_library(tinto_app STATIC
   src/serialization.cpp
   src/serve.cpp
   src/companion.cpp
+  src/update.cpp
   src/notify_linux.cpp
 )
 target_include_directories(tinto_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)

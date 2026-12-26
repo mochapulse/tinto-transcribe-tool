@@ -27,6 +27,13 @@ endforeach()
 expect_command(2 "unknown command 'diarize'" diarize)
 expect_command(2 "unknown command 'bogus'" bogus)
 expect_command(2 "missing job ID" stop)
+# The build tree is not an installation, so nothing is downloaded or started here.
+foreach(command update upgrade -u)
+  expect_command(1 "was not installed by the installer" ${command})
+  expect_command(2 "unexpected argument" ${command} --bogus)
+  expect_command(0 "Usage: tinto ${command}" help ${command})
+  expect_command(0 "Usage: tinto ${command}" ${command} --help)
+endforeach()
 expect_command(2 "expected one job ID" status)
 
 # Every command has help text.

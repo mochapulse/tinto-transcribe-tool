@@ -1,4 +1,5 @@
 #include "cli.hpp"
+#include "tinto/app/update.hpp"
 
 #include <algorithm>
 #include <iostream>
@@ -80,6 +81,14 @@ int Run(const std::vector<std::string>& args, tinto::app::App& app) {
     return Stop(app, rest, json);
   } else if (command == "align") {
     return Align(app, rest, json);
+  } else if (command == "update" || command == "upgrade" || command == "-u") {
+    if (rest.empty()) {
+      std::cout.flush();  // on Linux the installer replaces this process
+      const std::string error = tinto::app::StartUpdate();
+      if (error.empty()) return 0;
+      std::cerr << command << ": " << error << "\n";
+      return 1;
+    }
   } else if (command == "health" || command == "doctor") {
     if (rest.empty()) return Diagnostics(app, command == "doctor", json);
   } else {
