@@ -15,6 +15,13 @@ Size PanelSize(const ViewState& view);
 Screen DrawPanel(ICanvas& canvas, const PanelModel& model, const ViewState& view, int hover,
                  int focus);
 Dropdown ThemeDropdown(Theme theme, Rect anchor);
+// Closes the open drop-down or dialog and returns the id of the control that opened it, which gets
+// the focus back; 0 when nothing was open.
+int CloseOverlay(ViewState& view);
+// The control to focus: `wanted` while it can be pressed. With none wanted (a screen that opens)
+// the record button, else the first. A wanted control that is gone never falls back to the record
+// button.
+int KeepFocus(const Screen& screen, int wanted);
 // Pixels per DIP: the monitor's scale, shrunk so that the panel fits the work area less a margin.
 float FitScale(float monitor_scale, Size panel, float work_width, float work_height, float margin);
 

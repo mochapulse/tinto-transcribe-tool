@@ -257,6 +257,29 @@ int main() {
     Recorder c;
     CHECK(!Find(Draw(c, PanelModel{}, view), Action::kShowJob)->enabled);
   }
+  // Closing a drop-down or dialog gives the focus back to the control that opened it.
+  {
+    ViewState view;
+    view.dropdown = ThemeDropdown(Theme::Light, {262, 8, 344, 32});
+    CHECK(CloseOverlay(view) == Control{Action::kThemeMenu}.id() && !view.dropdown.open);
+    view.dialog = {true, "Delete job?", "body", "Delete", Action::kDelete, true};
+    CHECK(CloseOverlay(view) == Control{Action::kDelete}.id() && !view.dialog.open);
+    CHECK(CloseOverlay(view) == 0);
+  }
+  // The record button takes the focus only when a screen opens, never as a stand-in for a
+  // control that went away: the next Enter would start or stop a recording.
+  {
+    Recorder canvas;
+    const Screen screen = Draw(canvas, Recording(), {});
+    const int record = Control{Action::kToggleRecording}.id();
+    const int folder = Control{Action::kOpenFolder}.id();
+    CHECK(KeepFocus(screen, 0) == record);
+    CHECK(KeepFocus(screen, folder) == folder);
+    CHECK(KeepFocus(screen, record) == record);
+    CHECK(KeepFocus(screen, Control{Action::kDelete}.id()) != record);
+    CHECK(KeepFocus(screen, Control{Action::kDelete}.id()) != 0);
+    CHECK(KeepFocus({}, record) == 0);
+  }
   // A list row's index never collides with another action's id.
   CHECK((Control{Action::kSelectTab, 100}.id() != Control{Action::kThemeMenu, 0}.id()));
   // Stage words.

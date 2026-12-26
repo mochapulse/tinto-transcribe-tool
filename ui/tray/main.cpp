@@ -458,17 +458,7 @@ class Tray : public IAccessibleHost {
 
   // The controls changed: keep the focus on one of them and tell assistive technology.
   void Changed() {
-    const Screen screen = Layout();
-    const Control* chosen = nullptr;
-    for (const Control& control : screen.controls) {
-      if (!control.focusable || !control.enabled) continue;
-      if (control.id() == focus_) {
-        chosen = &control;
-        break;
-      }
-      if (!chosen || control.action == Action::kToggleRecording) chosen = &control;
-    }
-    focus_ = chosen ? chosen->id() : 0;
+    focus_ = KeepFocus(Layout(), focus_);
     hover_ = 0;
     Redraw();
     AccessibleStructureChanged(window_, *this);
@@ -551,7 +541,8 @@ class Tray : public IAccessibleHost {
     const Control control = *found;
     switch (control.action) {
       case Action::kDismiss:
-        view_state_.dropdown = {};
+      case Action::kCancel:
+        focus_ = CloseOverlay(view_state_);
         break;
       case Action::kSelectTab:
         view_state_.menu = false;
@@ -600,12 +591,9 @@ class Tray : public IAccessibleHost {
         if (view_state_.dialog.action == Action::kDelete) {
           backend_->Delete(confirm_job_);
           view_state_.job_view = false;
+          focus_ = Control{Action::kSelectTab, static_cast<int>(Tab::kJobs)}.id();
         }
         view_state_.dialog = {};
-        break;
-      case Action::kCancel:
-        view_state_.dialog = {};
-        focus_ = Control{Action::kDelete}.id();
         break;
       case Action::kQuit:
         DestroyWindow(window_);

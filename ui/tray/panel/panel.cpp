@@ -115,6 +115,30 @@ Dropdown ThemeDropdown(Theme theme, Rect anchor) {
           Action::kSetTheme};
 }
 
+int CloseOverlay(ViewState& view) {
+  // The dialog only deletes, and every drop-down is opened by the theme field.
+  const int opener = view.dialog.open     ? Control{Action::kDelete}.id()
+                     : view.dropdown.open ? Control{Action::kThemeMenu}.id()
+                                          : 0;
+  view.dialog = {};
+  view.dropdown = {};
+  return opener;
+}
+
+int KeepFocus(const Screen& screen, int wanted) {
+  int record = 0, other = 0;
+  for (const Control& control : screen.controls) {
+    if (!control.focusable || !control.enabled) continue;
+    if (control.id() == wanted) return wanted;
+    if (control.action == Action::kToggleRecording) {
+      record = control.id();
+    } else if (other == 0) {
+      other = control.id();
+    }
+  }
+  return (wanted == 0 && record != 0) || other == 0 ? record : other;
+}
+
 float FitScale(float monitor_scale, Size panel, float work_width, float work_height,
                float margin) {
   return std::min({monitor_scale, (work_width - margin) / panel.width,
