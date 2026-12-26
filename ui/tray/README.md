@@ -1,25 +1,34 @@
 # tinto tray (Windows)
 
-`tinto-tray.exe` puts tinto in the notification area and opens the Quick capture panel. It ships
-in the Windows ZIP next to `tinto.exe`; `install.ps1` adds it to the Start menu as **tinto**.
+`tinto-tray.exe` puts tinto in the notification area. It ships in the Windows ZIP next to
+`tinto.exe`; `install.ps1` adds it to the Start menu as **tinto**.
 
 ## Use
 
 - The icon starts from the Start menu, and also whenever `tinto record` starts a recording and no
   tray is running in the session. If it cannot start, recording goes on as usual.
-- Right click, left click or the keyboard open the panel. Esc or a click elsewhere closes it.
-- The round button starts or stops recording. It is disabled while a job is being transcribed or
-  diarized; **Start recording** in the menu still records a new job then.
-- The panel shows the recording job, else the job being processed, else the newest one: elapsed
-  time (or the length of the recorded speech), state and name, the live signal (microphone in
-  amber, system audio in gray) and the three stages.
-- The **⋯** button (or the Menu key, or Shift+F10) has Start/Stop, Rename job, Open job folder,
-  Delete job (to the trash, restorable for 15 days with `tinto restore`) and Quit tinto tray.
+- A left click or keyboard selection opens the panel; a right click opens the tinto menu. Both
+  close with Esc or a click elsewhere. In the panel, the Menu key or Shift+F10 opens the menu.
+- The panel has six tabs: **Capture**, **Jobs**, **Trash**, **Setup**, **Health** and **Help**.
+  It has a fixed size of 360 by 600 DIPs and shrinks to fit a smaller screen.
+- **Capture** has the record button, the elapsed time (or the length of the recorded speech), the
+  state and name of the job, the live signal (microphone in amber, system audio in gray), the three
+  stages, the job's card and **Open job folder**. The round button is disabled while a job is being
+  transcribed or diarized; **Start recording** in the menu still records a new job then. The shown
+  job is the recording one, else the one being processed, else the newest one.
+- The job's card (or **Current job** in the menu) opens its view under **Jobs**: rename, open the
+  folder, stop its recording, and delete it (to the trash, restorable for 15 days with
+  `tinto restore`; not while one of its stages runs). A failed stage shows a cross.
+- **Help** lists what tinto does, its version and **Quit tinto tray**, which the menu has too.
+- Not available in the tray yet: the job list, stage controls, alignment, the trash list, setup,
+  calibration, the CUDA add-on, health and doctor. Those screens say so and point to the command
+  line.
 - It shows a Windows notification when a job completes or a stage fails. It learns this by polling
   (every 5 seconds, every second while the panel is open), so what happened while it was closed is
   not announced, nor is a stage that is run again and ends between two polls. Windows may hold
   notifications back (Do not disturb, or turned off in Settings); the job is unaffected.
-- The theme button cycles System, Light and Dark. The choice is kept in `~/.tinto/tray.ini`.
+- The theme list at the top (or **Theme** in the menu) picks System, Light or Dark. The choice is
+  kept in `~/.tinto/tray.ini`.
 
 Only the tray in the default install folder (`%LOCALAPPDATA%\Programs\tinto`) registers the icon
 GUID; other copies identify the icon by window and ID.
@@ -34,11 +43,21 @@ The tray links neither the core, whisper nor sherpa.
 
 | Part | File |
 | --- | --- |
-| Window, icon, menu, dialogs, live signal | `main.cpp` |
+| Window, icon, input, what each control does, live signal | `main.cpp` |
 | Two `tinto serve` children (poll, commands) on their own threads | `backend.cpp` |
-| Drawing of the panel (Direct2D, DirectWrite) | `panel.cpp` |
+| Drawing calls on Direct2D and DirectWrite, palette colors | `canvas_d2d.cpp` |
 | UI Automation for the drawn controls | `accessibility.cpp` |
+| `--render` sample states | `render.cpp` |
+| Drawing-call interface, shared with other platforms | `panel/canvas.hpp` |
+| Shown state, controls and their actions | `panel/model.hpp` |
+| Button, toggle, drop-down, dialog, bars and dots | `panel/widgets.cpp` |
+| Header, tab bar, error banner, scaling | `panel/panel.cpp` |
+| One file per tab, and the right-click menu | `panel/tab_*.cpp`, `panel/menu.cpp` |
 | Protocol client, job state mapping, alerts, waveform columns | `app/include/tinto/app/` (`client.hpp`, `job_view.hpp`, `alerts.hpp`) |
+
+Nothing in `panel/` includes a platform header. A screen is drawn through `ICanvas` and returns its
+controls as data (`Action` and argument); the window performs them. Hit testing, keyboard order and
+UI Automation read the same list.
 
 See [docs/serve-protocol.md](../../docs/serve-protocol.md) and
 [docs/live-signal.md](../../docs/live-signal.md).
@@ -46,11 +65,11 @@ See [docs/serve-protocol.md](../../docs/serve-protocol.md) and
 ## Check
 
 ```text
-tinto-tray.exe --render <directory>    # panel-light.png and panel-dark.png with sample states
+tinto-tray.exe --render <directory>    # panel-light.png and panel-dark.png with every screen
 tinto-tray.exe --check-resources       # exit code 0 when the embedded icons load
 ```
 
 `ctest` covers the protocol client and state mapping (`tray-client`, all platforms), the
 alert rules (`alerts`), the
-auto-start rules (`companion-hook`) and the tray's pipes and threads against `tinto-fake`
-(`tray-backend`, Windows). The window itself is checked by hand on Windows 11.
+auto-start rules (`companion-hook`), the panel layout (`tray-panel`) and the tray's pipes and threads against `tinto-fake`
+(`tray-backend`; both on Windows). The window itself is checked by hand on Windows 11.
