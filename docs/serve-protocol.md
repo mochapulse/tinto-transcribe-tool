@@ -49,7 +49,7 @@ with the server's `version` and `schema_version` in `error.data`:
 | `status` | `job_id` | `tinto status <id> --json` |
 | `rename` | `job_id`, `name` | `tinto rename <id> --name N --json` |
 | `delete` | `job_id`; optional `target` (`transcript`, `audio`; default the whole job) | `tinto delete <id> [transcript\|audio] --json` |
-| `restore` | `job_id`; optional `target` (`transcript`, `audio`; default the newest deletion), `trash_id` (that entry only) | `tinto restore <id> [transcript\|audio] --json` |
+| `restore` | `job_id`; optional `target` (`job`, `transcript`, `audio`; default the newest deletion), `trash_id` (that entry only) | `tinto restore <id> [transcript\|audio] --json` |
 | `start`, `resume` | `job_id`, `stage` (`record`, `transcribe`, `diarize`); optional `model`, `lang`, `threads`, `speakers`, `source`, `device` | `tinto start\|resume <id> --stage S --json` |
 | `stop` | `job_id`, `stage` | `tinto stop <id> --stage S --json` |
 | `align` | `job_id`; optional `transcribe_run`, `diarize_run` | `tinto align <id> --json` |

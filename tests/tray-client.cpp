@@ -375,6 +375,13 @@ void TestTabs(Client& client) {
   CHECK(back.outcome.ok() && back.target == app::DeleteTarget::kTranscript);
   CHECK(client.Restore({job, app::DeleteTarget::kAudio, std::nullopt}).outcome.ok());
   CHECK(state(1) == "complete" && !client.Status(job).job.audio_deleted);
+  // The real server must accept the whole-job target, and must not restore anything else for it.
+  CHECK(client.Delete(job, app::DeleteTarget::kTranscript).outcome.ok());
+  CHECK(!client.Restore({job, app::DeleteTarget::kJob, std::nullopt}).outcome.ok());
+  CHECK(client.Delete(job).outcome.ok());
+  const auto whole = client.Restore({job, app::DeleteTarget::kJob, std::nullopt});
+  CHECK(whole.outcome.ok() && whole.target == app::DeleteTarget::kJob);
+  CHECK(client.Restore({job, app::DeleteTarget::kTranscript, std::nullopt}).outcome.ok());
 
   app::SetupRequest calibrate;
   calibrate.lazy = true;

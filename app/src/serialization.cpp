@@ -332,9 +332,12 @@ bool FromJson(const std::string& text, RestoreRequest& out, std::string& error) 
   Reader r(text, {"job_id", "target", "trash_id"}, error);
   r.OptStr("trash_id", out.trash_id);
   r.Str("job_id", out.job_id);
-  DeleteTarget target = DeleteTarget::kJob;
-  r.Enum("target", target, ParseDeleteTarget, "transcript or audio");
-  if (target != DeleteTarget::kJob) out.target = target;
+  // Unlike delete, no target means "the newest deletion", so the whole job has to be named.
+  const auto parse = [](const std::string& text) -> std::optional<DeleteTarget> {
+    if (text == "job") return DeleteTarget::kJob;
+    return ParseDeleteTarget(text);
+  };
+  r.Enum("target", out.target, parse, "job, transcript or audio");
   return r.ok();
 }
 

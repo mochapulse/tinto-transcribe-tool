@@ -348,8 +348,6 @@ void Backend::Align(app::AlignRequest request) {
 
 void Backend::Restore(app::RestoreRequest request, std::string label) {
   const std::string entry = request.trash_id.value_or(std::string());
-  // `serve` takes only a part as `target`; the trash ID alone names a whole-job entry.
-  if (request.target == app::DeleteTarget::kJob) request.target.reset();
   {
     std::lock_guard lock(mutex_);
     for (const auto& [other, done] : restores_) {
