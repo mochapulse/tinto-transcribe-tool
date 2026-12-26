@@ -21,6 +21,8 @@ void DrawHealthTab(Ui& ui, const PanelModel& model);
 void DrawHelpTab(Ui& ui, const PanelModel& model);
 void DrawMenu(Ui& ui, const PanelModel& model);
 
+// "640 MB", rounded up.
+std::string MegabytesText(std::uint64_t bytes);
 // The text of a stage option field and of a run ID.
 std::string ChoiceText(const StageOptions& options, Action menu, int arg);
 std::string RunLabel(const std::string& run_id);

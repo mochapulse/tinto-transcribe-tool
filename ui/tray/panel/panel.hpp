@@ -36,6 +36,14 @@ void Choose(PanelModel& model, const Dropdown& list, int item);
 Dropdown DeleteDropdown(Rect anchor);
 // The confirmation that names what goes to the trash.
 Dialog DeleteDialog(const std::string& label, app::DeleteTarget target);
+// True when a CUDA report offers a download for this computer.
+bool CudaInstallable(const app::CudaSetupResult& report);
+// The confirmation before the download, which names its size.
+Dialog CudaDialog(std::uint64_t bytes);
+// Why tinto cannot be updated now, or an empty string: the installer refuses while tinto runs
+// anything, and a recording must never be at risk.
+std::string UpdateBlocker(const PanelModel& model);
+Dialog UpdateDialog();
 // The job list's first row after scrolling `rows` (negative is up).
 int ScrolledTo(const Screen& screen, int rows);
 // When the keyboard would leave the shown rows from the first or last one and there are more,

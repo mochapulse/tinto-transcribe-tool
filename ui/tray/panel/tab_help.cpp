@@ -1,3 +1,4 @@
+#include "panel.hpp"
 #include "tabs.hpp"
 
 namespace tinto::tray {
@@ -17,7 +18,15 @@ void DrawHelpTab(Ui& ui, const PanelModel& model) {
   ui.Line(x, y + 4, x + w);
   ui.Note("tinto " + model.version + "  \u00B7  local and private", {x, y + 10, x + w, y + 30},
           {11}, Tone::kMuted);
-  ui.Button({x, y + 36, x + w, y + 66}, "Quit tinto tray", Icon::kPower, Action::kQuit);
+  const std::string blocker = UpdateBlocker(model);
+  ui.Button({x, y + 36, x + w, y + 66}, "Update tinto", std::nullopt, Action::kUpdate,
+            ButtonKind::kPlain, blocker.empty());
+  y += 72;
+  if (!blocker.empty()) {
+    ui.Note(blocker, {x, y - 4, x + w, y + 12}, {11}, Tone::kMuted);
+    y += 18;
+  }
+  ui.Button({x, y, x + w, y + 30}, "Quit tinto tray", Icon::kPower, Action::kQuit);
 }
 
 }  // namespace tinto::tray

@@ -40,9 +40,21 @@
   or the audio) and the days it has left. **Restore** brings back exactly that entry. When it cannot,
   for example because newer files are in place or the job itself is still deleted, the reason is
   shown and the entry stays. A long list scrolls like the job list.
-- **Help** lists what tinto does, its version and **Quit tinto tray**, which the menu has too.
-- Not available in the tray yet: setup, calibration, the CUDA add-on, health and
-  doctor. Those screens say so and point to the command line.
+- **Setup** shows this computer and the picked models. **Calibrate** is `tinto calibrate` and **Run
+  setup** is `tinto init`, with the options above them; turning on **lazy** turns off **verify**, and
+  the reverse. They can download models. While one runs, the tab shows its latest progress lines and
+  no other can be started. A calibration clip of your own is chosen in the Windows file dialog.
+- **Install CUDA add-on (GPU)** first reports whether this computer can use it. When it can, a
+  confirmation names the download size; nothing is downloaded before **Download**.
+- **Health** is `tinto health`, read again each time Setup or Health is opened. **Run doctor** is
+  `tinto doctor`: it verifies the checksums and lists the files, the engines and the data folder.
+- **Help** lists what tinto does, its version, **Update tinto** and **Quit tinto tray**, which the
+  menu has too.
+- **Update tinto** asks first, then closes the tray and opens a console window that runs
+  `tinto update` once the tray is gone (the installer replaces nothing while it runs). The window
+  shows the result and stays until Enter is pressed; the tray is opened again, updated or not. The
+  button is disabled while anything records, is processed or is being set up, so an update never
+  touches a recording; the installer also refuses while any other tinto process runs.
 - It shows a Windows notification when a job completes or a stage fails. It learns this by polling
   (every 5 seconds, every second while the panel is open), so what happened while it was closed is
   not announced, nor is a stage that is run again and ends between two polls. Windows may hold
@@ -54,7 +66,8 @@ Only the tray in the default install folder (`%LOCALAPPDATA%\Programs\tinto`) re
 GUID; other copies identify the icon by window and ID.
 
 Quit removes the icon and ends the tray's `tinto serve` children. Recording and processing keep
-running. The tray and the command line see the same jobs only when they use the same
+running. A setup, calibration, CUDA download or doctor started from the tray is stopped at once,
+with the downloads it started. The tray and the command line see the same jobs only when they use the same
 `TINTO_HOME`.
 
 ## Design
@@ -64,7 +77,8 @@ The tray links neither the core, whisper nor sherpa.
 | Part | File |
 | --- | --- |
 | Window, icon, input, what each control does, live signal | `main.cpp` |
-| Two `tinto serve` children (poll, commands) on their own threads | `backend.cpp` |
+| `tinto serve` children on their own threads: poll, job commands, record and stop, setup, health. So a slow call never delays stopping a recording | `backend.cpp` |
+| The window that runs `tinto update` and reopens the tray | `update.cpp` |
 | Drawing calls on Direct2D and DirectWrite, palette colors | `canvas_d2d.cpp` |
 | UI Automation for the drawn controls | `accessibility.cpp` |
 | `--render` sample states | `render.cpp` |
@@ -92,5 +106,5 @@ tinto-tray.exe --check-resources       # exit code 0 when the embedded icons loa
 
 `ctest` covers the protocol client and state mapping (`tray-client`, all platforms), the
 alert rules (`alerts`), the
-auto-start rules (`companion-hook`), the panel layout (`tray-panel`) and the tray's pipes and threads against `tinto-fake`
-(`tray-backend`; both on Windows). The window itself is checked by hand on Windows 11.
+auto-start rules (`companion-hook`), the panel layout (`tray-panel`) and the tray's pipes, threads and update window (with stubs,
+never a real update) against `tinto-fake` (`tray-backend`; both on Windows). The window itself is checked by hand on Windows 11.

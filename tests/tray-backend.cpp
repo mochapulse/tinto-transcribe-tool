@@ -4,11 +4,14 @@
 
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <thread>
 
 #include "backend.hpp"
+#include "update.hpp"
 
 namespace fs = std::filesystem;
 using tinto::client::Phase;
@@ -162,6 +165,38 @@ static void TestStopIsNotQueued(const fs::path& tinto, const std::string& versio
   // The stage was still stopping when the recording had already ended.
   CHECK(Pending(backend.Get(), slow, tinto::app::Stage::kTranscribe));
   CHECK(Wait([&] { return !Pending(backend.Get(), slow, tinto::app::Stage::kTranscribe); }));
+}
+
+// The update window: it waits for the tray, then for `update` and everything that starts, and
+// opens the tray again. Stubs stand for tinto and the tray; no update ever runs.
+static void TestUpdateWindow(const fs::path& home) {
+  const fs::path folder = home / "update stubs";
+  fs::create_directories(folder);
+  const fs::path log = folder / "log.txt", cli = folder / "tinto stub.cmd",
+                 app = folder / "tray stub.cmd";
+  {
+    std::ofstream out(cli);
+    out << "@echo cli %1>> \"%~dp0log.txt\"\n"
+           "@start /b cmd /c \"ping -n 3 127.0.0.1 >nul & echo installer>> \"%~dp0log.txt\"\"\n";
+    std::ofstream(app) << "@echo tray>> \"%~dp0log.txt\"\n@exit\n";
+  }
+  wchar_t command[] = L"ping.exe -n 3 127.0.0.1";
+  STARTUPINFOW startup{sizeof(startup)};
+  PROCESS_INFORMATION old{};
+  CHECK(CreateProcessW(nullptr, command, nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
+                       nullptr, &startup, &old));
+  CHECK(tinto::tray::StartUpdateWindow(cli, app, old.dwProcessId, false));
+  CHECK(!fs::exists(log));  // not before the old tray is gone
+  const auto read = [&] {
+    std::ifstream in(log);
+    std::ostringstream text;
+    text << in.rdbuf();
+    return text.str();
+  };
+  CHECK(Wait([&] { return read().find("tray") != std::string::npos; }));
+  CHECK(read() == "cli update\ninstaller\ntray\n");
+  CloseHandle(old.hThread);
+  CloseHandle(old.hProcess);
 }
 
 int wmain(int argc, wchar_t** argv) {
@@ -448,6 +483,7 @@ int wmain(int argc, wchar_t** argv) {
 
   TestStopIsNotQueued(tinto, version);
   TestTasks(fs::absolute(argv[0]), tinto, version);
+  TestUpdateWindow(home);
 
   if (g_failures) {
     std::cerr << g_failures << " check(s) failed\n";

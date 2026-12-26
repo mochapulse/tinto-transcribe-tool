@@ -8,6 +8,7 @@
 #include <wrl/client.h>
 #include <commctrl.h>
 #include <dwmapi.h>
+#include <shobjidl.h>
 // initguid.h gives this file the definitions of the accessibility property IDs.
 #include <initguid.h>
 #include <oleacc.h>
@@ -30,6 +31,7 @@
 #include "render.hpp"
 #include "resource.h"
 #include "tinto/app/live_signal.hpp"
+#include "update.hpp"
 
 namespace fs = std::filesystem;
 
@@ -345,6 +347,7 @@ class Tray : public IAccessibleHost {
     }
     SelectViewed(snapshot);
     ReadTrash(snapshot);
+    ReadTasks(snapshot);
     model_.devices = snapshot.devices;
     // A device that was unplugged falls back to the default one.
     std::string& device = model_.options.device;
@@ -366,7 +369,94 @@ class Tray : public IAccessibleHost {
     }
     if (was_recording != !recording_id_.empty()) UpdateTimer();
     PositionEdit();
+    OfferCuda();
     Redraw();
+  }
+
+  void ReadTasks(const Snapshot& snapshot) {
+    model_.task = snapshot.task;
+    model_.done_task = snapshot.done_task;
+    model_.task_lines = snapshot.task_lines;
+    model_.task_error = snapshot.task_error;
+    model_.setup = snapshot.setup;
+    model_.cuda = snapshot.cuda;
+    model_.checking = snapshot.checking;
+    model_.health = snapshot.health;
+    model_.health_detailed = snapshot.health_detailed;
+  }
+
+  // The CUDA report that was asked for has arrived: with the user still on Setup, ask at once
+  // whether to download. Otherwise the tab shows the report and the button asks.
+  void OfferCuda() {
+    if (!cuda_asked_ || model_.task != Task::kNone) return;
+    cuda_asked_ = false;
+    if (model_.cuda && CudaInstallable(*model_.cuda) && IsWindowVisible(window_) &&
+        !view_state_.menu && view_state_.tab == Tab::kSetup && !view_state_.dialog.open &&
+        !view_state_.dropdown.open) {
+      view_state_.dialog = CudaDialog(model_.cuda->download_bytes);
+      focus_ = Control{Action::kCancel}.id();
+      Changed();
+    }
+  }
+
+  // Opening Setup or Health reads the machine again.
+  void CheckMachine() {
+    if (!view_state_.menu &&
+        (view_state_.tab == Tab::kSetup || view_state_.tab == Tab::kHealth)) {
+      backend_->CheckHealth(false);
+    }
+  }
+
+  // Runs a setup or calibration with the chosen options.
+  void RunSetup(Task task) {
+    const SetupOptions& options = model_.setup_options;
+    app::SetupRequest request;
+    request.lazy = options.lazy;
+    request.verify = options.verify;
+    request.skip_models = task == Task::kSetup && options.skip_models;
+    request.clip = options.clip;
+    backend_->Setup(task, std::move(request));
+    ReadTasks(backend_->Get());
+  }
+
+  // The system file dialog; empty when cancelled. The panel stays while it is open.
+  std::string PickClip() {
+    Microsoft::WRL::ComPtr<IFileOpenDialog> dialog;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
+                                IID_PPV_ARGS(&dialog)))) {
+      return {};
+    }
+    const COMDLG_FILTERSPEC filter[] = {{L"WAV audio", L"*.wav"}};
+    dialog->SetFileTypes(1, filter);
+    dialog->SetTitle(L"Calibration clip");
+    FILEOPENDIALOGOPTIONS flags = 0;
+    dialog->GetOptions(&flags);
+    dialog->SetOptions(flags | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST);
+    picking_ = true;
+    const HRESULT shown = dialog->Show(window_);
+    picking_ = false;
+    SetForegroundWindow(window_);
+    Microsoft::WRL::ComPtr<IShellItem> item;
+    PWSTR path = nullptr;
+    if (FAILED(shown) || FAILED(dialog->GetResult(&item)) ||
+        FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
+      return {};
+    }
+    std::string chosen = Narrow(path);
+    CoTaskMemFree(path);
+    return chosen;
+  }
+
+  // Starts the window that updates tinto and opens the tray again; the tray closes after this.
+  bool StartUpdate() {
+    if (!UpdateBlocker(model_).empty()) return false;
+    const fs::path folder = ExecutableDir();
+    if (!StartUpdateWindow(folder / "tinto.exe", folder / "tinto-tray.exe", GetCurrentProcessId(),
+                           true)) {
+      update_error_ = "update: could not start PowerShell; run tinto update in a terminal";
+      return false;
+    }
+    return true;
   }
 
   static JobItem Listed(const JobEntry& entry, const std::vector<StageCommand>& pending) {
@@ -420,9 +510,10 @@ class Tray : public IAccessibleHost {
     model_.notice = copy_notice_.empty() ? snapshot.notice : copy_notice_;
     // The job view reports its own job's failure, the other screens the shown job's.
     const bool viewing = view_state_.tab == Tab::kJobs && view_state_.job_view;
-    model_.message = !snapshot.error.empty() ? snapshot.error
-                     : viewing               ? model_.viewed.problem
-                                             : view_.problem;
+    model_.message = !update_error_.empty()     ? update_error_
+                     : !snapshot.error.empty() ? snapshot.error
+                     : viewing                 ? model_.viewed.problem
+                                               : view_.problem;
   }
 
   void ReadTrash(const Snapshot& snapshot) {
@@ -449,6 +540,7 @@ class Tray : public IAccessibleHost {
     const Snapshot snapshot = backend_->Get();
     SelectViewed(snapshot);
     ReadTrash(snapshot);
+    ReadTasks(snapshot);
   }
 
   void UpdateClock() {
@@ -542,6 +634,7 @@ class Tray : public IAccessibleHost {
 
   // Opens the panel on the capture tab, or the right-click menu.
   void Show(POINT anchor, bool keyboard, bool menu) {
+    if (picking_) return;  // the file dialog is over the panel
     // A click on the icon deactivates the open panel first; do not reopen it at once.
     if (!keyboard && menu == view_state_.menu && GetTickCount64() - hidden_at_ < 250) return;
     EndRename(true);
@@ -582,6 +675,7 @@ class Tray : public IAccessibleHost {
     backend_->SetWatched(false);
     backend_->ClearError();
     copy_notice_.clear();
+    update_error_.clear();
   }
 
   // Keyboard dismissal gives the focus back to the notification area.
@@ -828,6 +922,7 @@ class Tray : public IAccessibleHost {
         view_state_.job_view = false;
         view_state_.scroll = 0;
         Place();
+        CheckMachine();
         break;
       case Action::kShowJob:
         ViewJob(model_.jobs[static_cast<std::size_t>(control.arg)].id);
@@ -909,7 +1004,59 @@ class Tray : public IAccessibleHost {
             focus_ = Control{Action::kDelete}.id();
           }
         }
+        if (view_state_.dialog.action == Action::kCuda) {
+          backend_->SetupCuda({true, view_state_.dialog.bytes});
+          focus_ = Control{Action::kCuda}.id();
+        }
+        if (view_state_.dialog.action == Action::kUpdate) {
+          focus_ = Control{Action::kUpdate}.id();
+          if (StartUpdate()) {
+            DestroyWindow(window_);
+            return;
+          }
+        }
         view_state_.dialog = {};
+        break;
+      case Action::kToggleLazy:
+        model_.setup_options.lazy = !model_.setup_options.lazy;
+        // A model that is not downloaded cannot be measured.
+        if (model_.setup_options.lazy) model_.setup_options.verify = false;
+        break;
+      case Action::kToggleVerify:
+        model_.setup_options.verify = !model_.setup_options.verify;
+        if (model_.setup_options.verify) model_.setup_options.lazy = false;
+        break;
+      case Action::kToggleSkipModels:
+        model_.setup_options.skip_models = !model_.setup_options.skip_models;
+        break;
+      case Action::kToggleClip:
+        model_.setup_options.clip =
+            model_.setup_options.clip.empty() ? PickClip() : std::string();
+        break;
+      case Action::kCalibrate:
+        RunSetup(Task::kCalibrate);
+        break;
+      case Action::kRunSetup:
+        RunSetup(Task::kSetup);
+        break;
+      case Action::kCuda:
+        if (model_.cuda && CudaInstallable(*model_.cuda)) {
+          view_state_.dialog = CudaDialog(model_.cuda->download_bytes);
+          focus_ = Control{Action::kCancel}.id();
+        } else {
+          cuda_asked_ = true;
+          backend_->SetupCuda({});
+        }
+        break;
+      case Action::kCheckHealth:
+        backend_->CheckHealth(false);
+        break;
+      case Action::kDoctor:
+        backend_->CheckHealth(true);
+        break;
+      case Action::kUpdate:
+        view_state_.dialog = UpdateDialog();
+        focus_ = Control{Action::kCancel}.id();
         break;
       case Action::kRestore:
         Restore(model_.trash[static_cast<std::size_t>(control.arg)]);
@@ -948,8 +1095,6 @@ class Tray : public IAccessibleHost {
       case Action::kQuit:
         DestroyWindow(window_);
         return;
-      case Action::kUnavailable:
-        break;
     }
     if (IsWindowVisible(window_)) Changed();
   }
@@ -1079,7 +1224,7 @@ class Tray : public IAccessibleHost {
         Redraw();
         return 0;
       case WM_ACTIVATE:
-        if (LOWORD(wParam) == WA_INACTIVE) Hide();
+        if (LOWORD(wParam) == WA_INACTIVE && !picking_) Hide();
         return 0;
       case WM_SETTINGCHANGE:
       case WM_THEMECHANGED:
@@ -1222,6 +1367,9 @@ class Tray : public IAccessibleHost {
   HBRUSH edit_brush_ = nullptr;
   COLORREF edit_color_ = 0;
   bool swallow_up_ = false;  // the release that follows the double click
+  bool cuda_asked_ = false;  // the next CUDA report opens its confirmation
+  bool picking_ = false;     // the file dialog is open
+  std::string update_error_;  // why the update window did not start
 };
 
 }  // namespace
