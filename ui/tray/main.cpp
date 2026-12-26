@@ -1,5 +1,6 @@
-// tinto-tray: the notification-area icon and the Quick capture panel. It drives tinto through
-// `tinto serve` (backend.cpp), draws with panel.cpp and reads the recorder's live signal.
+// tinto-tray: the notification-area icon, its panel and right-click menu. It drives tinto through
+// `tinto serve` (backend.cpp), lays out with panel/, draws with canvas_d2d.cpp and reads the
+// recorder's live signal.
 #include <windows.h>
 #include <windowsx.h>
 
@@ -17,12 +18,14 @@
 
 #include "accessibility.hpp"
 #include "backend.hpp"
+#include "canvas_d2d.hpp"
 #include "dialog_ids.h"
-#include "panel.hpp"
+#include "panel/panel.hpp"
+#include "panel/widgets.hpp"
+#include "render.hpp"
 #include "resource.h"
 #include "tinto/app/live_signal.hpp"
 
-using Microsoft::WRL::ComPtr;
 namespace fs = std::filesystem;
 
 namespace tinto::tray {
@@ -37,27 +40,6 @@ constexpr UINT kFrameMs = 33;
 // {8A6947C0-3E1C-480A-9835-431DEB32FB5F}. Only the installed tray uses it (UsesIconGuid): Windows ties it to the path
 // that first registers it, so a test or development run must never do so.
 constexpr GUID kTrayGuid = {0x8a6947c0, 0x3e1c, 0x480a, {0x98, 0x35, 0x43, 0x1d, 0xeb, 0x32, 0xfb, 0x5f}};
-
-enum MenuId : int { kMenuRecord = 1, kMenuRename, kMenuFolder, kMenuDelete, kMenuQuit };
-
-std::wstring Widen(const std::string& text) {
-  if (text.empty()) return {};
-  const int size = MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()),
-                                       nullptr, 0);
-  std::wstring out(static_cast<std::size_t>(size), L'\0');
-  MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), out.data(), size);
-  return out;
-}
-
-std::string Narrow(const std::wstring& text) {
-  if (text.empty()) return {};
-  const int size = WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()),
-                                       nullptr, 0, nullptr, nullptr);
-  std::string out(static_cast<std::size_t>(size), '\0');
-  WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), out.data(), size,
-                      nullptr, nullptr);
-  return out;
-}
 
 fs::path ExecutableDir() {
   std::wstring buffer(32768, L'\0');
@@ -95,15 +77,15 @@ void SaveTheme(Theme theme) {
 }
 
 // "Dec 24, 10:30" in local time, for a job without a name.
-std::wstring LocalTime(const std::string& utc) {
+std::string LocalTime(const std::string& utc) {
   const auto seconds = client::ParseUtcSeconds(utc);
-  if (!seconds) return Widen(utc);
+  if (!seconds) return utc;
   const std::time_t instant = static_cast<std::time_t>(*seconds);
   std::tm local{};
-  if (localtime_s(&local, &instant) != 0) return Widen(utc);
+  if (localtime_s(&local, &instant) != 0) return utc;
   wchar_t text[64];
-  if (wcsftime(text, 64, L"%b %d, %H:%M", &local) == 0) return Widen(utc);
-  return text;
+  if (wcsftime(text, 64, L"%b %d, %H:%M", &local) == 0) return utc;
+  return Narrow(text);
 }
 
 struct Name {
@@ -139,7 +121,7 @@ class Tray : public IAccessibleHost {
   explicit Tray(HINSTANCE instance) : instance_(instance) {}
 
   int Run() {
-    if (!LoadMark() || !painter_.Init(mark_)) return 1;
+    if (!LoadMark() || !surface_.Init(mark_)) return 1;
     WNDCLASSW window_class = {};
     window_class.lpfnWndProc = &Tray::WindowProc;
     window_class.hInstance = instance_;
@@ -155,7 +137,9 @@ class Tray : public IAccessibleHost {
     ChangeWindowMessageFilterEx(window_, taskbar_created_, MSGFLT_ALLOW, nullptr);
 
     model_.theme = LoadTheme();
-    model_.subtitle = L"Connecting\u2026";
+    model_.version = TINTO_VERSION;
+    model_.high_contrast = HighContrast();
+    model_.state = "Connecting\u2026";
     if (!LoadTrayIcon()) return 1;
     AddTrayIcon();  // without a taskbar yet, TaskbarCreated adds it later
     backend_ = std::make_unique<Backend>(ExecutableDir() / "tinto.exe", TINTO_VERSION,
@@ -180,45 +164,67 @@ class Tray : public IAccessibleHost {
 
   // --- UI Automation ----------------------------------------------------------------
 
+  std::wstring Title() override {
+    return view_state_.menu ? L"tinto menu" : L"tinto Quick capture";
+  }
+
   std::vector<AccessibleItem> Items() override {
     std::vector<AccessibleItem> items;
     if (!IsWindowVisible(window_)) return items;
+    const Screen screen = Layout();
     AccessibleItem status;
-    status.name = model_.subtitle + L", " + model_.clock;
-    static const wchar_t* const stages[] = {L"Record", L"Transcribe", L"Speakers"};
-    for (int i = 0; i < 3; ++i) {
-      const auto& stage = model_.stages[i];
-      status.name += std::wstring(L", ") + stages[i] + L" " +
-                     (stage.failed     ? std::wstring(L"failed")
-                      : stage.paused   ? std::wstring(L"paused")
-                      : stage.complete ? std::wstring(L"complete")
-                      : stage.running  ? std::wstring(L"running ") +
-                                             std::to_wstring(static_cast<int>(stage.fraction * 100)) +
-                                             L"%"
-                                       : std::wstring(L"pending"));
-    }
-    if (!model_.message.empty()) status.name += L". " + model_.message;
-    status.client = Pixels({90, 56, 260, 114});
+    status.name = Widen(Description(screen));
+    status.client = Pixels(view_state_.menu ? Rect{0, 0, kMenuSize.width, 52}
+                                            : Rect{18, 98, 342, 156});
     items.push_back(status);
-    const auto hits = PanelHits(model_);
-    for (int i = 0; i < static_cast<int>(hits.size()); ++i) {
+    for (const Control& control : screen.controls) {
+      if (!control.focusable) continue;
       AccessibleItem item;
-      item.id = i + 1;
-      item.name = hits[i].name;
-      item.client = Pixels(hits[i].box);
-      item.button = true;
-      item.enabled = hits[i].enabled;
-      item.focused = keyboard_ && focus_ == i;
+      item.id = control.id();
+      item.name = Widen(control.name);
+      item.client = Pixels(control.box);
+      item.role = control.role;
+      item.enabled = control.enabled;
+      item.focused = keyboard_ && focus_ == control.id();
       items.push_back(item);
     }
     return items;
   }
 
-  void Invoke(int id) override { PostMessageW(window_, kInvokeMessage, id - 1, 0); }
+  void Invoke(int id) override { PostMessageW(window_, kInvokeMessage, id, 0); }
 
  private:
-  RECT Pixels(const D2D1_RECT_F& box) const {
+  // What a screen reader hears before the controls.
+  std::string Description(const Screen& screen) const {
+    if (view_state_.menu || view_state_.dialog.open) return screen.text;
+    std::string text = model_.state + ", " + model_.clock;
+    static const char* const kStages[] = {"Record", "Transcribe", "Speakers"};
+    for (int i = 0; i < 3 && model_.has_job; ++i) {
+      text += std::string(", ") + kStages[i] + " " + StageText(model_.stages[i], i);
+    }
+    return screen.text.empty() ? text : text + ". " + screen.text;
+  }
+
+  Screen Layout() {
+    Screen screen;
+    surface_.Measure([&](ICanvas& canvas) {
+      screen = DrawPanel(canvas, model_, view_state_, 0, 0);
+    });
+    return screen;
+  }
+
+  // Pixels per DIP: the monitor's scale, smaller when the screen cannot hold the panel.
+  float Scale() const {
     const float scale = GetDpiForWindow(window_) / 96.0f;
+    MONITORINFO info = {sizeof(info)};
+    if (!GetMonitorInfoW(MonitorFromPoint(anchor_, MONITOR_DEFAULTTONEAREST), &info)) return scale;
+    return FitScale(scale, PanelSize(view_state_),
+                    static_cast<float>(info.rcWork.right - info.rcWork.left),
+                    static_cast<float>(info.rcWork.bottom - info.rcWork.top), 16);
+  }
+
+  RECT Pixels(const Rect& box) const {
+    const float scale = Scale();
     return {std::lround(box.left * scale), std::lround(box.top * scale),
             std::lround(box.right * scale), std::lround(box.bottom * scale)};
   }
@@ -308,22 +314,23 @@ class Tray : public IAccessibleHost {
     recording_id_ = view.recording_id;
     if (recording_id_ != signal_id_) ReleaseSignal();
 
-    const bool message_was_shown = !model_.message.empty();
     model_.phase = view.phase;
     model_.stages = view.stages;
+    model_.recording = !view.recording_id.empty();
     model_.has_job = !view.job_id.empty();
-    model_.message = Widen(snapshot.error.empty() ? view.problem : snapshot.error);
-    std::wstring subtitle = PhaseName(view.phase);
-    if (!view.job_id.empty()) {
-      subtitle += L"  \u00B7  " + (view.name.empty() ? LocalTime(view.created) : Widen(view.name));
-    }
-    model_.subtitle = snapshot.ready ? subtitle
-                      : snapshot.error.empty() ? L"Connecting\u2026"
-                                               : L"tinto is not available";
+    model_.job_recording = model_.recording && view.recording_id == view.job_id;
+    model_.busy = view.busy;
+    model_.job_id = view.job_id;
+    model_.job_when = view.job_id.empty() ? std::string() : LocalTime(view.created);
+    model_.job_name = view.name.empty() ? model_.job_when : view.name;
+    model_.message = snapshot.error.empty() ? view.problem : snapshot.error;
+    model_.state = snapshot.ready            ? std::string(client::ToString(view.phase))
+                   : snapshot.error.empty() ? std::string("Connecting\u2026")
+                                            : std::string("tinto is not available");
     recorded_seconds_ = view.phase == client::Phase::kStarting ? 0.0 : snapshot.recorded_seconds;
     UpdateClock();
 
-    std::wstring tooltip = L"tinto - " + (snapshot.ready ? PhaseName(view.phase)
+    std::wstring tooltip = L"tinto - " + (snapshot.ready ? Widen(client::ToString(view.phase))
                                                          : std::wstring(L"not available"));
     for (int i = 1; i < 3; ++i) {
       if (view.stages[i].running && view.phase != client::Phase::kRecording) {
@@ -334,7 +341,6 @@ class Tray : public IAccessibleHost {
       tooltip_ = tooltip;
       UpdateTrayIcon();
     }
-    if (message_was_shown != !model_.message.empty() && IsWindowVisible(window_)) Place();
     if (was_recording != !recording_id_.empty()) UpdateTimer();
     Redraw();
   }
@@ -345,7 +351,7 @@ class Tray : public IAccessibleHost {
       const auto started = client::ParseUtcSeconds(view_.created);
       seconds = started ? static_cast<std::int64_t>(std::time(nullptr)) - *started : 0;
     }
-    model_.clock = Widen(client::FormatClock(seconds));
+    model_.clock = client::FormatClock(seconds);
   }
 
   // The live signal is read only while recording and visible. A held reader would keep the
@@ -398,6 +404,7 @@ class Tray : public IAccessibleHost {
   void Redraw() { InvalidateRect(window_, nullptr, FALSE); }
 
   void ApplyFrame() {
+    model_.high_contrast = HighContrast();
     const BOOL dark = Dark();
     DwmSetWindowAttribute(window_, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
     const DWM_WINDOW_CORNER_PREFERENCE corner = DWMWCP_ROUND;
@@ -408,55 +415,64 @@ class Tray : public IAccessibleHost {
   void Paint() {
     PAINTSTRUCT ps;
     BeginPaint(window_, &ps);
-    const float dpi = static_cast<float>(GetDpiForWindow(window_));
-    if (!target_) {
-      RECT rc;
-      GetClientRect(window_, &rc);
-      painter_.d2d()->CreateHwndRenderTarget(
-          D2D1::RenderTargetProperties(),
-          D2D1::HwndRenderTargetProperties(window_, D2D1::SizeU(rc.right, rc.bottom)), &target_);
-    }
-    if (target_) {
-      target_->SetDpi(dpi, dpi);
-      target_->BeginDraw();
-      painter_.Draw(target_.Get(), model_, Dark(), hover_, keyboard_ ? focus_ : -1);
-      if (target_->EndDraw() == D2DERR_RECREATE_TARGET) {
-        target_.Reset();
-        Redraw();
-      }
-    }
+    const bool complete =
+        surface_.Draw(window_, Scale() * 96.0f, Dark(), [this](ICanvas& canvas) {
+          DrawPanel(canvas, model_, view_state_, hover_, keyboard_ ? focus_ : 0);
+        });
+    if (!complete) Redraw();
     EndPaint(window_, &ps);
   }
 
   // Sizes the panel next to the anchor point, inside the work area.
   void Place() {
-    const UINT dpi = GetDpiForWindow(window_);
-    const D2D1_SIZE_F dips = PanelSize(model_);
-    SIZE size = {MulDiv(static_cast<int>(dips.width), dpi, 96),
-                 MulDiv(static_cast<int>(dips.height), dpi, 96)};
+    const float scale = Scale();
+    const Size dips = PanelSize(view_state_);
+    SIZE size = {std::lround(dips.width * scale), std::lround(dips.height * scale)};
     RECT place = {anchor_.x, anchor_.y, anchor_.x + size.cx, anchor_.y + size.cy};
     CalculatePopupWindowPosition(&anchor_, &size,
                                  TPM_RIGHTALIGN | TPM_BOTTOMALIGN | TPM_WORKAREA, nullptr, &place);
     SetWindowPos(window_, HWND_TOPMOST, place.left, place.top, size.cx, size.cy, SWP_SHOWWINDOW);
   }
 
-  void Show(POINT anchor, bool keyboard) {
+  // Opens the panel on the capture tab, or the right-click menu.
+  void Show(POINT anchor, bool keyboard, bool menu) {
     // A click on the icon deactivates the open panel first; do not reopen it at once.
-    if (!keyboard && GetTickCount64() - hidden_at_ < 250) return;
+    if (!keyboard && menu == view_state_.menu && GetTickCount64() - hidden_at_ < 250) return;
+    view_state_ = {};
+    view_state_.menu = menu;
     anchor_ = anchor;
     keyboard_ = keyboard;
     focus_ = 0;
-    hover_ = -1;
+    hover_ = 0;
     // Move to the target monitor before reading its DPI.
     SetWindowPos(window_, nullptr, anchor.x, anchor.y, 0, 0,
                  SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    UpdateClock();
     Place();
     SetForegroundWindow(window_);
     backend_->SetWatched(true);
-    UpdateClock();
     UpdateTimer();
     ApplyFrame();
-    if (keyboard_) AccessibleFocusChanged(window_, *this, focus_ + 1);
+    Changed();
+  }
+
+  // The controls changed: keep the focus on one of them and tell assistive technology.
+  void Changed() {
+    const Screen screen = Layout();
+    const Control* chosen = nullptr;
+    for (const Control& control : screen.controls) {
+      if (!control.focusable || !control.enabled) continue;
+      if (control.id() == focus_) {
+        chosen = &control;
+        break;
+      }
+      if (!chosen || control.action == Action::kToggleRecording) chosen = &control;
+    }
+    focus_ = chosen ? chosen->id() : 0;
+    hover_ = 0;
+    Redraw();
+    AccessibleStructureChanged(window_, *this);
+    if (keyboard_ && focus_ != 0) AccessibleFocusChanged(window_, *this, focus_);
   }
 
   void Hide() {
@@ -491,128 +507,176 @@ class Tray : public IAccessibleHost {
     ShellExecuteW(window_, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
   }
 
-  void Menu(POINT point) {
-    // The job the menu was opened for, whatever a poll shows meanwhile.
+  void Rename() {
+    // The job on screen when it was asked for, whatever a poll shows meanwhile.
     const client::JobView view = view_;
-    const bool has_job = !view.job_id.empty();
-    const bool starting = view.phase == client::Phase::kStarting;
-    const bool stopping = view.phase == client::Phase::kStopping;
-    HMENU menu = CreatePopupMenu();
-    AppendMenuW(menu, MF_STRING | (starting || stopping ? MF_GRAYED : 0), kMenuRecord,
-                view.recording_id.empty() ? L"&Start recording" : L"&Stop recording");
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING | (has_job ? 0 : MF_GRAYED), kMenuRename, L"&Rename job\u2026");
-    AppendMenuW(menu, MF_STRING | (has_job ? 0 : MF_GRAYED), kMenuFolder, L"&Open job folder");
-    AppendMenuW(menu, MF_STRING | (has_job && !view.busy ? 0 : MF_GRAYED), kMenuDelete,
-                L"&Delete job\u2026");
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, kMenuQuit, L"&Quit tinto tray");
+    if (view.job_id.empty()) return;
+    Name name{Widen(view.name)};
     modal_ = true;
-    const int chosen = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTALIGN | TPM_BOTTOMALIGN,
-                                      point.x, point.y, 0, window_, nullptr);
-    PostMessageW(window_, WM_NULL, 0, 0);
-    DestroyMenu(menu);
-    switch (chosen) {
-      case kMenuRecord:
-        if (view.recording_id.empty()) {
-          backend_->StartRecording();
-        } else {
-          backend_->StopRecording(view.recording_id);
-        }
-        break;
-      case kMenuRename: {
-        Name name{Widen(view.name)};
-        if (DialogBoxParamW(instance_, MAKEINTRESOURCEW(IDD_RENAME), window_, RenameProc,
-                            reinterpret_cast<LPARAM>(&name)) == IDOK) {
-          backend_->Rename(view.job_id, Narrow(name.value));
-        }
-        break;
-      }
-      case kMenuFolder:
-        OpenFolder(view.job_id);
-        break;
-      case kMenuDelete: {
-        const std::wstring text =
-            L"Move \u201C" + (view.name.empty() ? LocalTime(view.created) : Widen(view.name)) +
-            L"\u201D to the trash?\n\nIts audio and transcripts can be restored for 15 days with:\n"
-            L"tinto restore " + Widen(view.job_id);
-        if (MessageBoxW(window_, text.c_str(), L"Delete job",
-                        MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2) == IDOK) {
-          backend_->Delete(view.job_id);
-        }
-        break;
-      }
-      case kMenuQuit:
-        DestroyWindow(window_);
-        return;
-      default:
-        break;
+    if (DialogBoxParamW(instance_, MAKEINTRESOURCEW(IDD_RENAME), window_, RenameProc,
+                        reinterpret_cast<LPARAM>(&name)) == IDOK) {
+      backend_->Rename(view.job_id, Narrow(name.value));
     }
     modal_ = false;
-    // A dialog may have left another window active.
+    // The dialog may have left another window active.
     if (GetForegroundWindow() != window_) Hide();
   }
 
-  void Activate(int index) {
-    const auto hits = PanelHits(model_);
-    if (index < 0 || index >= static_cast<int>(hits.size()) || !hits[index].enabled) return;
-    switch (hits[index].button) {
-      case Button::Theme:
-        model_.theme = static_cast<Theme>((static_cast<int>(model_.theme) + 1) % 3);
-        SaveTheme(model_.theme);
-        ApplyFrame();
-        break;
-      case Button::Capture:
-        ToggleRecording();
-        break;
-      case Button::Folder:
-        OpenFolder(view_.job_id);
-        break;
-      case Button::More: {
-        const RECT box = Pixels(hits[index].box);
-        POINT point = {box.right, box.top};
-        ClientToScreen(window_, &point);
-        Menu(point);
-        return;
-      }
-    }
-    Redraw();
+  void AskDelete() {
+    if (view_.job_id.empty()) return;
+    confirm_job_ = view_.job_id;
+    view_state_.dialog = {true,
+                          "Delete job?",
+                          "\u201C" + model_.job_name +
+                              "\u201D goes to the trash. Restore it within 15 days with: "
+                              "tinto restore " + confirm_job_,
+                          "Delete",
+                          Action::kDelete,
+                          true};
   }
 
-  int HitTest(LPARAM point) const {
-    const float scale = GetDpiForWindow(window_) / 96.0f;
-    const float x = GET_X_LPARAM(point) / scale, y = GET_Y_LPARAM(point) / scale;
-    const auto hits = PanelHits(model_);
-    for (int i = 0; i < static_cast<int>(hits.size()); ++i) {
-      const D2D1_RECT_F& box = hits[i].box;
-      if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) return i;
+  void SetTheme(Theme theme) {
+    model_.theme = theme;
+    SaveTheme(theme);
+    ApplyFrame();
+  }
+
+  void Activate(int id) {
+    const Screen screen = Layout();
+    const Control* found = nullptr;
+    for (const Control& control : screen.controls) {
+      if (control.id() == id) found = &control;
     }
-    return -1;
+    if (!found || !found->enabled) return;
+    const Control control = *found;
+    switch (control.action) {
+      case Action::kDismiss:
+        view_state_.dropdown = {};
+        break;
+      case Action::kSelectTab:
+        view_state_.menu = false;
+        view_state_.tab = static_cast<Tab>(control.arg);
+        view_state_.job_view = false;
+        Place();
+        break;
+      case Action::kShowJob:
+        view_state_.menu = false;
+        view_state_.tab = Tab::kJobs;
+        view_state_.job_view = true;
+        Place();
+        break;
+      case Action::kShowJobs:
+        view_state_.job_view = false;
+        break;
+      case Action::kThemeMenu:
+        view_state_.dropdown = ThemeDropdown(model_.theme, control.box);
+        focus_ = Control{Action::kSetTheme, static_cast<int>(model_.theme)}.id();
+        break;
+      case Action::kSetTheme:
+        view_state_.dropdown = {};
+        focus_ = Control{Action::kThemeMenu}.id();
+        SetTheme(static_cast<Theme>(control.arg));
+        break;
+      case Action::kCycleTheme:
+        SetTheme(static_cast<Theme>((static_cast<int>(model_.theme) + 1) % 3));
+        break;
+      case Action::kToggleRecording:
+        ToggleRecording();
+        if (view_state_.menu) {
+          Dismiss();
+          return;
+        }
+        break;
+      case Action::kRename:
+        Rename();
+        break;
+      case Action::kOpenFolder:
+        OpenFolder(view_.job_id);
+        break;
+      case Action::kDelete:
+        AskDelete();
+        break;
+      case Action::kConfirm:
+        if (view_state_.dialog.action == Action::kDelete) {
+          backend_->Delete(confirm_job_);
+          view_state_.job_view = false;
+        }
+        view_state_.dialog = {};
+        break;
+      case Action::kCancel:
+        view_state_.dialog = {};
+        focus_ = Control{Action::kDelete}.id();
+        break;
+      case Action::kQuit:
+        DestroyWindow(window_);
+        return;
+      case Action::kUnavailable:
+        break;
+    }
+    if (IsWindowVisible(window_)) Changed();
+  }
+
+  int HitTest(LPARAM point) {
+    const float scale = Scale();
+    const float x = GET_X_LPARAM(point) / scale, y = GET_Y_LPARAM(point) / scale;
+    const Screen screen = Layout();
+    int hit = 0;
+    for (const Control& control : screen.controls) {  // the last drawn is on top
+      const Rect& box = control.box;
+      if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) hit = control.id();
+    }
+    return hit;
+  }
+
+  void MoveFocus(bool back) {
+    const Screen screen = Layout();
+    std::vector<int> ids;
+    int at = -1;
+    for (const Control& control : screen.controls) {
+      if (!control.focusable || !control.enabled) continue;
+      if (control.id() == focus_) at = static_cast<int>(ids.size());
+      ids.push_back(control.id());
+    }
+    if (ids.empty()) return;
+    const int count = static_cast<int>(ids.size());
+    // The first key only shows where the focus is.
+    if (keyboard_ || at < 0) {
+      at = at < 0 ? 0 : (at + (back ? count - 1 : 1)) % count;
+    }
+    keyboard_ = true;
+    focus_ = ids[at];
+    Redraw();
+    AccessibleFocusChanged(window_, *this, focus_);
+  }
+
+  // Shift+F10 and the menu key show the menu where the panel is.
+  void OpenMenu() {
+    view_state_.dialog = {};
+    view_state_.dropdown = {};
+    view_state_.menu = true;
+    keyboard_ = true;
+    focus_ = 0;
+    Place();
+    Changed();
   }
 
   void Key(WPARAM key) {
-    const auto hits = PanelHits(model_);
-    const int count = static_cast<int>(hits.size());
     const bool shift = GetKeyState(VK_SHIFT) < 0;
     if (key == VK_ESCAPE) {
-      Dismiss();
+      if (view_state_.dialog.open) {
+        Activate(Control{Action::kCancel}.id());
+      } else if (view_state_.dropdown.open) {
+        Activate(Control{Action::kDismiss}.id());
+      } else {
+        Dismiss();
+      }
     } else if (key == VK_TAB || key == VK_LEFT || key == VK_RIGHT || key == VK_UP ||
                key == VK_DOWN) {
-      const bool back = key == VK_LEFT || key == VK_UP || (key == VK_TAB && shift);
-      if (keyboard_) {
-        // Skip disabled buttons.
-        for (int step = 0; step < count; ++step) {
-          focus_ = (focus_ + (back ? count - 1 : 1)) % count;
-          if (hits[focus_].enabled) break;
-        }
-      }
-      keyboard_ = true;
-      Redraw();
-      AccessibleFocusChanged(window_, *this, focus_ + 1);
+      MoveFocus(key == VK_LEFT || key == VK_UP || (key == VK_TAB && shift));
     } else if (keyboard_ && (key == VK_RETURN || key == VK_SPACE)) {
       Activate(focus_);
-    } else if (key == VK_APPS) {
-      Activate(1);  // the "more" button
+    } else if (key == VK_APPS && !view_state_.menu) {
+      OpenMenu();
     }
   }
 
@@ -625,7 +689,8 @@ class Tray : public IAccessibleHost {
       case kTrayMessage: {
         const UINT event = LOWORD(lParam);
         if ((event == WM_CONTEXTMENU || event == NIN_SELECT || event == NIN_KEYSELECT) && !modal_) {
-          Show({GET_X_LPARAM(wParam), GET_Y_LPARAM(wParam)}, event == NIN_KEYSELECT);
+          Show({GET_X_LPARAM(wParam), GET_Y_LPARAM(wParam)}, event == NIN_KEYSELECT,
+               event == WM_CONTEXTMENU);
         }
         return 0;
       }
@@ -641,15 +706,12 @@ class Tray : public IAccessibleHost {
         Paint();
         return 0;
       case WM_SIZE:
-        if (target_) target_->Resize(D2D1::SizeU(LOWORD(lParam), HIWORD(lParam)));
+        surface_.Resize(LOWORD(lParam), HIWORD(lParam));
         return 0;
-      case WM_DPICHANGED: {
-        const RECT* box = reinterpret_cast<const RECT*>(lParam);
-        SetWindowPos(window_, nullptr, box->left, box->top, box->right - box->left,
-                     box->bottom - box->top, SWP_NOZORDER | SWP_NOACTIVATE);
+      case WM_DPICHANGED:
+        if (IsWindowVisible(window_)) Place();  // the fitted scale, not the suggested rectangle
         Redraw();
         return 0;
-      }
       case WM_ACTIVATE:
         if (LOWORD(wParam) == WA_INACTIVE && !modal_) Hide();
         return 0;
@@ -679,7 +741,7 @@ class Tray : public IAccessibleHost {
         return 0;
       }
       case WM_MOUSELEAVE:
-        hover_ = -1;
+        hover_ = 0;
         Redraw();
         return 0;
       case WM_LBUTTONUP:
@@ -691,7 +753,7 @@ class Tray : public IAccessibleHost {
         return 0;
       case WM_SYSKEYDOWN:
         if (wParam == VK_F10 && GetKeyState(VK_SHIFT) < 0) {
-          Activate(1);
+          if (!view_state_.menu) OpenMenu();
           return 0;
         }
         break;
@@ -735,8 +797,10 @@ class Tray : public IAccessibleHost {
   UINT taskbar_created_ = 0;
   bool use_guid_ = false;
   std::wstring tooltip_ = L"tinto";
-  Painter painter_;
+  Surface surface_;
   PanelModel model_;
+  ViewState view_state_;
+  std::string confirm_job_;  // the job the delete dialog is about
   client::JobView view_;
   std::string recording_id_;
   double recorded_seconds_ = 0.0;
@@ -744,57 +808,13 @@ class Tray : public IAccessibleHost {
   std::unique_ptr<live::Reader> reader_;
   std::string signal_id_;
   std::vector<float> samples_ = std::vector<float>((kWaveColumns + 1) * kWaveBucket);
-  ComPtr<ID2D1HwndRenderTarget> target_;
   POINT anchor_ = {};
   ULONGLONG hidden_at_ = 0;
-  int hover_ = -1;
+  int hover_ = 0;  // Control ids; 0 is none
   int focus_ = 0;
   bool keyboard_ = false;  // the focus ring shows only after keyboard use
-  bool modal_ = false;     // a menu or dialog is open over the panel
+  bool modal_ = false;     // the rename dialog is open over the panel
 };
-
-// Fixed states for `--render`, so the layout can be reviewed without a recording.
-std::vector<PanelModel> Samples() {
-  const auto wave = [](float gain, float step) {
-    std::vector<client::Column> columns(kWaveColumns);
-    for (std::size_t i = 0; i < columns.size(); ++i) {
-      const float level = gain * std::fabs(std::sin(i * step) * std::cos(i * 0.073f));
-      columns[i] = {-level, level};
-    }
-    return columns;
-  };
-  PanelModel recording;
-  recording.phase = client::Phase::kRecording;
-  recording.clock = L"00:18:42";
-  recording.subtitle = L"Recording  \u00B7  Design review";
-  recording.has_job = true;
-  recording.stages[0] = {0.0, true, false, false, false};
-  recording.stages[1] = {0.35, true, false, false, false};
-  recording.microphone = wave(0.6f, 0.19f);
-  recording.system = wave(0.25f, 0.41f);
-
-  PanelModel processing = recording;
-  processing.phase = client::Phase::kDiarizing;
-  processing.clock = L"00:14:07";
-  processing.subtitle = L"Diarizing  \u00B7  A very long meeting name that has to be cut off";
-  processing.stages = {{{1.0, false, false, false, true},
-                        {1.0, false, false, false, true},
-                        {0.62, true, false, false, false}}};
-  processing.microphone.clear();
-  processing.system.clear();
-
-  PanelModel failed = processing;
-  failed.theme = Theme::Dark;
-  failed.phase = client::Phase::kFailed;
-  failed.subtitle = L"Failed  \u00B7  Dec 24, 10:30";
-  failed.stages[1] = {0.4, false, true, false, false};
-  failed.stages[2] = {};
-  failed.message = L"transcribe: the model file is missing; run tinto init to download it";
-
-  PanelModel empty;
-  empty.subtitle = L"No recordings yet";
-  return {recording, processing, failed, empty};
-}
 
 }  // namespace
 }  // namespace tinto::tray
@@ -818,15 +838,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
   // --render <directory>: write the panel in light and dark to PNG files and exit.
   if (option == L"--render") {
     HICON mark = nullptr;
-    Painter painter;
+    Surface surface;
     if (argc < 3 || FAILED(LoadIconMetric(instance, MAKEINTRESOURCEW(IDI_TINTO), LIM_LARGE, &mark)) ||
-        !painter.Init(mark)) {
+        !surface.Init(mark)) {
       return 2;
     }
-    const std::wstring directory = argv[2];
-    HRESULT hr = painter.RenderSheet(directory + L"\\panel-light.png", Samples(), false);
-    if (SUCCEEDED(hr)) hr = painter.RenderSheet(directory + L"\\panel-dark.png", Samples(), true);
-    return SUCCEEDED(hr) ? 0 : 1;
+    return SUCCEEDED(RenderScreens(surface, argv[2])) ? 0 : 1;
   }
   LocalFree(argv);
 

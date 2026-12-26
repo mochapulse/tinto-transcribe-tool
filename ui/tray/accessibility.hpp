@@ -1,19 +1,22 @@
 // UI Automation for the drawn panel: the window is a fragment root whose children are the status
-// text and the buttons.
+// text and the controls.
 #pragma once
 
 #include <windows.h>
 
+#include <optional>
 #include <string>
 #include <vector>
+
+#include "panel/model.hpp"
 
 namespace tinto::tray {
 
 struct AccessibleItem {
-  int id = 0;  // 0 is the status text; buttons are 1 + their index
+  int id = 0;  // 0 is the status text; else Control::id
   std::wstring name;
   RECT client{};  // in physical pixels of the window
-  bool button = false;
+  std::optional<Role> role;  // none for the status text
   bool enabled = true;
   bool focused = false;
 };
@@ -21,6 +24,7 @@ struct AccessibleItem {
 // Implemented by the window. Calls arrive on the UI thread.
 class IAccessibleHost {
  public:
+  virtual std::wstring Title() = 0;
   virtual std::vector<AccessibleItem> Items() = 0;
   virtual void Invoke(int id) = 0;  // must return before acting
 
@@ -30,6 +34,7 @@ class IAccessibleHost {
 
 LRESULT AccessibleObject(HWND window, WPARAM wParam, LPARAM lParam, IAccessibleHost& host);
 void AccessibleFocusChanged(HWND window, IAccessibleHost& host, int id);
+void AccessibleStructureChanged(HWND window, IAccessibleHost& host);
 void AccessibleDisconnect(HWND window);
 
 }  // namespace tinto::tray
