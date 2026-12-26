@@ -78,6 +78,8 @@ struct CalibrationOutcome {
   std::string decision_source;  // kSourceCalibration | kSourceBenchTable | kSourceBuiltin
   std::string reason;           // why the built-in pick was used; empty otherwise
   bool model_ready = false;     // the transcription model file is in place
+  // What went wrong without stopping the flow; also printed to `out` as it happens.
+  std::vector<std::string> warnings;
   std::vector<Prediction> ranking;  // finalists, predicted fastest first
   double probe_rtf_cpu = -1;        // probe RTF measured on this machine, -1 when not measured
   double probe_rtf_gpu = -1;

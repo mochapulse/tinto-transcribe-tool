@@ -40,6 +40,8 @@ void Calibrate(tinto::Profile& p, const tinto::CalibrateOptions& options, std::o
   p.transcription_model = outcome.transcription_model;
   p.diarization_model = outcome.diarization_model;
   p.decision_source = outcome.decision_source;
+  // For callers that do not keep the progress lines. The command line already printed them.
+  for (const auto& warning : outcome.warnings) result.warnings.push_back("calibrate: " + warning);
 }
 
 ProfileInfo InfoOf(const tinto::Profile& p) {
@@ -93,6 +95,14 @@ SetupResult App::Setup(const SetupRequest& request, const Progress& progress) {
     return result;
   }
   result.profile = InfoOf(p);
+  return result;
+}
+
+SetupResult App::Init(const SetupRequest& request, const Progress& progress) {
+  auto result = Setup(request, progress);
+  if (result.outcome.ok() && !request.skip_models && !request.calibrate_only) {
+    result.outcome = InstallModels(progress);
+  }
   return result;
 }
 

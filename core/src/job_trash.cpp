@@ -419,11 +419,14 @@ TrashResult MoveToTrash(const std::string& id, TrashKind kind) {
   return kind == TrashKind::kJob ? TrashWholeJob(id) : TrashPart(id, kind);
 }
 
-TrashResult RestoreFromTrash(const std::string& id, std::optional<TrashKind> kind) {
+TrashResult RestoreFromTrash(const std::string& id, std::optional<TrashKind> kind,
+                             const std::optional<std::string>& entry_name) {
   TrashResult result;
   if (kind) result.kind = *kind;
   const std::string nothing =
-      "no " + std::string(kind ? ToString(*kind) : "data") + " of job " + id + " is in the trash";
+      entry_name ? "trash entry " + *entry_name + " of job " + id + " is not in the trash"
+                 : "no " + std::string(kind ? ToString(*kind) : "data") + " of job " + id +
+                       " is in the trash";
   if (!HasTrash()) {
     result.error = nothing;
     return result;
@@ -437,6 +440,8 @@ TrashResult RestoreFromTrash(const std::string& id, std::optional<TrashKind> kin
   std::error_code ec;
   for (fs::directory_iterator it(TrashDir(), ec), end; !ec && it != end; it.increment(ec)) {
     if (!IsDirectory(it->path()) || it->path().filename().string().rfind('.', 0) == 0) continue;
+    // Compared with the listed names, so a given name is never followed as a path.
+    if (entry_name && it->path().filename().u8string() != *entry_name) continue;
     auto entry = LoadEntry(it->path());
     if (!entry || entry->job_id != id || (kind && entry->kind != *kind)) continue;
     // Entry names carry milliseconds and order deletions made within one second.

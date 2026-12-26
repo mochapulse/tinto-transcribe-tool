@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -72,6 +73,7 @@ static void TestRequests() {
   RoundTrip(DeleteRequest{"job-7", DeleteTarget::kAudio}, "delete audio");
   RoundTrip(RestoreRequest{"job-7", std::nullopt}, "restore newest");
   RoundTrip(RestoreRequest{"job-7", DeleteTarget::kTranscript}, "restore transcript");
+  RoundTrip(RestoreRequest{"job-7", std::nullopt, "entry-1"}, "restore entry");
 
   StageRequest stage;
   stage.job_id = "job-3";
@@ -211,6 +213,32 @@ static void TestUnsupportedFormat(const fs::path& home) {
   CHECK(health_cpu.cuda.reason == setup_cpu.cuda.reason);
   CHECK(nlohmann::json::parse(ToJson(health_cpu))["cuda"]["available"] == false);
   CHECK(nlohmann::json::parse(ToJson(setup_cpu))["cuda"]["reason"] == "test unavailable");
+  // A calibration that ends ok with a problem says so in the result, not only in its progress.
+  // No bench table and lazy: nothing is measured or downloaded.
+  {
+    const auto set_table = [](const char* value) {
+#ifdef _WIN32
+      _putenv_s("TINTO_BENCH_TABLE", value);
+#else
+      setenv("TINTO_BENCH_TABLE", value, 1);
+#endif
+    };
+    set_table("no-such-table.json");
+    SetupRequest calibrate;
+    calibrate.calibrate_only = true;
+    calibrate.lazy = true;
+    std::ostringstream log;
+    int warned = 0;
+    Progress progress;
+    progress.log = &log;
+    progress.warning = [&](const std::string&) { ++warned; };
+    const auto result = unavailable.Setup(calibrate, progress);
+    set_table("");
+    CHECK(result.outcome.ok());
+    CHECK(result.warnings.size() == 1 &&
+          result.warnings[0].find("calibrate: the built-in default model was picked: ") == 0);
+    CHECK(warned == 0);  // the command line prints what it always did
+  }
   CHECK(configured.profile.transcription_model == setup_cpu.profile.transcription_model);
   // An install from before the float segmentation model has only the int8 file: it still
   // diarizes, so the new model is pending rather than a failure.

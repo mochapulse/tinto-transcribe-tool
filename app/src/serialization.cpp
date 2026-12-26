@@ -54,6 +54,16 @@ json Out(const ProfileInfo& v) {
           {"threads_batch", v.threads_batch}, {"lang", v.lang}, {"backend", v.backend}};
 }
 
+json Out(const std::vector<RunInfo>& runs) {
+  json out = json::array();
+  for (const auto& r : runs) {
+    out.push_back({{"run_id", r.run_id}, {"model", r.model}, {"state", r.state},
+                   {"started", r.started}, {"finished", r.finished}, {"latest", r.latest},
+                   {"speakers", r.speakers}, {"path", r.path}});
+  }
+  return out;
+}
+
 std::string Dump(json value) {
   value["schema_version"] = kSchemaVersion;
   return value.dump();
@@ -98,6 +108,11 @@ class Reader {
     if (!Has(key)) return;
     if (!doc_[key].is_number_integer()) return Wrong(key, "an integer");
     out = doc_[key].get<int>();
+  }
+  void Bytes(const char* key, std::uint64_t& out) {
+    if (!Has(key)) return;
+    if (!doc_[key].is_number_unsigned()) return Wrong(key, "a non-negative integer");
+    out = doc_[key].get<std::uint64_t>();
   }
   template <typename E, typename Parse>
   void Enum(const char* key, E& out, Parse parse, const char* what) {
@@ -201,6 +216,27 @@ std::string ToJson(const HealthResult& v) {
                {"worker_running", v.worker_running}});
 }
 
+std::string ToJson(const TrashListResult& v) {
+  json entries = json::array();
+  for (const auto& e : v.entries) {
+    entries.push_back({{"trash_id", e.trash_id}, {"job_id", e.job_id},
+                       {"target", ToString(e.target)}, {"name", e.name},
+                       {"deleted_at", e.deleted_at}, {"days_left", e.days_left}});
+  }
+  return Dump({{"outcome", Out(v.outcome)}, {"entries", entries}});
+}
+
+std::string ToJson(const RunsResult& v) {
+  return Dump({{"outcome", Out(v.outcome)}, {"job_id", v.job_id},
+               {"transcribe", Out(v.transcribe)}, {"diarize", Out(v.diarize)}});
+}
+
+std::string ToJson(const DevicesResult& v) {
+  return Dump({{"outcome", Out(v.outcome)}, {"inputs", v.inputs}});
+}
+
+std::string ToJson(const RunsRequest& v) { return Dump({{"job_id", v.job_id}}); }
+
 std::string ToJson(const StatusRequest& v) { return Dump({{"job_id", v.job_id}}); }
 
 std::string ToJson(const RecordRequest& v) {
@@ -223,6 +259,7 @@ std::string ToJson(const DeleteRequest& v) {
 std::string ToJson(const RestoreRequest& v) {
   json doc = {{"job_id", v.job_id}};
   if (v.target) doc["target"] = ToString(*v.target);
+  if (v.trash_id) doc["trash_id"] = *v.trash_id;
   return Dump(doc);
 }
 
@@ -260,6 +297,12 @@ bool FromJson(const std::string& text, StatusRequest& out, std::string& error) {
   return r.ok();
 }
 
+bool FromJson(const std::string& text, RunsRequest& out, std::string& error) {
+  Reader r(text, {"job_id"}, error);
+  r.Str("job_id", out.job_id);
+  return r.ok();
+}
+
 bool FromJson(const std::string& text, RecordRequest& out, std::string& error) {
   Reader r(text, {"source", "device", "foreground", "job_id", "process", "name"}, error);
   r.OptStr("name", out.name);
@@ -286,11 +329,15 @@ bool FromJson(const std::string& text, DeleteRequest& out, std::string& error) {
 }
 
 bool FromJson(const std::string& text, RestoreRequest& out, std::string& error) {
-  Reader r(text, {"job_id", "target"}, error);
+  Reader r(text, {"job_id", "target", "trash_id"}, error);
+  r.OptStr("trash_id", out.trash_id);
   r.Str("job_id", out.job_id);
-  DeleteTarget target = DeleteTarget::kJob;
-  r.Enum("target", target, ParseDeleteTarget, "transcript or audio");
-  if (target != DeleteTarget::kJob) out.target = target;
+  // Unlike delete, no target means "the newest deletion", so the whole job has to be named.
+  const auto parse = [](const std::string& text) -> std::optional<DeleteTarget> {
+    if (text == "job") return DeleteTarget::kJob;
+    return ParseDeleteTarget(text);
+  };
+  r.Enum("target", out.target, parse, "job, transcript or audio");
   return r.ok();
 }
 
@@ -336,8 +383,9 @@ bool FromJson(const std::string& text, SetupRequest& out, std::string& error) {
 }
 
 bool FromJson(const std::string& text, CudaSetupRequest& out, std::string& error) {
-  Reader r(text, {"install"}, error);
+  Reader r(text, {"install", "expected_bytes"}, error);
   r.Bool("install", out.install);
+  r.Bytes("expected_bytes", out.expected_bytes);
   return r.ok();
 }
 

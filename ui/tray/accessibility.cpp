@@ -55,7 +55,7 @@ class Item : public RuntimeClass<RuntimeClassFlags<ClassicCom>, IRawElementProvi
   IFACEMETHODIMP GetPatternProvider(PATTERNID pattern, IUnknown** out) override {
     *out = nullptr;
     AccessibleItem item;
-    if (pattern == UIA_InvokePatternId && Find(host_, id_, item) && item.button) {
+    if (pattern == UIA_InvokePatternId && Find(host_, id_, item) && item.role) {
       *out = static_cast<IInvokeProvider*>(this);
       AddRef();
     }
@@ -72,10 +72,13 @@ class Item : public RuntimeClass<RuntimeClassFlags<ClassicCom>, IRawElementProvi
         break;
       case UIA_ControlTypePropertyId:
         out->vt = VT_I4;
-        out->lVal = item.button ? UIA_ButtonControlTypeId : UIA_TextControlTypeId;
+        out->lVal = !item.role                   ? UIA_TextControlTypeId
+                    : *item.role == Role::kTab      ? UIA_TabItemControlTypeId
+                    : *item.role == Role::kMenuItem ? UIA_MenuItemControlTypeId
+                                                    : UIA_ButtonControlTypeId;
         break;
       case UIA_IsEnabledPropertyId: SetBool(out, item.enabled); break;
-      case UIA_IsKeyboardFocusablePropertyId: SetBool(out, item.button && item.enabled); break;
+      case UIA_IsKeyboardFocusablePropertyId: SetBool(out, item.role && item.enabled); break;
       case UIA_HasKeyboardFocusPropertyId: SetBool(out, item.focused); break;
       case UIA_IsControlElementPropertyId:
       case UIA_IsContentElementPropertyId: SetBool(out, true); break;
@@ -106,7 +109,12 @@ class Item : public RuntimeClass<RuntimeClassFlags<ClassicCom>, IRawElementProvi
     *out = nullptr;
     return S_OK;
   }
-  IFACEMETHODIMP SetFocus() override { return S_OK; }
+  IFACEMETHODIMP SetFocus() override {
+    AccessibleItem item;
+    if (!Find(host_, id_, item)) return UIA_E_ELEMENTNOTAVAILABLE;
+    if (item.role && item.enabled) host_.Focus(id_);
+    return S_OK;
+  }
   IFACEMETHODIMP get_FragmentRoot(IRawElementProviderFragmentRoot** out) override;
   IFACEMETHODIMP Invoke() override {
     AccessibleItem item;
@@ -138,7 +146,7 @@ class Root : public RuntimeClass<RuntimeClassFlags<ClassicCom>, IRawElementProvi
   }
   IFACEMETHODIMP GetPropertyValue(PROPERTYID property, VARIANT* out) override {
     VariantInit(out);
-    if (property == UIA_NamePropertyId) SetText(out, L"tinto Quick capture");
+    if (property == UIA_NamePropertyId) SetText(out, host_.Title().c_str());
     if (property == UIA_ControlTypePropertyId) {
       out->vt = VT_I4;
       out->lVal = UIA_PaneControlTypeId;
@@ -244,6 +252,12 @@ void AccessibleFocusChanged(HWND window, IAccessibleHost& host, int id) {
   if (SUCCEEDED(Make<Item>(window, host, id).As(&item))) {
     UiaRaiseAutomationEvent(item.Get(), UIA_AutomationFocusChangedEventId);
   }
+}
+
+void AccessibleStructureChanged(HWND window, IAccessibleHost& host) {
+  if (!UiaClientsAreListening()) return;
+  auto root = Make<Root>(window, host);
+  UiaRaiseStructureChangedEvent(root.Get(), StructureChangeType_ChildrenInvalidated, nullptr, 0);
 }
 
 void AccessibleDisconnect(HWND window) {

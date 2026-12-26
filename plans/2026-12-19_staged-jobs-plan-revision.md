@@ -149,3 +149,12 @@ raise RAM and disk needs: `status` shows the model used and failures are reporte
 The desktop scope ships as 0.3.4 to 0.3.7, and the Windows UI is hand-written Win32, Direct2D and
 DirectWrite. See revision 7 of
 [the desktop plan](../odd/release/scope/2026-12-21_22-30_v034-desktop-integration.md).
+
+## 2026-12-25: the tray is the Windows interface
+
+From 0.4.0 the notification-area tray offers what the CLI does, and no separate desktop UI is built
+for Windows. This replaces the "native desktop UI" planned for later on that system. Linux has no
+tray: a floating window app with the same design and size is planned as the next phase. Both reach
+the logic only through `tinto serve`. See
+[the tray plan](../odd/ui/tray/2026-12-25_14-20_full-cli-tray.md).
+

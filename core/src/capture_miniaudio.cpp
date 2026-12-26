@@ -10,6 +10,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #ifdef _WIN32
 #include <cfgmgr32.h>
@@ -48,6 +49,40 @@ bool ContainsIgnoreCase(const std::string& haystack, const std::string& needle) 
     if (match) return true;
   }
   return false;
+}
+
+}  // namespace
+
+// The device a `--device` text selects among the capture devices, ignoring case: the one of that
+// name, else the first whose name contains it. A sink monitor is taken by part of its name only
+// when no other device matches, as it often shares the description of a microphone. Shared with
+// its test.
+std::optional<std::size_t> MatchCaptureInput(const std::vector<std::string>& names,
+                                             const std::vector<bool>& monitors,
+                                             const std::string& wanted) {
+  std::optional<std::size_t> part, monitor;
+  for (std::size_t i = 0; i < names.size(); ++i) {
+    if (!ContainsIgnoreCase(names[i], wanted)) continue;
+    if (names[i].size() == wanted.size()) return i;
+    auto& first = monitors[i] ? monitor : part;
+    if (!first) first = i;
+  }
+  return part ? part : monitor;
+}
+
+namespace {
+
+// A PulseAudio or PipeWire source that plays back a sink: system audio, not an input.
+bool IsMonitor(const ma_context& context, const ma_device_id& id) {
+#ifdef _WIN32
+  (void)context;
+  (void)id;
+  return false;
+#else
+  if (context.backend != ma_backend_pulseaudio) return false;
+  const std::string name = id.pulse;
+  return name.size() >= 8 && name.compare(name.size() - 8, 8, ".monitor") == 0;
+#endif
 }
 
 bool IsSafeAutomaticInput(const ma_context& context, const ma_device_id& id) {
@@ -161,10 +196,22 @@ class MiniaudioCapture final : public ICapture {
     std::optional<ma_device_id> input;
     std::optional<ma_device_id> system;
     if (want_input_) {
-      for (ma_uint32 i = 0; i < capture_count; ++i) {
-        const auto& candidate = capture[i];
-        if (input_name_.empty() ? !candidate.isDefault
-                               : !ContainsIgnoreCase(candidate.name, input_name_)) continue;
+      std::optional<std::size_t> wanted;
+      if (input_name_.empty()) {
+        for (ma_uint32 i = 0; i < capture_count && !wanted; ++i) {
+          if (capture[i].isDefault) wanted = i;
+        }
+      } else {
+        std::vector<std::string> names;
+        std::vector<bool> monitors;
+        for (ma_uint32 i = 0; i < capture_count; ++i) {
+          names.emplace_back(capture[i].name);
+          monitors.push_back(IsMonitor(context_, capture[i].id));
+        }
+        wanted = MatchCaptureInput(names, monitors, input_name_);
+      }
+      if (wanted) {
+        const auto& candidate = capture[*wanted];
         const bool safe = IsSafeAutomaticInput(context_, candidate.id);
         if (safe || !input_name_.empty()) input = candidate.id;
         const auto& current = devices_[0];
@@ -176,7 +223,6 @@ class MiniaudioCapture final : public ICapture {
                              : "capture: skipped default input with Bluetooth or "
                                "unverified transport; use --device to opt in\n");
         }
-        break;
       }
     }
     if (want_system_) {
@@ -265,6 +311,21 @@ class MiniaudioCapture final : public ICapture {
 
 std::unique_ptr<ICapture> MakeCapture() {
   return std::make_unique<MiniaudioCapture>();
+}
+
+std::vector<std::string> ListCaptureInputs() {
+  std::vector<std::string> names;
+  ma_context context{};
+  if (!InitContext(context)) return names;
+  ma_device_info* capture = nullptr;
+  ma_uint32 count = 0;
+  if (ma_context_get_devices(&context, nullptr, nullptr, &capture, &count) == MA_SUCCESS) {
+    for (ma_uint32 i = 0; i < count; ++i) {
+      if (!IsMonitor(context, capture[i].id)) names.emplace_back(capture[i].name);
+    }
+  }
+  ma_context_uninit(&context);
+  return names;
 }
 
 CaptureProbe ProbeCapture() {
