@@ -151,6 +151,12 @@ try {
     New-Item -ItemType Directory -Path $jobDir -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $jobDir 'audio.wav') -Value 'audio'
     Set-Content -LiteralPath (Join-Path $jobDir 'transcript.md') -Value 'text'
+    # Downloaded models and the CUDA add-on live with the data, so no update fetches them again.
+    foreach ($kept in 'models\model.bin', 'cuda\pin\ggml-cuda.dll') {
+        $path = Join-Path $env:TINTO_HOME $kept
+        New-Item -ItemType Directory -Path (Split-Path $path) -Force | Out-Null
+        Set-Content -LiteralPath $path -Value $kept
+    }
     function Get-DataHash {
         (Get-ChildItem -LiteralPath $env:TINTO_HOME -Recurse -File | Sort-Object FullName |
             ForEach-Object { (Get-FileHash $_.FullName -Algorithm SHA256).Hash + ' ' + $_.FullName.Substring($env:TINTO_HOME.Length) }) -join "`n"

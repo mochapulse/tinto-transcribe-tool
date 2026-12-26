@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `tinto update` and `tinto upgrade` install the latest release.
+
 ## 0.3.8
 
 ### Changed

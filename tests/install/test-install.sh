@@ -97,6 +97,10 @@ done
 mkdir -p "$TINTO_HOME/jobs/job-1"
 printf 'audio\n' > "$TINTO_HOME/jobs/job-1/audio.wav"
 printf 'text\n' > "$TINTO_HOME/jobs/job-1/transcript.md"
+# Downloaded models and the CUDA add-on live with the data, so no update fetches them again.
+mkdir -p "$TINTO_HOME/models" "$TINTO_HOME/cuda/pin"
+printf 'weights\n' > "$TINTO_HOME/models/model.bin"
+printf 'runtime\n' > "$TINTO_HOME/cuda/pin/libggml-cuda.so"
 # This stale worker PID belongs to the unrelated installer test process and
 # must not block maintenance. A real process of this installation uses another home.
 cat > "$TINTO_HOME/jobs/job-1/job.json" <<'EOF'
@@ -150,6 +154,35 @@ expect "$(cd "$prefix/lib/tinto" && find . -type f | sort | tr '\n' ' ')" \
   './bench-table.json ./licenses/NEW-LICENSE ./tinto ' 'the install holds exactly the new package'
 after=$(cd "$TINTO_HOME" && find . -type f -exec sha256sum {} + | sort)
 expect "$after" "$before" 'the data folder changed during the update'
+
+# `tinto update` hands this installation's prefix to the published installer. A stub curl stands in
+# for the download and returns a script that prints what it was given.
+curl_stub="$scratch/curl stub"
+mkdir -p "$curl_stub"
+cat > "$curl_stub/curl" <<'EOF'
+#!/bin/sh
+echo "echo installer-url=$2"
+echo 'printf "installer-arg=%s\n" "$@"'
+EOF
+chmod +x "$curl_stub/curl"
+for command in update upgrade; do
+  PATH="$curl_stub:$PATH" "$prefix/bin/tinto" "$command" >"$scratch/$command.out"
+  expect "$(tr '\n' ' ' < "$scratch/$command.out")" \
+    "installer-url=https://raw.githubusercontent.com/mochapulse/tinto-transcribe-tool/main/install/install.sh installer-arg=--update installer-arg=--prefix installer-arg=$(realpath "$prefix") " \
+    "tinto $command did not run the installer for this installation"
+done
+
+# With nothing newer, `--update` asks which release is the latest and downloads nothing.
+cat > "$curl_stub/curl" <<EOF
+#!/bin/sh
+echo "\$*" >> "$scratch/curl.log"
+printf '{"tag_name": "v%s"}' "$("$tinto" -v)"
+EOF
+again=$(PATH="$curl_stub:$PATH" bash "$installer" --update --prefix "$prefix")
+grep -q 'already up to date' <<<"$again" || fail '--update did not report that it is up to date'
+expect "$(wc -l < "$scratch/curl.log" | tr -d ' ')" 1 '--update downloaded something although up to date'
+grep -q 'releases/latest' "$scratch/curl.log" || fail '--update did not ask for the latest release'
+[[ -x "$prefix/lib/tinto/tinto" ]] || fail '--update removed the installation'
 
 # Uninstall removes the installation and keeps the data.
 bash "$installer" --uninstall --prefix "$prefix" >"$scratch/uninstall.out"

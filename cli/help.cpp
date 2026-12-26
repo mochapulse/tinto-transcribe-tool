@@ -47,6 +47,7 @@ int PrintHelp(std::ostream& out, std::string_view command) {
         << "  stop      Stop one stage of a job; its progress is kept\n"
         << "  resume    Continue a paused, failed or interrupted stage\n"
         << "  align     Merge speaker turns into a job's transcript\n"
+        << "  update    Install the latest release of tinto (also: upgrade)\n"
         << "  health    Check the profile, model cache, and audio availability\n"
         << "  doctor    Show diagnostics and verify every model checksum\n"
         << "  serve     Serve the commands as JSON-RPC over stdin/stdout (for the UI)\n"
@@ -219,6 +220,12 @@ int PrintHelp(std::ostream& out, std::string_view command) {
         << "Results are the documents the commands print with --json. A client built for\n"
         << "another tinto version gets a version_mismatch error from protocol_version.\n"
         << "Protocol: docs/serve-protocol.md.\n";
+  } else if (command == "update" || command == "upgrade") {
+    out << "Usage: tinto " << command << "\n\n"
+        << "Run the published installer to replace this installation with the latest release, if it is\n"
+        << "newer. Data under ~/.tinto is kept. It needs a network connection, and it is refused while\n"
+        << "tinto is recording or working. On Windows quit the tray first; the installer continues\n"
+        << "after this command returns, so its result is printed below the prompt.\n";
   } else if (command == "health" || command == "doctor" || command == "help") {
     out << "Usage: tinto " << command << (command == "help" ? " [command]" : " [-h|--help]")
         << "\n\n";
