@@ -164,6 +164,227 @@ void TestQueries() {
   CHECK(transport.sent.at(5).find(R"("method":"init")") != std::string::npos);
 }
 
+void SetEnv(const char* name, const std::string& value) {
+#ifdef _WIN32
+  _putenv_s(name, value.c_str());
+#else
+  setenv(name, value.c_str(), 1);
+#endif
+}
+
+template <typename Done>
+bool Wait(Done done) {
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+  while (!done()) {
+    if (std::chrono::steady_clock::now() > deadline) return false;
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  }
+  return true;
+}
+
+// The calls the tray tabs make: what is sent for each option and what comes back.
+void TestCalls() {
+  namespace app = tinto::app;
+  CannedTransport transport;
+  Client client(transport);
+  int id = 0;
+  const auto answer = [&](const std::string& result) {
+    transport.answers.push_back(R"({"jsonrpc":"2.0","id":)" + std::to_string(++id) +
+                                R"(,"result":)" + result + "}");
+  };
+  const auto sent = [&](const char* text) {
+    return transport.sent.back().find(text) != std::string::npos;
+  };
+
+  answer(R"({"outcome":{"ok":true},"job_id":"a","target":"audio","trash_id":"t"})");
+  const auto restored = client.Restore({"a", app::DeleteTarget::kAudio, "t"});
+  CHECK(restored.outcome.ok() && restored.job_id == "a" && restored.trash_id == "t");
+  CHECK(restored.target == app::DeleteTarget::kAudio);
+  CHECK(sent(R"("method":"restore")") && sent(R"("target":"audio")") && sent(R"("trash_id":"t")"));
+  // A whole job is the absence of a target.
+  answer(R"({"outcome":{"ok":true}})");
+  client.Restore({"a", app::DeleteTarget::kJob, std::nullopt});
+  CHECK(!sent("target") && !sent("trash_id"));
+
+  answer(R"({"outcome":{"ok":true},"target":"transcript"})");
+  CHECK(client.Delete("a", app::DeleteTarget::kTranscript).target == app::DeleteTarget::kTranscript);
+  CHECK(sent(R"("target":"transcript")"));
+  answer(R"({"outcome":{"ok":true}})");
+  client.Delete("a");
+  CHECK(!sent("target"));
+
+  // An incomplete setup is a full report with a failed outcome and no message.
+  answer(R"({"outcome":{"ok":false,"message":""},"ready":false,"version":"v","data_dir":"d","profile_path":"p","has_profile":true,"os":"o","distro":"x","cores_physical":4,"ram_gb":16,"downloader_available":true,"transcription_built_in":true,"diarization_built_in":true,"cuda":{"available":true,"reason":"r"},"assets":[{"name":"n","label":"l","shown":false}],"models_total":3,"models_ready":2,"models_pending":1,"audio":{"enumerated":true,"backend":"b","inputs":1,"outputs":2},"worker_running":true})");
+  const auto health = client.Health({true});
+  CHECK(sent(R"("method":"health")") && sent(R"("detailed":true)"));
+  CHECK(!health.outcome.ok() && health.outcome.message.empty() && !health.ready);
+  CHECK(health.version == "v" && health.data_dir == "d" && health.profile_path == "p");
+  CHECK(health.has_profile && health.os == "o" && health.distro == "x");
+  CHECK(health.cores_physical == 4 && health.ram_gb == 16 && health.downloader_available);
+  CHECK(health.transcription_built_in && health.diarization_built_in);
+  CHECK(health.cuda.available && health.cuda.reason == "r");
+  CHECK(health.assets.size() == 1 && health.assets[0].name == "n" &&
+        health.assets[0].label == "l" && !health.assets[0].shown);
+  CHECK(health.models_total == 3 && health.models_ready == 2 && health.models_pending == 1);
+  CHECK(health.audio.enumerated && health.audio.backend == "b" && health.audio.inputs == 1 &&
+        health.audio.outputs == 2 && health.worker_running);
+  answer(R"({"outcome":{"ok":true},"ready":true})");
+  CHECK(client.Health().ready);
+  CHECK(sent(R"("detailed":false)"));
+
+  std::vector<std::string> lines;
+  const auto collect = [&](const std::string& line) { lines.push_back(line); };
+  answer(R"({"enabled":true})");
+  transport.answers.push_back(
+      R"({"jsonrpc":"2.0","method":"progress","params":{"id":8,"line":"measuring"}})");
+  answer(R"({"outcome":{"ok":true},"profile":{"transcription_model":"small"}})");
+  app::SetupRequest calibrate;
+  calibrate.lazy = calibrate.verify = true;
+  calibrate.clip = "c.wav";
+  CHECK(client.Calibrate(calibrate, collect).profile.transcription_model == "small");
+  CHECK(sent(R"("method":"calibrate")") && sent(R"("lazy":true)") && sent(R"("verify":true)"));
+  CHECK(sent(R"("clip":"c.wav")") && !sent("skip_models") && !sent("calibrate_only"));
+  CHECK(lines == std::vector<std::string>({"measuring"}));
+
+  lines.clear();
+  answer(R"({"enabled":true})");
+  transport.answers.push_back(
+      R"({"jsonrpc":"2.0","method":"progress","params":{"id":10,"line":"downloading"}})");
+  answer(R"({"outcome":{"ok":true},"installed":true,"compatible":true,"compatibility":"ok","download_bytes":5000000000,"backend":{"available":true,"reason":"gpu"}})");
+  const auto cuda = client.SetupCuda({true, 5000000000u}, collect);
+  CHECK(sent(R"("method":"cuda_setup")") && sent(R"("install":true)") &&
+        sent(R"("expected_bytes":5000000000)"));
+  CHECK(cuda.outcome.ok() && cuda.installed && cuda.compatible && cuda.compatibility == "ok");
+  CHECK(cuda.download_bytes == 5000000000u && cuda.backend.available &&
+        cuda.backend.reason == "gpu");
+  CHECK(lines == std::vector<std::string>({"downloading"}));
+
+  app::StageRequest stage;
+  stage.job_id = "a";
+  stage.stage = app::Stage::kTranscribe;
+  stage.model = "m";
+  stage.lang = "es";
+  stage.threads = 3;
+  answer(R"({"outcome":{"ok":true},"job_id":"a","launch":"started","worker_pid":7,"log_path":"l","state":"s","run_id":"r","percent":2.5,"backend":"CPU"})");
+  const auto started = client.Start(stage);
+  CHECK(started.outcome.ok() && started.launch == app::LaunchState::kStarted);
+  CHECK(started.job_id == "a" && started.worker_pid == 7 && started.log_path == "l");
+  CHECK(started.state == "s" && started.run_id == "r" && started.percent == 2.5 &&
+        started.backend == "CPU");
+  CHECK(sent(R"("method":"start")") && sent(R"("stage":"transcribe")") && sent(R"("model":"m")"));
+  CHECK(sent(R"("lang":"es")") && sent(R"("threads":3)"));
+  CHECK(!sent("speakers") && !sent("source") && !sent("device") && !sent("foreground"));
+  stage = {};
+  stage.job_id = "a";
+  stage.stage = app::Stage::kDiarize;
+  stage.speakers = 2;
+  answer(R"({"outcome":{"ok":true},"launch":"starting"})");
+  CHECK(client.Resume(stage).launch == app::LaunchState::kStarting);
+  CHECK(sent(R"("method":"resume")") && sent(R"("stage":"diarize")") && sent(R"("speakers":2)"));
+  CHECK(!sent("model") && !sent("lang") && !sent("threads"));
+  stage = {};
+  stage.job_id = "a";
+  stage.stage = app::Stage::kRecord;
+  stage.source = "both";
+  stage.device = "d";
+  answer(R"({"outcome":{"ok":true}})");
+  client.Start(stage);
+  CHECK(sent(R"("stage":"record")") && sent(R"("source":"both")") && sent(R"("device":"d")"));
+
+  answer(R"({"outcome":{"ok":true},"state":"paused"})");
+  CHECK(client.Stop({"a", app::Stage::kDiarize}).state == "paused");
+  CHECK(sent(R"("method":"stop")") && sent(R"("stage":"diarize")"));
+
+  answer(R"({"outcome":{"ok":true},"job_id":"a","run_id":"r","aligned_path":"p","speakers":2,"labeled_segments":9,"changed":true})");
+  const auto aligned = client.Align({"a", "t1", "d2"});
+  CHECK(aligned.outcome.ok() && aligned.job_id == "a" && aligned.run_id == "r");
+  CHECK(aligned.aligned_path == "p" && aligned.speakers == 2 && aligned.labeled_segments == 9 &&
+        aligned.changed);
+  CHECK(sent(R"("transcribe_run":"t1")") && sent(R"("diarize_run":"d2")"));
+
+  app::RecordRequest record;
+  record.source = app::Source::kBoth;
+  record.device = "mic";
+  record.name = "N";
+  answer(R"({"outcome":{"ok":true},"job_id":"j","launch":"started","worker_pid":3,"log_path":"l"})");
+  const auto recording = client.Record(record);
+  CHECK(recording.job_id == "j" && recording.launch == app::LaunchState::kStarted &&
+        recording.worker_pid == 3 && recording.log_path == "l");
+  CHECK(sent(R"("source":"both")") && sent(R"("device":"mic")") && sent(R"("name":"N")"));
+  CHECK(!sent("process"));  // as asked: no automatic processing
+
+  answer(R"({"outcome":{"ok":true},"jobs":[{"id":"a","stages":{"transcribe":{"state":"complete","model":"m","backend":"CPU"}}}]})");
+  const auto jobs = client.Jobs();
+  CHECK(jobs.jobs.at(0).stages[1].model == "m" && jobs.jobs.at(0).stages[1].backend == "CPU");
+  CHECK(!client.broken() && transport.answers.empty());
+}
+
+// Every stage, run and trash call through the real server.
+void TestTabs(Client& client) {
+  namespace app = tinto::app;
+  app::RecordRequest record;
+  record.source = app::Source::kInput;
+  record.device = "Fake headset";
+  const auto recorded = client.Record(record);
+  CHECK(recorded.outcome.ok() && !recorded.job_id.empty());
+  if (!recorded.outcome.ok()) return;
+  const std::string job = recorded.job_id;
+  const auto state = [&](int stage) { return client.Status(job).job.stages[stage].state; };
+  CHECK(Wait([&] { return client.Status(job).committed_seconds > 2.0; }));
+  CHECK(client.Stop({job, app::Stage::kRecord}).outcome.ok());
+  CHECK(Wait([&] { return state(0) == "complete"; }));
+  CHECK(!client.Status(job).job.auto_process);
+
+  app::StageRequest stage;
+  stage.job_id = job;
+  stage.stage = app::Stage::kTranscribe;
+  stage.model = "chosen-model";
+  stage.lang = "es";
+  stage.threads = 2;
+  SetEnv("TINTO_TEST_FAKE_DELAY_MS", "300");
+  CHECK(client.Start(stage).outcome.ok());
+  CHECK(Wait([&] { return state(1) == "running"; }));
+  CHECK(client.Stop({job, app::Stage::kTranscribe}).state == "paused");
+  SetEnv("TINTO_TEST_FAKE_DELAY_MS", "0");
+  CHECK(client.Resume(stage).outcome.ok());
+  CHECK(Wait([&] { return state(1) == "complete"; }));
+  CHECK(client.Status(job).job.stages[1].model == "chosen-model");
+
+  stage = {};
+  stage.job_id = job;
+  stage.stage = app::Stage::kDiarize;
+  stage.speakers = 1;
+  CHECK(client.Start(stage).outcome.ok());
+  CHECK(Wait([&] { return state(2) == "complete"; }));
+  const auto runs = client.Runs(job);
+  CHECK(!runs.transcribe.empty() && !runs.diarize.empty());
+  if (runs.transcribe.empty() || runs.diarize.empty()) return;
+  const auto aligned =
+      client.Align({job, runs.transcribe[0].run_id, runs.diarize[0].run_id});
+  CHECK(aligned.outcome.ok() && aligned.run_id == runs.diarize[0].run_id);
+  CHECK(fs::is_regular_file(fs::u8path(aligned.aligned_path)));
+  CHECK(!client.Align({job, "nope", ""}).outcome.ok());
+
+  const auto deleted = client.Delete(job, app::DeleteTarget::kTranscript);
+  CHECK(deleted.outcome.ok() && !deleted.trash_id.empty());
+  CHECK(client.Delete(job, app::DeleteTarget::kAudio).outcome.ok());
+  const auto back = client.Restore({job, std::nullopt, deleted.trash_id});
+  CHECK(back.outcome.ok() && back.target == app::DeleteTarget::kTranscript);
+  CHECK(client.Restore({job, app::DeleteTarget::kAudio, std::nullopt}).outcome.ok());
+  CHECK(state(1) == "complete" && !client.Status(job).job.audio_deleted);
+
+  app::SetupRequest calibrate;
+  calibrate.lazy = true;
+  int lines = 0;
+  CHECK(client.Calibrate(calibrate, [&](const std::string&) { ++lines; }).outcome.ok());
+  CHECK(lines > 0);
+  const auto health = client.Health({true});
+  // A build without models lists no assets.
+  CHECK(health.outcome.ok() && health.ready && health.has_profile && !health.version.empty());
+  CHECK(health.assets.size() == health.models_total);
+  CHECK(client.SetupCuda({}).outcome.ok());  // reports only, downloads nothing
+}
+
 JobSummary Job(const std::string& id, const char* record, const char* transcribe,
                const char* diarize, bool automatic = true) {
   JobSummary job;
@@ -283,28 +504,10 @@ void TestTimeAndWave() {
   CHECK(columns[3].high == 0.0f);
 }
 
-void SetHome(const fs::path& home) {
-#ifdef _WIN32
-  _putenv_s("TINTO_HOME", home.string().c_str());
-#else
-  setenv("TINTO_HOME", home.c_str(), 1);
-#endif
-}
-
-template <typename Done>
-bool Wait(Done done) {
-  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
-  while (!done()) {
-    if (std::chrono::steady_clock::now() > deadline) return false;
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-  }
-  return true;
-}
-
 void TestLifecycle(const fs::path& home, const fs::path& worker, const std::string& version) {
   std::error_code ec;
   fs::remove_all(home, ec);
-  SetHome(home);
+  SetEnv("TINTO_HOME", home.string());
   CHECK(DataDir() == home);
   auto services = tinto::testsupport::MakeFakeServices();
   services.worker_executable = worker;
@@ -360,6 +563,7 @@ void TestLifecycle(const fs::path& home, const fs::path& worker, const std::stri
   setup.skip_models = true;
   CHECK(client.Init(setup, [](const std::string&) {}).outcome.ok());
   CHECK(fs::is_regular_file(home / "profile.json"));
+  TestTabs(client);
   CHECK(!client.broken());
   if (g_failures == 0) fs::remove_all(home, ec);
 }
@@ -370,6 +574,7 @@ int main(int argc, char** argv) {
   if (argc < 4) return 2;
   TestProtocolErrors();
   TestQueries();
+  TestCalls();
   TestViews();
   TestTimeAndWave();
   TestLifecycle(argv[1], argv[2], argv[3]);
