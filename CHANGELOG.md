@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.8
+
+### Changed
+
+- A recording started without a name is called `Untitled_<n>`. Numbers are not reused.
+- The Windows tray icons without a background no longer cut off the cup handle.
+
 ## 0.3.7
 
 ### Changed
