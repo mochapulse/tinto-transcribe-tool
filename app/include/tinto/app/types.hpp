@@ -113,6 +113,8 @@ struct DeleteRequest {
 struct RestoreRequest {
   std::string job_id;
   std::optional<DeleteTarget> target;  // empty restores the newest deletion of the job
+  // A TrashEntry::trash_id: only that entry, which must match `job_id` and any `target`.
+  std::optional<std::string> trash_id;
 };
 
 // delete and restore share one result.
@@ -123,7 +125,8 @@ struct TrashResult {
   std::string trash_id;  // entry under trash/; empty when only stage state had to be cleared
 };
 
-// What is in the trash. `restore` brings back by job and target, the newest deletion first.
+// What is in the trash. `restore` brings back by job and target, the newest deletion first, or
+// the entry named by RestoreRequest::trash_id.
 struct TrashEntry {
   std::string trash_id;                      // entry under trash/
   std::string job_id;

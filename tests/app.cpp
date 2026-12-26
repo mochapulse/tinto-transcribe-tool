@@ -72,6 +72,7 @@ static void TestRequests() {
   RoundTrip(DeleteRequest{"job-7", DeleteTarget::kAudio}, "delete audio");
   RoundTrip(RestoreRequest{"job-7", std::nullopt}, "restore newest");
   RoundTrip(RestoreRequest{"job-7", DeleteTarget::kTranscript}, "restore transcript");
+  RoundTrip(RestoreRequest{"job-7", std::nullopt, "entry-1"}, "restore entry");
 
   StageRequest stage;
   stage.job_id = "job-3";

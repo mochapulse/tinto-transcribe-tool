@@ -498,6 +498,38 @@ endforeach()
 call(r restore "{\"job_id\":\"${named_job}\"}")
 call(r restore "{\"job_id\":\"${named_job}\",\"target\":\"audio\"}")
 
+# trash_id picks one entry, also an older one for the same job and target.
+call(r delete "{\"job_id\":\"${named_job}\",\"target\":\"audio\"}")
+string(JSON older GET "${r}" result trash_id)
+call(r restore "{\"job_id\":\"${named_job}\",\"trash_id\":\"nope\"}")
+string(JSON ok GET "${r}" result outcome ok)
+expect_equal("restore of an unknown entry" "${ok}" "OFF")
+call(r restore "{\"job_id\":\"${named_job}\",\"trash_id\":\"\"}")
+string(JSON ok GET "${r}" result outcome ok)
+expect_equal("restore of an empty entry id" "${ok}" "OFF")
+call(r restore "{\"job_id\":\"${named_job}\",\"trash_id\":7}")
+expect_error("${r}" -32602 invalid_params)
+call(r restore "{\"job_id\":\"${named_job}\",\"trash_id\":\"${older}\"}")
+expect_trash("${r}" ON audio)
+string(JSON entry GET "${r}" result trash_id)
+expect_equal("restored entry" "${entry}" "${older}")
+
+# cuda_setup takes the size the user confirmed; without `install` it only reports.
+call(r cuda_setup "{\"install\":false,\"expected_bytes\":1}")
+string(JSON ok GET "${r}" result outcome ok)
+expect_equal("cuda_setup report" "${ok}" "ON")
+call(r cuda_setup "{\"expected_bytes\":-1}")
+expect_error("${r}" -32602 invalid_params)
+call(r cuda_setup "{\"expected_bytes\":\"1\"}")
+expect_error("${r}" -32602 invalid_params)
+
+# health with `detailed` is what `doctor` checks.
+call(r health "{\"detailed\":true}")
+# A build without models has no assets to list; the report itself is what is checked.
+string(JSON ok GET "${r}" result outcome ok)
+string(JSON ready GET "${r}" result ready)
+expect_equal("doctor after a setup: ${r}" "${ok};${ready}" "ON;ON")
+
 # A request purges entries older than 15 days.
 call(r delete "{\"job_id\":\"${named_job}\"}")
 string(JSON entry GET "${r}" result trash_id)
