@@ -201,10 +201,13 @@ void TestCalls() {
   CHECK(restored.outcome.ok() && restored.job_id == "a" && restored.trash_id == "t");
   CHECK(restored.target == app::DeleteTarget::kAudio);
   CHECK(sent(R"("method":"restore")") && sent(R"("target":"audio")") && sent(R"("trash_id":"t")"));
-  // A whole job is the absence of a target.
+  // Asking for the whole job is not the same as giving no target, which restores the newest deletion.
   answer(R"({"outcome":{"ok":true}})");
   client.Restore({"a", app::DeleteTarget::kJob, std::nullopt});
-  CHECK(!sent("target") && !sent("trash_id"));
+  CHECK(sent(R"("target":"job")") && !sent("trash_id"));
+  answer(R"({"outcome":{"ok":true}})");
+  client.Restore({"a", std::nullopt, std::nullopt});
+  CHECK(!sent("target"));
 
   answer(R"({"outcome":{"ok":true},"target":"transcript"})");
   CHECK(client.Delete("a", app::DeleteTarget::kTranscript).target == app::DeleteTarget::kTranscript);

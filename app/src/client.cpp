@@ -359,10 +359,7 @@ app::TrashResult Client::Delete(const std::string& job_id, app::DeleteTarget tar
 
 app::TrashResult Client::Restore(const app::RestoreRequest& request) {
   json params = {{"job_id", request.job_id}};
-  // The whole job is the absence of a target.
-  if (request.target && *request.target != app::DeleteTarget::kJob) {
-    params["target"] = TargetName(*request.target);
-  }
+  if (request.target) params["target"] = TargetName(*request.target);
   if (request.trash_id) params["trash_id"] = *request.trash_id;
   Call call(*this, "restore", std::move(params));
   auto out = ParseTrashResult(call.result);
