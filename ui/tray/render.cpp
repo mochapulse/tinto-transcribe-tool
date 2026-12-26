@@ -170,6 +170,56 @@ std::vector<State> Samples(bool dark) {
   PanelModel refused = trash;
   refused.restoring.clear();
   refused.message = "restore: job 2026-12-24_09-00-00.000 is not there; restore the whole job first";
+  // Setup, health and help in their states.
+  app::HealthResult health;
+  health.version = TINTO_VERSION;
+  health.ready = health.has_profile = health.downloader_available = true;
+  health.transcription_built_in = health.diarization_built_in = true;
+  health.cores_physical = 8;
+  health.ram_gb = 16;
+  health.models_total = health.models_ready = 4;
+  health.audio = {true, "WASAPI", 2, 1};
+  health.data_dir = "C:\\Users\\you\\.tinto";
+  health.cuda.reason = "no compatible NVIDIA driver was found";
+  health.assets = {{"ggml-silero-v6.2.0.bin", "ready", false},
+                   {"diarization/segmentation.onnx", "ready", false},
+                   {"diarization/embedding.onnx", "ready", false},
+                   {"ggml-large-v3-turbo.bin", "ready", false}};
+  PanelModel healthy = ready;
+  healthy.health = health;
+  healthy.setup_options.verify = true;
+  PanelModel calibrating = healthy;
+  calibrating.task = Task::kCalibrate;
+  calibrating.task_lines = {"calibrate: downloading ggml-large-v3-turbo.bin",
+                            "calibrate: measuring large-v3-turbo"};
+  PanelModel set_up = healthy;
+  set_up.done_task = Task::kSetup;
+  set_up.setup = app::SetupResult{};
+  set_up.setup->profile.transcription_model = "large-v3-turbo";
+  set_up.setup->warnings = {"calibrate: the measured speed is slower than real time"};
+  PanelModel cuda = healthy;
+  cuda.done_task = Task::kCudaCheck;
+  cuda.cuda = app::CudaSetupResult{};
+  cuda.cuda->compatible = true;
+  cuda.cuda->download_bytes = 671088640;
+  cuda.setup_options.clip = "C:\\clips\\a rather long calibration clip name.wav";
+  PanelModel setup_failed = healthy;
+  setup_failed.done_task = Task::kCalibrate;
+  setup_failed.task_error = "calibrate: no candidate could be downloaded; check the network and "
+                            "try again";
+  PanelModel doctor = healthy;
+  doctor.health_detailed = true;
+  PanelModel unhealthy = healthy;
+  unhealthy.health->ready = unhealthy.health->has_profile = false;
+  unhealthy.health->models_ready = 2;
+  unhealthy.health->assets[3].label = "missing";
+  unhealthy.health_detailed = true;
+  PanelModel checking = ready;
+  checking.checking = true;
+  ViewState cuda_dialog = at(Tab::kSetup);
+  cuda_dialog.dialog = CudaDialog(671088640);
+  ViewState update_dialog = at(Tab::kHelp);
+  update_dialog.dialog = UpdateDialog();
   const int record = Control{Action::kToggleRecording}.id();
 
   return {{recording, at(Tab::kCapture), record},
@@ -186,9 +236,19 @@ std::vector<State> Samples(bool dark) {
           {long_trash, at(Tab::kTrash)},
           {no_trash, at(Tab::kTrash)},
           {refused, at(Tab::kTrash)},
-          {ready, at(Tab::kSetup)},
-          {ready, at(Tab::kHealth)},
+          {healthy, at(Tab::kSetup), Control{Action::kCalibrate}.id()},
+          {calibrating, at(Tab::kSetup)},
+          {set_up, at(Tab::kSetup)},
+          {cuda, at(Tab::kSetup)},
+          {setup_failed, at(Tab::kSetup)},
+          {cuda, cuda_dialog},
+          {healthy, at(Tab::kHealth)},
+          {doctor, at(Tab::kHealth)},
+          {unhealthy, at(Tab::kHealth)},
+          {checking, at(Tab::kHealth)},
           {ready, at(Tab::kHelp)},
+          {recording, at(Tab::kHelp)},
+          {ready, update_dialog},
           {recording, menu},
           {idle, menu},
           {connecting, at(Tab::kCapture)},

@@ -21,6 +21,7 @@ set(tray_panel_sources
 add_executable(tinto-tray WIN32
   main.cpp
   backend.cpp
+  update.cpp
   canvas_d2d.cpp
   render.cpp
   accessibility.cpp
@@ -37,7 +38,7 @@ install(TARGETS tinto-tray RUNTIME DESTINATION . COMPONENT TintoRuntime)
 
 if(BUILD_TESTING)
   # The tray's pipes and threads against a real `tinto serve` child with the fake services.
-  add_executable(tray-backend-test "${PROJECT_SOURCE_DIR}/tests/tray-backend.cpp" backend.cpp)
+  add_executable(tray-backend-test "${PROJECT_SOURCE_DIR}/tests/tray-backend.cpp" backend.cpp update.cpp)
   target_include_directories(tray-backend-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   target_compile_definitions(tray-backend-test PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
   target_compile_options(tray-backend-test PRIVATE /W4 /utf-8)

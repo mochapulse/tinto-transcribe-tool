@@ -169,16 +169,46 @@ bool IsNewName(const std::string& previous, const std::string& typed) {
 }
 
 int CloseOverlay(ViewState& view) {
-  // The dialog only deletes; each drop-down has its own field.
+  // A dialog's action is that of the button that opened it; each drop-down has its own field.
   const Action field = view.dropdown.action == Action::kSetDevice ? Action::kDeviceMenu
                                                                   : Action::kThemeMenu;
-  const int opener = view.dialog.open     ? Control{Action::kDelete}.id()
+  const int opener = view.dialog.open     ? Control{view.dialog.action}.id()
                      : view.dropdown.open ? (view.dropdown.opener != 0 ? view.dropdown.opener
                                                                        : Control{field}.id())
                                           : 0;
   view.dialog = {};
   view.dropdown = {};
   return opener;
+}
+
+bool CudaInstallable(const app::CudaSetupResult& report) {
+  return report.compatible && !report.installed && !report.backend.available &&
+         report.download_bytes > 0;
+}
+
+Dialog CudaDialog(std::uint64_t bytes) {
+  Dialog dialog{true, "Install the CUDA add-on?",
+                MegabytesText(bytes) +
+                    " are downloaded, verified and installed so that transcription can use the "
+                    "NVIDIA GPU. Quitting the tray stops the download.",
+                "Download", Action::kCuda};
+  dialog.bytes = bytes;
+  return dialog;
+}
+
+std::string UpdateBlocker(const PanelModel& model) {
+  bool working = model.recording || model.busy;
+  for (const JobItem& job : model.jobs) working = working || job.recording || job.busy;
+  if (working) return "Update waits until recording and processing finish.";
+  if (model.task != Task::kNone) return "Update waits until setup finishes.";
+  return {};
+}
+
+Dialog UpdateDialog() {
+  return {true, "Update tinto?",
+          "A newer release is installed if there is one. The tray closes, a window shows the "
+          "progress, and the tray opens again. Jobs and settings are kept.",
+          "Update", Action::kUpdate};
 }
 
 int ScrolledTo(const Screen& screen, int rows) {

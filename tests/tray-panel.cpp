@@ -443,24 +443,152 @@ int main() {
     CHECK(ScrollFocus(top, false, view, focus));
     CHECK(view.scroll == 1 && focus == (Control{Action::kRestore, top.list_page}.id()));
   }
-  // Tabs without protocol support say so and offer nothing that works.
+  // Setup: the machine, the options, the two runs and the CUDA add-on.
   {
-    for (const Tab tab : {Tab::kSetup, Tab::kHealth}) {
-      ViewState view;
-      view.tab = tab;
-      Recorder canvas;
-      const Screen screen = Draw(canvas, Recording(), view);
-      CHECK(screen.text.find("not available in the tray yet") != std::string::npos);
-      for (const auto& control : screen.controls) {
-        CHECK(control.action == Action::kSelectTab || control.action == Action::kThemeMenu ||
-              (control.action == Action::kUnavailable && !control.enabled));
-      }
+    ViewState view;
+    view.tab = Tab::kSetup;
+    PanelModel model = Recording();
+    tinto::app::HealthResult health;
+    health.version = "9.9.9";
+    health.has_profile = true;
+    health.cores_physical = 8;
+    health.ram_gb = 16;
+    health.assets = {{"ggml-large-v3-turbo.bin", "ready", false},
+                     {"diarization/segmentation.onnx", "ready", false}};
+    model.health = health;
+    model.setup_options.verify = true;
+    Recorder canvas;
+    const Screen screen = Draw(canvas, model, view);
+    CHECK(canvas.Wrote("8 cores") && canvas.Wrote("Transcription: large-v3-turbo"));
+    CHECK(canvas.Wrote("Speakers: ready"));
+    PanelModel unset = model;
+    unset.health->has_profile = false;
+    Recorder bare;
+    CHECK(Draw(bare, unset, view).text.find(". . ") == std::string::npos);
+    CHECK(Draw(bare, unset, view).text.find("computer.. ") == std::string::npos);
+    for (const Action action : {Action::kToggleLazy, Action::kToggleVerify,
+                                Action::kToggleSkipModels, Action::kToggleClip, Action::kCalibrate,
+                                Action::kRunSetup, Action::kCuda}) {
+      CHECK(Find(screen, action) && Find(screen, action)->enabled);
     }
+    CHECK(Find(screen, Action::kToggleVerify)->name == "Verify real speed, on");
+    CHECK(UniqueIds(screen) && Inside(screen, PanelSize(view)));
+    // While a task runs it shows its progress and nothing else can be started.
+    model.task = Task::kCalibrate;
+    model.task_lines = {"calibrate: measuring small"};
+    Recorder running;
+    const Screen busy = Draw(running, model, view);
+    CHECK(running.Wrote("Calibration is running") && running.Wrote("measuring small"));
+    CHECK(busy.text.find("measuring small") != std::string::npos);
+    CHECK(!Find(busy, Action::kCalibrate)->enabled && !Find(busy, Action::kRunSetup)->enabled);
+    CHECK(!Find(busy, Action::kCuda)->enabled && !Find(busy, Action::kToggleLazy)->enabled);
+    // How it ended: the error, or what was picked.
+    model.task = Task::kNone;
+    model.done_task = Task::kCalibrate;
+    model.task_error = "calibrate: no network";
+    Recorder failed;
+    Draw(failed, model, view);
+    CHECK(failed.Wrote("no network") && !failed.Wrote("finished"));
+    model.task_error.clear();
+    model.setup = tinto::app::SetupResult{};
+    model.setup->profile.transcription_model = "small";
+    Recorder done;
+    Draw(done, model, view);
+    CHECK(done.Wrote("Calibration finished") && done.Wrote("Transcription model: small"));
+    // A CUDA report names the size; the confirmation names it again.
+    model.done_task = Task::kCudaCheck;
+    model.cuda = tinto::app::CudaSetupResult{};
+    model.cuda->compatible = true;
+    model.cuda->download_bytes = 640u * 1024 * 1024;
+    CHECK(CudaInstallable(*model.cuda));
+    Recorder report;
+    Draw(report, model, view);
+    CHECK(report.Wrote("640 MB"));
+    const Dialog ask = CudaDialog(model.cuda->download_bytes);
+    CHECK(ask.action == Action::kCuda && ask.bytes == model.cuda->download_bytes);
+    CHECK(ask.body.find("640 MB") != std::string::npos);
+    view.dialog = ask;
+    CHECK(CloseOverlay(view) == Control{Action::kCuda}.id());
+    model.cuda->installed = true;
+    CHECK(!CudaInstallable(*model.cuda));
+    model.cuda->backend.available = true;
+    Recorder ready;
+    const Screen gpu = Draw(ready, model, view);
+    CHECK(ready.Wrote("GPU (CUDA) ready") && !Find(gpu, Action::kCuda)->enabled);
+  }
+  // Health: the answer in words, the rows, and doctor's detail.
+  {
+    ViewState view;
+    view.tab = Tab::kHealth;
+    PanelModel model = Recording();
+    model.checking = true;
+    Recorder first;
+    const Screen empty = Draw(first, model, view);
+    CHECK(first.Wrote("Checking"));
+    CHECK(!Find(empty, Action::kCheckHealth)->enabled && !Find(empty, Action::kDoctor)->enabled);
+    model.checking = false;
+    tinto::app::HealthResult health;
+    health.version = "9.9.9";
+    health.outcome = {tinto::app::ErrorKind::kFailed, ""};
+    health.models_total = 4;
+    health.models_ready = 2;
+    health.models_pending = 1;
+    health.audio = {true, "WASAPI", 2, 1};
+    health.assets = {{"ggml-small.bin", "missing", true}};
+    health.data_dir = "C:\\data";
+    model.health = health;
+    Recorder canvas;
+    const Screen screen = Draw(canvas, model, view);
+    CHECK(canvas.Wrote("Setup is incomplete") && canvas.Count(Icon::kCross, Tone::kError) == 1);
+    CHECK(canvas.Wrote("2 of 4 ready, 1 pending") && canvas.Wrote("2 in, 1 out"));
+    CHECK(!canvas.Wrote("ggml-small.bin"));
+    CHECK(Find(screen, Action::kCheckHealth)->enabled && Find(screen, Action::kDoctor)->enabled);
+    CHECK(UniqueIds(screen) && Inside(screen, PanelSize(view)));
+    model.health_detailed = true;
+    model.health->ready = true;
+    model.health->outcome = {};
+    Recorder doctor;
+    const Screen detail = Draw(doctor, model, view);
+    CHECK(doctor.Wrote("Ready to record") && doctor.Wrote("ggml-small.bin"));
+    CHECK(detail.text.find("Data: C:\\data") != std::string::npos);
+    // A report that could not be built shows why.
+    model.health = tinto::app::HealthResult{};
+    model.health->outcome = {tinto::app::ErrorKind::kFailed, "health: the profile is from an older tinto"};
+    Recorder broken;
+    Draw(broken, model, view);
+    CHECK(broken.Wrote("older tinto") && !broken.Wrote("Profile"));
+  }
+  // Help: the version, update and quit. Update waits for anything that runs.
+  {
     ViewState view;
     view.tab = Tab::kHelp;
     Recorder canvas;
     const Screen screen = Draw(canvas, Recording(), view);
     CHECK(Find(screen, Action::kQuit) && canvas.Wrote("tinto 9.9.9"));
+    CHECK(!Find(screen, Action::kUpdate)->enabled && canvas.Wrote("Update waits"));
+    PanelModel idle;
+    CHECK(UpdateBlocker(idle).empty());
+    Recorder free;
+    const Screen open = Draw(free, idle, view);
+    CHECK(Find(open, Action::kUpdate)->enabled && !free.Wrote("Update waits"));
+    CHECK(Inside(open, PanelSize(view)));
+    for (const int which : {0, 1, 2, 3}) {
+      PanelModel model;
+      if (which == 0) model.recording = true;
+      if (which == 1) model.busy = true;
+      if (which == 2) {
+        model.jobs.push_back({});
+        model.jobs.back().busy = true;
+      }
+      if (which == 3) model.task = Task::kSetup;
+      CHECK(!UpdateBlocker(model).empty());
+    }
+    view.dialog = UpdateDialog();
+    CHECK(view.dialog.action == Action::kUpdate && !view.dialog.destructive);
+    Recorder asking;
+    const Screen dialog = Draw(asking, idle, view);
+    CHECK(Find(dialog, Action::kConfirm) && Find(dialog, Action::kCancel));
+    CHECK(CloseOverlay(view) == Control{Action::kUpdate}.id());
   }
   // A drop-down and a dialog take over: what is under them cannot be pressed.
   {

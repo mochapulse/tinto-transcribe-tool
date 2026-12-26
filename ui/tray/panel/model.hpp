@@ -3,6 +3,8 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -60,6 +62,17 @@ struct StageOptions {
   int speakers = 0;
 };
 
+// The long call of the Setup tab that runs now or ran last; one at a time.
+enum class Task { kNone, kSetup, kCalibrate, kCudaCheck, kCudaInstall };
+
+// The choices of the next setup or calibration. Kept while the tray runs.
+struct SetupOptions {
+  bool lazy = false;
+  bool verify = false;
+  bool skip_models = false;  // setup only
+  std::string clip;          // a WAV of the user's own for calibrating; empty uses tinto's
+};
+
 struct PanelModel {
   Theme theme = Theme::System;
   bool high_contrast = false;
@@ -92,6 +105,16 @@ struct PanelModel {
   std::vector<app::TrashEntry> trash;  // newest first
   std::string trash_error;             // why it cannot be listed
   std::vector<std::string> restoring;  // trash IDs of restores that have no result yet
+  SetupOptions setup_options;
+  Task task = Task::kNone;       // the Setup task that runs
+  Task done_task = Task::kNone;  // the last one that ended
+  std::vector<std::string> task_lines;
+  std::string task_error;
+  std::optional<app::SetupResult> setup;
+  std::optional<app::CudaSetupResult> cuda;
+  bool checking = false;  // health or doctor runs
+  std::optional<app::HealthResult> health;
+  bool health_detailed = false;
 };
 
 enum class Action {
@@ -116,7 +139,6 @@ enum class Action {
   kConfirm,  // the dialog's action was accepted
   kCancel,
   kQuit,
-  kUnavailable,  // drawn disabled until the tray supports it; arg tells them apart
   kScrollUp,     // a page of the job or trash list
   kScrollDown,
   kStageAct,  // start, resume or run again; also stops a stage. arg: app::Stage
@@ -132,6 +154,16 @@ enum class Action {
   kCopyId,
   kAskDelete,  // arg: app::DeleteTarget
   kRestore,    // arg: index in PanelModel::trash
+  kToggleLazy,
+  kToggleVerify,
+  kToggleSkipModels,
+  kToggleClip,  // asks for a WAV file, or forgets it
+  kCalibrate,
+  kRunSetup,
+  kCuda,  // reports the add-on, then asks before installing it
+  kCheckHealth,
+  kDoctor,
+  kUpdate,  // asks first
 };
 
 enum class Role { kButton, kTab, kMenuItem };
@@ -166,7 +198,8 @@ struct Dialog {
   std::string ok;
   Action action = Action::kDismiss;
   bool destructive = false;
-  app::DeleteTarget target = app::DeleteTarget::kJob;
+  app::DeleteTarget target = app::DeleteTarget::kJob;  // of a kDelete dialog
+  std::uint64_t bytes = 0;                             // of a kCuda dialog
 };
 
 struct Dropdown {
