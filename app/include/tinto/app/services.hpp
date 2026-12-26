@@ -7,6 +7,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "tinto/capture.hpp"
 #include "tinto/app/alerts.hpp"
@@ -83,6 +84,8 @@ struct Services {
   std::function<CudaCapability()> cuda_probe;
   std::shared_ptr<IModelFactory> models;
   std::shared_ptr<IRecordBackend> recorder;
+  // Names of the selectable input devices; empty function: none are listed.
+  std::function<std::vector<std::string>()> list_inputs;
   // Executable that runs detached stage workers. Empty: the `tinto` executable next to
   // the running one (never a UI executable). Only tests and the sandbox override it.
   std::filesystem::path worker_executable;

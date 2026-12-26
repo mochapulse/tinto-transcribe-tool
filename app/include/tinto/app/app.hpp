@@ -34,11 +34,15 @@ class App {
   JobsResult ListJobs();
   StatusResult Status(const StatusRequest& request);
   RenameResult Rename(const RenameRequest& request);
+  RunsResult Runs(const RunsRequest& request);
+  // The input devices a recording can select. Opens none.
+  DevicesResult Devices();
 
   // Move a job, or its transcripts or audio, to the trash and back. Refused while a worker of
   // the job is active.
   TrashResult Delete(const DeleteRequest& request);
   TrashResult Restore(const RestoreRequest& request);
+  TrashListResult ListTrash();
   // Removes trash entries older than 15 days. Entrypoints call it on every command. Returns
   // warnings.
   std::vector<std::string> PurgeTrash();
@@ -54,6 +58,9 @@ class App {
   // `tinto init` / `tinto calibrate`: detect the hardware, pick and fetch the transcription
   // model, write the profile. InstallModels then fetches the support models of `init`.
   SetupResult Setup(const SetupRequest& request, const Progress& progress = {});
+  // The whole of `tinto init`: Setup and then, unless models are skipped or it is a calibration
+  // only, InstallModels.
+  SetupResult Init(const SetupRequest& request, const Progress& progress = {});
   CudaSetupResult SetupCuda(const CudaSetupRequest& request, const Progress& progress = {});
   Outcome InstallModels(const Progress& progress = {});
 

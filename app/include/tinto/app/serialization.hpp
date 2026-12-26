@@ -27,6 +27,9 @@ std::string ToJson(const AlignResult& value);
 std::string ToJson(const SetupResult& value);
 std::string ToJson(const CudaSetupResult& value);
 std::string ToJson(const HealthResult& value);
+std::string ToJson(const TrashListResult& value);
+std::string ToJson(const RunsResult& value);
+std::string ToJson(const DevicesResult& value);
 
 std::string ToJson(const StatusRequest& value);
 std::string ToJson(const RecordRequest& value);
@@ -38,6 +41,7 @@ std::string ToJson(const StopRequest& value);
 std::string ToJson(const AlignRequest& value);
 std::string ToJson(const SetupRequest& value);
 std::string ToJson(const HealthRequest& value);
+std::string ToJson(const RunsRequest& value);
 
 bool FromJson(const std::string& text, StatusRequest& out, std::string& error);
 bool FromJson(const std::string& text, RecordRequest& out, std::string& error);
@@ -50,5 +54,6 @@ bool FromJson(const std::string& text, AlignRequest& out, std::string& error);
 bool FromJson(const std::string& text, SetupRequest& out, std::string& error);
 bool FromJson(const std::string& text, CudaSetupRequest& out, std::string& error);
 bool FromJson(const std::string& text, HealthRequest& out, std::string& error);
+bool FromJson(const std::string& text, RunsRequest& out, std::string& error);
 
 }  // namespace tinto::app

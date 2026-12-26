@@ -52,6 +52,36 @@ app::JobSummary ParseJob(const json& doc) {
   return job;
 }
 
+std::vector<std::string> Strings(const json& object, const char* key) {
+  std::vector<std::string> out;
+  const auto it = object.find(key);
+  if (it == object.end() || !it->is_array()) return out;
+  for (const auto& item : *it) {
+    if (item.is_string()) out.push_back(item.get<std::string>());
+  }
+  return out;
+}
+
+std::vector<app::RunInfo> ParseRuns(const json& object, const char* key) {
+  std::vector<app::RunInfo> out;
+  const auto it = object.find(key);
+  if (it == object.end() || !it->is_array()) return out;
+  for (const auto& item : *it) {
+    if (!item.is_object()) continue;
+    app::RunInfo run;
+    run.run_id = Get<std::string>(item, "run_id", "");
+    run.model = Get<std::string>(item, "model", "");
+    run.state = Get<std::string>(item, "state", "");
+    run.started = Get<std::string>(item, "started", "");
+    run.finished = Get<std::string>(item, "finished", "");
+    run.latest = Get(item, "latest", false);
+    run.speakers = Get(item, "speakers", 0);
+    run.path = Get<std::string>(item, "path", "");
+    out.push_back(std::move(run));
+  }
+  return out;
+}
+
 }  // namespace
 
 // One request and its answer. `result` is an object only when the outcome is ok or a use case
@@ -65,13 +95,25 @@ struct Client::Call {
     json request = {{"jsonrpc", "2.0"}, {"id", id}, {"method", method}};
     if (!params.is_null()) request["params"] = std::move(params);
     std::string line;
-    if (client.broken_ || !client.transport_.WriteLine(request.dump()) ||
-        !client.transport_.ReadLine(line)) {
-      client.broken_ = true;
-      outcome = Failed("tinto did not answer");
-      return;
+    json reply;
+    bool sent = !client.broken_ && client.transport_.WriteLine(request.dump());
+    for (;;) {
+      if (!sent || !client.transport_.ReadLine(line)) {
+        client.broken_ = true;
+        outcome = Failed("tinto did not answer");
+        return;
+      }
+      reply = json::parse(line, nullptr, false);
+      // Progress notifications come before the answer.
+      if (!reply.is_object() || reply.contains("id") ||
+          Get<std::string>(reply, "method", "") != "progress") {
+        break;
+      }
+      if (const auto note = reply.find("params");
+          note != reply.end() && note->is_object() && client.progress_) {
+        client.progress_(Get<std::string>(*note, "line", ""));
+      }
     }
-    const json reply = json::parse(line, nullptr, false);
     if (!reply.is_object() || Get(reply, "id", -1) != id) {
       client.broken_ = true;
       outcome = Failed("tinto sent an unexpected answer");
@@ -146,6 +188,88 @@ app::TrashResult Client::Delete(const std::string& job_id) {
   Call call(*this, "delete", {{"job_id", job_id}});
   app::TrashResult out;
   out.outcome = call.outcome;
+  return out;
+}
+
+app::TrashListResult Client::Trash() {
+  Call call(*this, "trash", nullptr);
+  app::TrashListResult out;
+  out.outcome = call.outcome;
+  const auto entries = call.result.find("entries");
+  if (entries == call.result.end() || !entries->is_array()) return out;
+  for (const auto& item : *entries) {
+    if (!item.is_object()) continue;
+    app::TrashEntry entry;
+    entry.trash_id = Get<std::string>(item, "trash_id", "");
+    entry.job_id = Get<std::string>(item, "job_id", "");
+    const auto target = Get<std::string>(item, "target", "job");
+    if (target == "transcript") entry.target = app::DeleteTarget::kTranscript;
+    if (target == "audio") entry.target = app::DeleteTarget::kAudio;
+    entry.name = Get<std::string>(item, "name", "");
+    entry.deleted_at = Get<std::string>(item, "deleted_at", "");
+    entry.days_left = Get(item, "days_left", 0);
+    out.entries.push_back(std::move(entry));
+  }
+  return out;
+}
+
+app::DevicesResult Client::Devices() {
+  Call call(*this, "devices", nullptr);
+  app::DevicesResult out;
+  out.outcome = call.outcome;
+  out.inputs = Strings(call.result, "inputs");
+  return out;
+}
+
+app::RunsResult Client::Runs(const std::string& job_id) {
+  Call call(*this, "runs", {{"job_id", job_id}});
+  app::RunsResult out;
+  out.outcome = call.outcome;
+  out.job_id = Get<std::string>(call.result, "job_id", "");
+  out.transcribe = ParseRuns(call.result, "transcribe");
+  out.diarize = ParseRuns(call.result, "diarize");
+  return out;
+}
+
+app::SetupResult Client::Init(const app::SetupRequest& request, const ProgressLine& progress) {
+  app::SetupResult out;
+  if (progress) {
+    out.outcome = Call(*this, "subscribe_progress", {{"enabled", true}}).outcome;
+    if (!out.outcome.ok()) return out;
+  }
+  progress_ = progress;
+  Call call(*this, "init",
+            {{"skip_models", request.skip_models}, {"lazy", request.lazy},
+             {"verify", request.verify}, {"clip", request.clip}});
+  progress_ = nullptr;
+  out.outcome = call.outcome;
+  out.warnings = Strings(call.result, "warnings");
+  if (const auto cuda = call.result.find("cuda"); cuda != call.result.end() && cuda->is_object()) {
+    out.cuda.available = Get(*cuda, "available", false);
+    out.cuda.reason = Get<std::string>(*cuda, "reason", "");
+  }
+  const auto profile = call.result.find("profile");
+  if (profile == call.result.end() || !profile->is_object()) return out;
+  auto& p = out.profile;
+  const auto text = [&](const char* key) { return Get<std::string>(*profile, key, ""); };
+  const auto number = [&](const char* key) { return Get(*profile, key, 0); };
+  p.path = text("path");
+  p.os = text("os");
+  p.distro = text("distro");
+  p.cpu = text("cpu");
+  p.cores_physical = number("cores_physical");
+  p.threads_logical = number("threads_logical");
+  p.ram_gb = number("ram_gb");
+  p.vram_mb = number("vram_mb");
+  p.avx2 = Get(*profile, "avx2", false);
+  p.gpu = text("gpu");
+  p.accel = text("accel");
+  p.transcription_model = text("transcription_model");
+  p.diarization_model = text("diarization_model");
+  p.decision_source = text("decision_source");
+  p.threads_batch = number("threads_batch");
+  p.lang = text("lang");
+  p.backend = text("backend");
   return out;
 }
 

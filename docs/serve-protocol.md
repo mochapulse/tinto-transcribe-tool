@@ -5,7 +5,8 @@ process and talks to it over the child's stdin and stdout. There is no network p
 resident daemon.
 
 - **Framing.** Line-delimited JSON-RPC 2.0: one request per line on stdin, one response per line
-  on stdout, both UTF-8, lines end in `\n` (a trailing `\r` is ignored). Empty lines are ignored.
+  on stdout (preceded by [progress notifications](#long-calls-and-progress) only when asked
+  for), both UTF-8, lines end in `\n` (a trailing `\r` is ignored). Empty lines are ignored.
   stdout carries protocol lines only; stderr is free text for humans.
 - **Lifetime.** The server answers requests one at a time, in order, and exits with code 0 when
   stdin reaches end of file. Closing stdin never stops, signals or changes a running stage worker:
@@ -54,7 +55,12 @@ with the server's `version` and `schema_version` in `error.data`:
 | `align` | `job_id`; optional `transcribe_run`, `diarize_run` | `tinto align <id> --json` |
 | `record` | optional `source` (`input`, `system`, `both`), `device`, `job_id`, `process`, `name` | `tinto record --json` |
 | `calibrate` | optional `lazy`, `verify`, `clip` | `tinto calibrate --json` (see the note below) |
+| `init` | optional `skip_models`, `lazy`, `verify`, `clip` | `tinto init --json` (see [Long calls and progress](#long-calls-and-progress)) |
+| `subscribe_progress` | `enabled` (boolean) | `{enabled}` |
 | `health` | optional `detailed` (verify checksums, like `doctor`) | `tinto health --json` |
+| `trash` | none | no command; see [Delete and restore](#delete-and-restore) |
+| `devices` | none | no command; see [Input devices](#input-devices) |
+| `runs` | `job_id` | no command; see [Runs of a job](#runs-of-a-job) |
 
 Job and run IDs are opaque strings. New directories use the machine's local date and time with
 millisecond precision, for example `2026-12-21_08-19-34.123`. Existing UTC IDs with a random suffix
@@ -65,12 +71,35 @@ jobs. The human-readable CLI displays the local creation time with an explicit o
 `start`, `resume` and `record` always launch a detached worker and return at once with `launch`
 (`started` or `starting`), `worker_pid` and `log_path`; `foreground: true` is rejected with
 `invalid_params`. Poll `status` for the stage `state`, `percent` and `pid`. `stop` waits for the
-worker to stop and returns the stage state. `calibrate` runs to completion before it answers and the
-server handles no other request meanwhile; it prints no progress.
+worker to stop and returns the stage state. `calibrate`, `init` and `cuda_setup` run to completion
+before they answer: see [Long calls and progress](#long-calls-and-progress).
 
 `calibrate` always runs the calibration only: the server silently overrides `calibrate_only` (set
 to true) and `skip_models` (set to false), whatever the params say. Without `lazy` it also downloads
 the large model before it measures; pass `lazy: true` to skip that download.
+
+`init` is the full setup: it detects the machine, calibrates, writes the profile and fetches the
+support models. `skip_models: true` (like `--skip-models`) only detects and writes the profile,
+without downloading. `calibrate_only` is silently set to false.
+
+## Long calls and progress
+
+`calibrate`, `init` and `cuda_setup` can download and measure for minutes. The server handles one
+request at a time, so it answers nothing else until they end. To keep the other calls usable, a
+client runs them on a `tinto serve` child of their own; several servers can run side by side.
+Ending that child abandons the call; an interrupted CUDA download resumes on the next attempt.
+
+`subscribe_progress` with `{"enabled":true}` turns progress on for the connection. Until the
+response of a later request, the server then writes one notification per progress line of that
+request:
+
+```json
+{"jsonrpc":"2.0","method":"progress","params":{"id":5,"line":"calibrate: picked small (decision source: bench table)"}}
+```
+
+`id` is the id of the request in progress and `line` is free text for humans (warnings included);
+do not parse it. There is no percentage. Without the subscription the server writes responses
+only. Requests without an `id` report no progress.
 
 The request fields are listed in `app/include/tinto/app/types.hpp` and the result fields in
 `app/src/serialization.cpp`; both are the single definition shared with the CLI.
@@ -108,6 +137,30 @@ The same objects carry `audio_deleted`. When it
 is `true` the recording is not playable and `start` or `resume` fail.
 
 Deleted data is kept 15 days. Every request, like every command, then removes older entries.
+
+`trash` lists what can still be restored, newest first:
+`{outcome, entries: [{trash_id, job_id, target, name, deleted_at, days_left}]}`. `target` is
+`job`, `transcript` or `audio`, `name` is the job's display name (empty when unnamed),
+`deleted_at` is UTC ISO 8601 and `days_left` counts the days before the purge, rounded up.
+`restore` takes the `job_id` and, for a partial deletion, the `target`: it brings back the newest
+matching entry, so an older deletion of the same job and target cannot be picked.
+
+## Runs of a job
+
+`runs` answers `{outcome, job_id, transcribe: [run], diarize: [run]}`, oldest run first. A run is
+`{run_id, model, state, started, finished, latest, speakers, path}`. `latest` marks the run that
+`align` uses when no run ID is given. `state` is the state recorded by a transcription run; a
+diarization run is `complete` once published, else `incomplete`. `speakers` is set for
+diarization. `path` is `transcript.md` for transcription and, for diarization, `aligned.md` once
+the run was aligned; it is empty when the file does not exist. `started` and `finished` are UTC
+and empty when not recorded.
+
+## Input devices
+
+`devices` answers `{outcome, inputs: [name]}`: the input devices that `record` accepts as
+`device` (a case-insensitive part of the name is enough). It enumerates without opening any
+device. On PulseAudio and PipeWire, sink monitors are left out: they are the `system` source. The
+list is empty when there is no device or the audio system cannot be reached.
 
 ## CUDA status
 

@@ -96,6 +96,14 @@ SetupResult App::Setup(const SetupRequest& request, const Progress& progress) {
   return result;
 }
 
+SetupResult App::Init(const SetupRequest& request, const Progress& progress) {
+  auto result = Setup(request, progress);
+  if (result.outcome.ok() && !request.skip_models && !request.calibrate_only) {
+    result.outcome = InstallModels(progress);
+  }
+  return result;
+}
+
 CudaSetupResult App::SetupCuda(const CudaSetupRequest& request, const Progress& progress) {
   CudaSetupResult result;
   if (request.install) {

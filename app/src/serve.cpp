@@ -6,6 +6,7 @@
 #include <istream>
 #include <map>
 #include <ostream>
+#include <streambuf>
 #include <string>
 
 #include "json.hpp"
@@ -105,15 +106,73 @@ json ProtocolVersion(const json& params) {
   return {{"version", server}, {"schema_version", kSchemaVersion}};
 }
 
-json Dispatch(App& app, const std::string& method, const json& params) {
+void RejectParams(const json& params, const char* method) {
+  if (!(params.is_null() || (params.is_object() && params.empty()))) {
+    throw Error(kErrInvalidParams, std::string(method) + ": takes no params");
+  }
+}
+
+// Sends each complete line written to it as a `progress` notification of one request.
+class ProgressBuffer : public std::streambuf {
+ public:
+  ProgressBuffer(std::ostream& out, json id) : out_(out), id_(std::move(id)) {}
+  ~ProgressBuffer() override { Send(); }
+
+ protected:
+  int overflow(int c) override {
+    if (c == traits_type::eof()) return 0;
+    if (c == '\n') Send();
+    else line_.push_back(static_cast<char>(c));
+    return c;
+  }
+
+ private:
+  void Send() {
+    if (line_.empty()) return;
+    const json note = {{"jsonrpc", "2.0"}, {"method", "progress"},
+                       {"params", {{"id", id_}, {"line", line_}}}};
+    out_ << note.dump(-1, ' ', false, json::error_handler_t::replace) << '\n' << std::flush;
+    line_.clear();
+  }
+
+  std::ostream& out_;
+  const json id_;
+  std::string line_;
+};
+
+// What lasts as long as the connection.
+struct Session {
+  bool progress = false;  // `subscribe_progress`
+};
+
+json SubscribeProgress(const json& params, Session& session) {
+  if (!params.is_object() || params.size() != 1 || !params.contains("enabled") ||
+      !params["enabled"].is_boolean()) {
+    throw Error(kErrInvalidParams, "subscribe_progress: takes a boolean 'enabled'");
+  }
+  session.progress = params["enabled"].get<bool>();
+  return {{"enabled", session.progress}, {"schema_version", kSchemaVersion}};
+}
+
+json Dispatch(App& app, const std::string& method, const json& params, const Progress& progress) {
   // A server can live for weeks: every request purges, as every command does.
   app.PurgeTrash();
   if (method == "protocol_version") return ProtocolVersion(params);
   if (method == "jobs") {
-    if (!(params.is_null() || (params.is_object() && params.empty()))) {
-      throw Error(kErrInvalidParams, "jobs: takes no params");
-    }
+    RejectParams(params, "jobs");
     return Parsed(ToJson(app.ListJobs()));
+  }
+  if (method == "trash") {
+    RejectParams(params, "trash");
+    return Parsed(ToJson(app.ListTrash()));
+  }
+  if (method == "devices") {
+    RejectParams(params, "devices");
+    return Parsed(ToJson(app.Devices()));
+  }
+  if (method == "runs") {
+    Require(params, "runs", {"job_id"});
+    return Parsed(ToJson(app.Runs(ParseParams<RunsRequest>(params, "runs"))));
   }
   if (method == "status") {
     Require(params, "status", {"job_id"});
@@ -159,10 +218,17 @@ json Dispatch(App& app, const std::string& method, const json& params) {
       r.calibrate_only = true;
       r.skip_models = false;
     });
-    return Parsed(ToJson(app.Setup(request)));
+    return Parsed(ToJson(app.Setup(request, progress)));
+  }
+  if (method == "init") {
+    const auto request = ParseParams<SetupRequest>(params, "init", [](SetupRequest& r) {
+      r.calibrate_only = false;
+    });
+    return Parsed(ToJson(app.Init(request, progress)));
   }
   if (method == "cuda_setup") {
-    return Parsed(ToJson(app.SetupCuda(ParseParams<CudaSetupRequest>(params, "cuda_setup"))));
+    return Parsed(
+        ToJson(app.SetupCuda(ParseParams<CudaSetupRequest>(params, "cuda_setup"), progress)));
   }
   if (method == "health") {
     return Parsed(ToJson(app.Health(ParseParams<HealthRequest>(params, "health"))));
@@ -200,7 +266,8 @@ bool TooDeep(const std::string& line) {
 }
 
 // Handles one request line. Returns false when no response is due (a notification).
-bool Handle(App& app, const std::string& line, json& response) {
+bool Handle(App& app, Session& session, std::ostream& out, const std::string& line,
+            json& response) {
   if (TooDeep(line)) {
     response = ErrorResponse(nullptr, Error(kErrInvalidRequest,
         "the request nests arrays or objects deeper than " + std::to_string(kMaxNestingDepth)));
@@ -228,7 +295,21 @@ bool Handle(App& app, const std::string& line, json& response) {
       throw Error(kErrInvalidRequest, "a request needs \"jsonrpc\": \"2.0\" and a string \"method\"");
     }
     const json params = request.contains("params") ? request["params"] : json(nullptr);
-    const json result = Dispatch(app, request["method"].get<std::string>(), params);
+    const std::string method = request["method"].get<std::string>();
+    json result;
+    if (method == "subscribe_progress") {
+      result = SubscribeProgress(params, session);
+    } else {
+      // A notification has no id for its progress to name.
+      ProgressBuffer buffer(out, id);
+      std::ostream log(&buffer);
+      Progress progress;
+      if (session.progress && has_id) {
+        progress.log = &log;
+        progress.warning = [&log](const std::string& warning) { log << warning << std::endl; };
+      }
+      result = Dispatch(app, method, params, progress);
+    }
     if (!has_id) return false;
     response = {{"jsonrpc", "2.0"}, {"id", id}, {"result", result}};
     return true;
@@ -274,6 +355,7 @@ bool ReadLine(std::istream& in, std::string& line, bool& too_long) {
 int Serve(App& app, std::istream& in, std::ostream& out) {
   std::string line;
   bool too_long = false;
+  Session session;
   while (ReadLine(in, line, too_long)) {
     json response;
     bool respond = true;
@@ -283,7 +365,7 @@ int Serve(App& app, std::istream& in, std::ostream& out) {
     } else {
       if (!line.empty() && line.back() == '\r') line.pop_back();
       if (line.find_first_not_of(" \t") == std::string::npos) continue;
-      respond = Handle(app, line, response);
+      respond = Handle(app, session, out, line, response);
     }
     if (respond) {
       out << response.dump(-1, ' ', false, json::error_handler_t::replace) << '\n' << std::flush;
