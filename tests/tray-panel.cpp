@@ -574,6 +574,23 @@ int main() {
     const Screen detail = Draw(doctor, model, view);
     CHECK(doctor.Wrote("Ready to record") && doctor.Wrote("ggml-small.bin"));
     CHECK(detail.text.find("Data: C:\\data") != std::string::npos);
+    // A long data folder wraps instead of being cut.
+    const std::string folder = model.health->data_dir;
+    model.health->data_dir = "C:\\Users\\a-rather-long-account-name\\OneDrive - Company\\Documents\\tinto data";
+    Recorder wrapped;
+    Draw(wrapped, model, view);
+    const auto at = std::find(wrapped.texts.begin(), wrapped.texts.end(),
+                              "Data: " + model.health->data_dir);
+    CHECK(at != wrapped.texts.end());
+    if (at != wrapped.texts.end()) {
+      const Rect box = wrapped.text_boxes[at - wrapped.texts.begin()];
+      CHECK(box.bottom - box.top >= wrapped.TextHeight(*at, box.right - box.left, 11, false));
+      CHECK(box.bottom <= kPanelSize.height);
+      for (std::size_t i = at - wrapped.texts.begin() + 1; i < wrapped.texts.size(); ++i) {
+        CHECK(wrapped.text_boxes[i].top >= box.bottom);
+      }
+    }
+    model.health->data_dir = folder;
     // A report that could not be built shows why.
     model.health = tinto::app::HealthResult{};
     model.health->outcome = {tinto::app::ErrorKind::kFailed, "health: the profile is from an older tinto"};

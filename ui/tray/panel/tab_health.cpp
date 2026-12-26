@@ -1,4 +1,6 @@
 // The health report in short, and doctor's detail under it.
+#include <algorithm>
+#include <cmath>
 #include <vector>
 
 #include "tabs.hpp"
@@ -97,13 +99,22 @@ void DrawHealthTab(Ui& ui, const PanelModel& model) {
   }
   if (!report || !model.health_detailed || y + 29 > ui.bottom) return;
   const auto lines = Details(*model.health);
-  const int fit = static_cast<int>((std::min(ui.bottom, 594.0f) - y - 12) / 17);
-  const int count = std::min(fit, static_cast<int>(lines.size()));
-  ui.canvas.Fill({x, y, x + w, y + count * 17 + 12}, 8, Tone::kCanvas);
-  for (int i = 0; i < count; ++i) {
-    const float top = y + 6 + i * 17.0f;
-    ui.Note(lines[static_cast<std::size_t>(i)], {x + 10, top, x + w - 6, top + 17}, {11},
+  // A line too long for the box, such as the data folder, wraps.
+  const float room = std::min(ui.bottom, 594.0f) - y - 12;
+  std::vector<float> heights;
+  float used = 0;
+  for (const auto& line : lines) {
+    const float height = std::ceil(std::max(17.0f, ui.canvas.TextHeight(line, w - 16, 11, false)));
+    if (used + height > room) break;
+    heights.push_back(height);
+    used += height;
+  }
+  ui.canvas.Fill({x, y, x + w, y + used + 12}, 8, Tone::kCanvas);
+  float top = y + 6;
+  for (std::size_t i = 0; i < heights.size(); ++i) {
+    ui.Note(lines[i], {x + 10, top, x + w - 6, top + heights[i]}, {11, false, Align::kLeft, true},
             Tone::kMuted);
+    top += heights[i];
   }
 }
 
