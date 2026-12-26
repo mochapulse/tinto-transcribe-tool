@@ -72,7 +72,7 @@ struct Control {
   bool focusable = true;  // false: clickable only, hidden from keyboard and assistive technology
 
   // Stable across redraws, so focus and UI Automation follow the control.
-  int id() const { return static_cast<int>(action) * 100 + arg + 1; }
+  int id() const { return static_cast<int>(action) * 100000 + arg + 1; }
 };
 
 struct Screen {

@@ -230,6 +230,8 @@ int main() {
     Recorder c;
     CHECK(!Find(Draw(c, PanelModel{}, view), Action::kShowJob)->enabled);
   }
+  // A list row's index never collides with another action's id.
+  CHECK((Control{Action::kSelectTab, 100}.id() != Control{Action::kThemeMenu, 0}.id()));
   // Stage words.
   CHECK(StageText({0.41, true, false, false, false}, 1) == "Running 41%");
   CHECK(StageText({0.0, true, false, false, false}, 0) == "Recording");
