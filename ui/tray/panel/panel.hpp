@@ -35,7 +35,7 @@ void Choose(PanelModel& model, const Dropdown& list, int item);
 // What can be deleted; a choice is kAskDelete with the app::DeleteTarget as arg.
 Dropdown DeleteDropdown(Rect anchor);
 // The confirmation that names what goes to the trash.
-Dialog DeleteDialog(const std::string& label, const std::string& job_id, app::DeleteTarget target);
+Dialog DeleteDialog(const std::string& label, app::DeleteTarget target);
 // The job list's first row after scrolling `rows` (negative is up).
 int ScrolledTo(const Screen& screen, int rows);
 // When the keyboard would leave the shown rows from the first or last one and there are more,

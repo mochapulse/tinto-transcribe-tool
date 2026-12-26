@@ -118,14 +118,11 @@ std::vector<State> Samples(bool dark) {
   ViewState list = at(Tab::kCapture);
   list.dropdown = ThemeDropdown(idle.theme, {262, 8, 344, 32});
   ViewState dialog = at(Tab::kJobs, true);
-  dialog.dialog = {true, "Delete job?",
-                   "\u201CWeekly sync\u201D goes to the trash. Restore it within 15 days with: "
-                   "tinto restore 2026-12-25_10-30-00.412",
-                   "Delete", Action::kDelete, true};
-  ViewState long_dialog = dialog;
-  long_dialog.dialog.body =
-      "\u201CQuarterly planning with the northern region sales and support teams, second half\u201D "
-      "goes to the trash. Restore it within 15 days with: tinto restore 2026-12-25_10-30-00.412";
+  dialog.dialog = DeleteDialog("Weekly sync", app::DeleteTarget::kJob);
+  ViewState long_dialog = at(Tab::kJobs, true);
+  long_dialog.dialog = DeleteDialog(
+      "Quarterly planning with the northern region sales and support teams, second half",
+      app::DeleteTarget::kTranscript);
   ViewState renaming = at(Tab::kCapture);
   renaming.renaming = true;
   ViewState devices = at(Tab::kCapture);
@@ -153,7 +150,7 @@ std::vector<State> Samples(bool dark) {
   ViewState deleting = at(Tab::kJobs, true);
   deleting.dropdown = DeleteDropdown({183, 456, 342, 486});
   ViewState audio = at(Tab::kJobs, true);
-  audio.dialog = DeleteDialog("Weekly sync", sync.id, app::DeleteTarget::kAudio);
+  audio.dialog = DeleteDialog("Weekly sync", app::DeleteTarget::kAudio);
   // The trash: entries, one being restored, a long one scrolled, empty and after a restore.
   using tinto::app::DeleteTarget;
   PanelModel trash = ready;

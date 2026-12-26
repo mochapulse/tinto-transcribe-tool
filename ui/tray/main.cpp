@@ -791,7 +791,7 @@ class Tray : public IAccessibleHost {
     view_state_.dropdown = {};
     if (model_.viewed.id.empty()) return;
     confirm_job_ = model_.viewed.id;
-    view_state_.dialog = DeleteDialog(model_.viewed.Label(), confirm_job_, target);
+    view_state_.dialog = DeleteDialog(model_.viewed.Label(), target);
     focus_ = Control{Action::kCancel}.id();
   }
 

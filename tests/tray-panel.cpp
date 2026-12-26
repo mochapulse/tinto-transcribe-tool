@@ -355,16 +355,17 @@ int main() {
     CHECK(CloseOverlay(view) == Control{Action::kDelete}.id());
     // The dialog names what goes to the trash and how to get it back.
     using tinto::app::DeleteTarget;
-    const Dialog whole = DeleteDialog("Sync", "j1", DeleteTarget::kJob);
-    const Dialog text_only = DeleteDialog("Sync", "j1", DeleteTarget::kTranscript);
-    const Dialog audio = DeleteDialog("Sync", "j1", DeleteTarget::kAudio);
+    const Dialog whole = DeleteDialog("Sync", DeleteTarget::kJob);
+    const Dialog text_only = DeleteDialog("Sync", DeleteTarget::kTranscript);
+    const Dialog audio = DeleteDialog("Sync", DeleteTarget::kAudio);
     CHECK(whole.destructive && text_only.destructive && audio.destructive);
     CHECK(whole.title == "Delete job?" && text_only.title == "Delete transcripts?" &&
           audio.title == "Delete audio?");
-    CHECK(whole.body.find("tinto restore j1") != std::string::npos);
-    CHECK(text_only.body.find("Sync") != std::string::npos &&
-          text_only.body.find("tinto restore j1 transcript") != std::string::npos);
-    CHECK(audio.body.find("tinto restore j1 audio") != std::string::npos);
+    for (const Dialog* dialog : {&whole, &text_only, &audio}) {
+      CHECK(dialog->body.find("Trash tab") != std::string::npos &&
+            dialog->body.find("tinto restore") == std::string::npos);
+    }
+    CHECK(text_only.body.find("Sync") != std::string::npos);
   }
   // A failed stage is a cross in the error color, on the capture tab and in the job view.
   {
