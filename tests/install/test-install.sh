@@ -3,7 +3,6 @@
 # Everything happens under <scratch> with a temporary prefix and TINTO_HOME; nothing system-wide
 # is touched and no network is used (local packages only).
 set -euo pipefail
-export PS4='+ ${SECONDS}s L${LINENO} '; set -x  # TEMPORARY
 
 installer=$(realpath "$1")
 tinto=$(realpath "$2")
@@ -70,14 +69,15 @@ EOF
   tar -czf "$scratch/terminal.tar.gz" -C "$fixture" .
   (cd "$scratch" && sha256sum terminal.tar.gz > terminal.tar.gz.sha256)
   export TINTO_INSTALL_TEST_SCRIPT="$installer" TINTO_INSTALL_TEST_ROOT="$scratch"
-  # TEMPORARY: dump what is still running if `script` has not returned after 60 s.
-  (sleep 60; echo '--- diag ---'; ps -eo pid,ppid,pgid,sid,stat,wchan:32,etimes,args; ls -la "$scratch/terminal home"
-    echo '--- terminal.out ---'; cat -v "$scratch/terminal.out") >&2 &
+  # CI has seen this step hang without output (cause unknown). Past 60 s, record what is still
+  # running; the ctest timeout then fails the test.
+  (sleep 60 && { echo '--- terminal install still running ---'; ps -eo pid,ppid,pgid,sid,stat,wchan:32,etimes,args; ls -la "$scratch/terminal home"
+    echo '--- terminal.out ---'; cat -v "$scratch/terminal.out"; }) >&2 &
   watchdog=$!
   TINTO_HOME="$scratch/terminal home" script -qec \
     'bash "$TINTO_INSTALL_TEST_SCRIPT" --prefix "$TINTO_INSTALL_TEST_ROOT/terminal prefix" -p "$TINTO_INSTALL_TEST_ROOT/terminal.tar.gz"' \
     /dev/null > "$scratch/terminal.out"
-  pkill -P "$watchdog" 2>/dev/null || true; kill "$watchdog" 2>/dev/null || true  # TEMPORARY
+  pkill -P "$watchdog" 2>/dev/null || true; kill "$watchdog" 2>/dev/null || true
   [[ -f "$scratch/terminal home/profile.json" ]] || fail 'terminal installation did not run automatic init'
 fi
 
