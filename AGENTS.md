@@ -31,7 +31,7 @@ speed: nothing is transcribed or labelled in real time. Every recording is a
 Each stage is its own process with its own state, percent and checkpoint, and
 can be stopped and resumed on its own. Each machine gets one transcription pick
 and one diarization pick, chosen by measured benchmark results and calibrated
-on the PC. CLI first; UI later.
+on the PC. CLI first; the Windows tray (`ui/tray/`) offers the same features, and Linux has no UI yet.
 
 **The full design and all decisions live in [`plans/`](plans/)** — read the
 latest implementation plan and its revisions there before changing architecture,
@@ -73,7 +73,7 @@ harness) and [`tools/data/README.md`](tools/data/README.md) (benchmark corpora).
 - **Capture is a passive sniffer, never an owner.** Shared-mode inputs (never
   WASAPI exclusive); outputs as a read-only copy (WASAPI loopback / sink
   monitor). No virtual cables, re-routing, or new default sinks.
-- **One shared core.** CLI and the future UI reuse the same core; the CLI is the
+- **One shared core.** CLI and UI reuse the same core; the CLI is the
   full feature set, not a subset. No per-interface forks.
 - **Platform-agnostic.** Targets Windows 11, Debian-based, Arch-based Linux.
   OS-specific audio behind a clear boundary.
@@ -94,7 +94,7 @@ harness) and [`tools/data/README.md`](tools/data/README.md) (benchmark corpora).
 
 `core <- app <- cli, ui, sandbox`. `core/` holds the domain logic; `app/` (`tinto_app`) is the
 single API over it, with one use case per command, typed request/result structs and their JSON
-form. The entrypoints (`cli/`, the future `ui/` and `tools/sandbox/`) include `tinto/app/`
+form. The entrypoints (`cli/`, `ui/` and `tools/sandbox/`) include `tinto/app/`
 headers only, never a `core/` header, and only `cli/` formats text. Models and the audio source
 are injected through `app/` services; the fake backends live in `tests/support` and are never
 linked into the product `tinto`. `tests/check-layering.cmake` and `tests/check-no-fakes.cmake`
