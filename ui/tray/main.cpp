@@ -691,7 +691,7 @@ class Tray : public IAccessibleHost {
     edit_ = CreateWindowExW(0, L"EDIT", Widen(edit_previous_).c_str(), WS_CHILD | ES_AUTOHSCROLL,
                             0, 0, 0, 0, window_, nullptr, instance_, nullptr);
     if (!edit_) return;
-    SendMessageW(edit_, EM_SETLIMITTEXT, 240, 0);
+    SendMessageW(edit_, EM_SETLIMITTEXT, kMaxNameUnits, 0);
     SendMessageW(edit_, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Job name"));
     SetWindowSubclass(edit_, NameProc, 1, 0);
     NameForScreenReaders(edit_, L"Job name");

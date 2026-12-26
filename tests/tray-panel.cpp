@@ -8,6 +8,7 @@
 
 #include "panel/panel.hpp"
 #include "panel/widgets.hpp"
+#include "tinto/job.hpp"
 
 using namespace tinto::tray;
 using tinto::client::Phase;
@@ -20,6 +21,9 @@ static int g_failures = 0;
       ++g_failures;                                                             \
     }                                                                           \
   } while (0)
+
+// The name field takes no more than tinto does: UTF-16 units are at least as many as characters.
+static_assert(kMaxNameUnits <= tinto::kMaxJobNameLength);
 
 namespace {
 

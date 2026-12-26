@@ -21,6 +21,10 @@ inline constexpr int kTabCount = 6;
 inline constexpr std::size_t kWaveColumns = 100;
 inline constexpr std::size_t kWaveBucket = 480;
 
+// What the name field takes, in UTF-16 units: never more characters than tinto accepts
+// (kMaxJobNameLength in core; tests/tray-panel.cpp compares them).
+inline constexpr int kMaxNameUnits = 120;
+
 // A listed job.
 struct JobItem {
   std::string id;

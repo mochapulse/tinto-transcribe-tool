@@ -49,7 +49,8 @@ if(BUILD_TESTING)
   # The panel layout over a recording canvas.
   add_executable(tray-panel-test "${PROJECT_SOURCE_DIR}/tests/tray-panel.cpp" ${tray_panel_sources})
   target_include_directories(tray-panel-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
-    "${PROJECT_SOURCE_DIR}/app/include")
+    "${PROJECT_SOURCE_DIR}/app/include"
+    "${PROJECT_SOURCE_DIR}/core/include")  # the test compares limits; the tray never does this
   target_compile_options(tray-panel-test PRIVATE /W4 /utf-8)
   add_test(NAME tray-panel COMMAND tray-panel-test)
   set_tests_properties(tray-panel PROPERTIES TIMEOUT 60)
