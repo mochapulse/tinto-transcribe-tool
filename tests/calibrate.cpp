@@ -138,6 +138,13 @@ bool Contains(const std::vector<std::string>& list, const std::string& item) {
   return false;
 }
 
+bool Warned(const CalibrationOutcome& out, const std::string& part) {
+  for (const auto& warning : out.warnings) {
+    if (warning.find(part) != std::string::npos) return true;
+  }
+  return false;
+}
+
 void TestPickAndMandatoryDownloads(const fs::path& dir) {
   Scenario s(dir);
   s.AddCandidate("fast", "cpu", 0.100, 0.20, 'a', 100);
@@ -255,6 +262,7 @@ void TestHashMismatchNotPublished(const fs::path& dir) {
   Check(!fs::exists(s.env.models_dir / "ggml-fast.bin.part"), "sha256: the bad staging file is removed");
   Check(out.decision_source == kSourceBuiltin, "sha256: falls back to the built-in pick");
   Check(s.log.str().find("built-in default pick") != std::string::npos, "sha256: the message says so");
+  Check(Warned(out, "built-in default model was picked: "), "sha256: reported as a warning");
 
   const DownloadSpec spec{"x.bin", "https://example.test/x.bin", 100, Sha256Hex(Content('Y', 100))};
   FakeDownloader downloader;
@@ -282,9 +290,16 @@ void TestOffline(const fs::path& dir) {
   n.AddCandidate("fast", "cpu", 0.100, 0.20, 'a', 100);
   n.AddCandidate("slow", "cpu", 0.100, 0.60, 'b', 100);
   n.downloader.fail = true;
+  for (const char* file : {"ggml-base-q5_1.bin", "ggml-small-q5_1.bin", "ggml-large-v3-turbo-q5_0.bin"}) {
+    n.env.builtin_assets.push_back({file, "https://example.test/builtin.bin", 100, "0"});
+  }
   out = n.Run();
   Check(out.decision_source == kSourceBuiltin, "offline: a failing network falls back to builtin");
   Check(n.runner.calls.empty(), "offline: no timing without the probe model");
+  Check(Warned(out, "built-in default model was picked: probe model unavailable"),
+        "offline: the fallback is a warning");
+  Check(!out.model_ready && Warned(out, "the built-in model was not downloaded: download failed"),
+        "offline: a model that could not be fetched is a warning");
 
   const auto none = Calibrate(n.hw, nullptr, {}, n.env);
   Check(none.decision_source == kSourceBuiltin && none.reason.find("bench table") != std::string::npos,
@@ -300,6 +315,7 @@ void TestLazyAndSingleFinalist(const fs::path& dir) {
   const auto out = s.Run(lazy);
   Check(out.transcription_model == "fast" && !out.model_ready && !s.Published("fast"), "lazy: winner picked, not downloaded");
   Check(!Contains(s.downloader.calls, "ggml-fast.bin"), "lazy: no winner download call");
+  Check(out.warnings.empty(), "lazy: not downloading on request is no warning");
 
   Scenario one(dir.string() + "-one");
   one.AddCandidate("only", "cpu", 0.100, 0.20, 'a', 100);
