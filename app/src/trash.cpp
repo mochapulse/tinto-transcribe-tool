@@ -149,7 +149,7 @@ TrashResult App::Restore(const RestoreRequest& request) {
   std::optional<tinto::jobs::TrashKind> kind;
   if (request.target) kind = ToKind(*request.target);
   return ResultOf("restore", request.job_id,
-                  tinto::jobs::RestoreFromTrash(request.job_id, kind));
+                  tinto::jobs::RestoreFromTrash(request.job_id, kind, request.trash_id));
 }
 
 std::vector<std::string> App::PurgeTrash() {

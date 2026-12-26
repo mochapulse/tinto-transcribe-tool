@@ -48,6 +48,8 @@ app::JobSummary ParseJob(const json& doc) {
     stage.error = Get<std::string>(*it, "error", "");
     stage.interrupted = Get(*it, "interrupted", false);
     stage.pid = Get<std::int32_t>(*it, "pid", 0);
+    stage.model = Get<std::string>(*it, "model", "");
+    stage.backend = Get<std::string>(*it, "backend", "");
   }
   return job;
 }
@@ -79,6 +81,111 @@ std::vector<app::RunInfo> ParseRuns(const json& object, const char* key) {
     run.path = Get<std::string>(item, "path", "");
     out.push_back(std::move(run));
   }
+  return out;
+}
+
+app::CudaCapability ParseCuda(const json& object, const char* key) {
+  app::CudaCapability out;
+  const auto it = object.find(key);
+  if (it == object.end() || !it->is_object()) return out;
+  out.available = Get(*it, "available", false);
+  out.reason = Get<std::string>(*it, "reason", "");
+  return out;
+}
+
+const char* TargetName(app::DeleteTarget target) {
+  switch (target) {
+    case app::DeleteTarget::kTranscript: return "transcript";
+    case app::DeleteTarget::kAudio: return "audio";
+    case app::DeleteTarget::kJob: break;
+  }
+  return "job";
+}
+
+app::DeleteTarget ParseTarget(const json& object) {
+  const auto target = Get<std::string>(object, "target", "job");
+  if (target == "transcript") return app::DeleteTarget::kTranscript;
+  if (target == "audio") return app::DeleteTarget::kAudio;
+  return app::DeleteTarget::kJob;
+}
+
+app::LaunchState ParseLaunch(const json& object) {
+  const auto launch = Get<std::string>(object, "launch", "");
+  if (launch == "started") return app::LaunchState::kStarted;
+  if (launch == "starting") return app::LaunchState::kStarting;
+  return app::LaunchState::kNone;
+}
+
+json RecordParams(const app::RecordRequest& request) {
+  json params = json::object();
+  if (request.source != app::Source::kDefault) {
+    params["source"] = request.source == app::Source::kInput    ? "input"
+                       : request.source == app::Source::kSystem ? "system"
+                                                                : "both";
+  }
+  if (!request.device.empty()) params["device"] = request.device;
+  if (request.foreground) params["foreground"] = true;
+  if (!request.job_id.empty()) params["job_id"] = request.job_id;
+  if (request.process) params["process"] = true;
+  if (request.name) params["name"] = *request.name;
+  return params;
+}
+
+json StageParams(const app::StageRequest& request) {
+  json params = {{"job_id", request.job_id},
+                 {"stage", kStageNames[static_cast<std::size_t>(request.stage)]}};
+  if (request.foreground) params["foreground"] = true;
+  if (request.model) params["model"] = *request.model;
+  if (request.lang) params["lang"] = *request.lang;
+  if (request.threads) params["threads"] = *request.threads;
+  if (request.speakers) params["speakers"] = *request.speakers;
+  if (request.source) params["source"] = *request.source;
+  if (request.device) params["device"] = *request.device;
+  if (request.pending_only) params["pending_only"] = true;
+  return params;
+}
+
+app::StageResult ParseStageResult(const json& doc) {
+  app::StageResult out;
+  out.job_id = Get<std::string>(doc, "job_id", "");
+  out.launch = ParseLaunch(doc);
+  out.worker_pid = Get<std::int32_t>(doc, "worker_pid", 0);
+  out.log_path = Get<std::string>(doc, "log_path", "");
+  out.ran = Get(doc, "ran", false);
+  out.state = Get<std::string>(doc, "state", "");
+  out.run_id = Get<std::string>(doc, "run_id", "");
+  out.backend = Get<std::string>(doc, "backend", "");
+  out.percent = Get(doc, "percent", 0.0);
+  out.recorded = Get(doc, "recorded", false);
+  return out;
+}
+
+app::SetupResult ParseSetup(const json& doc) {
+  app::SetupResult out;
+  out.warnings = Strings(doc, "warnings");
+  out.cuda = ParseCuda(doc, "cuda");
+  const auto profile = doc.find("profile");
+  if (profile == doc.end() || !profile->is_object()) return out;
+  auto& p = out.profile;
+  const auto text = [&](const char* key) { return Get<std::string>(*profile, key, ""); };
+  const auto number = [&](const char* key) { return Get(*profile, key, 0); };
+  p.path = text("path");
+  p.os = text("os");
+  p.distro = text("distro");
+  p.cpu = text("cpu");
+  p.cores_physical = number("cores_physical");
+  p.threads_logical = number("threads_logical");
+  p.ram_gb = number("ram_gb");
+  p.vram_mb = number("vram_mb");
+  p.avx2 = Get(*profile, "avx2", false);
+  p.gpu = text("gpu");
+  p.accel = text("accel");
+  p.transcription_model = text("transcription_model");
+  p.diarization_model = text("diarization_model");
+  p.decision_source = text("decision_source");
+  p.threads_batch = number("threads_batch");
+  p.lang = text("lang");
+  p.backend = text("backend");
   return out;
 }
 
@@ -162,18 +269,63 @@ app::StatusResult Client::Status(const std::string& job_id) {
 }
 
 app::RecordResult Client::Record() {
-  Call call(*this, "record", {{"process", true}});
+  app::RecordRequest request;
+  request.process = true;
+  return Record(request);
+}
+
+app::RecordResult Client::Record(const app::RecordRequest& request) {
+  Call call(*this, "record", RecordParams(request));
   app::RecordResult out;
   out.outcome = call.outcome;
   out.job_id = Get<std::string>(call.result, "job_id", "");
+  out.launch = ParseLaunch(call.result);
+  out.worker_pid = Get<std::int32_t>(call.result, "worker_pid", 0);
+  out.log_path = Get<std::string>(call.result, "log_path", "");
+  out.recorded = Get(call.result, "recorded", false);
   return out;
 }
 
 app::StopResult Client::StopRecording(const std::string& job_id) {
-  Call call(*this, "stop", {{"job_id", job_id}, {"stage", "record"}});
+  return Stop({job_id, app::Stage::kRecord});
+}
+
+app::StageResult Client::Start(const app::StageRequest& request) {
+  Call call(*this, "start", StageParams(request));
+  auto out = ParseStageResult(call.result);
+  out.outcome = call.outcome;
+  return out;
+}
+
+app::StageResult Client::Resume(const app::StageRequest& request) {
+  Call call(*this, "resume", StageParams(request));
+  auto out = ParseStageResult(call.result);
+  out.outcome = call.outcome;
+  return out;
+}
+
+app::StopResult Client::Stop(const app::StopRequest& request) {
+  Call call(*this, "stop", {{"job_id", request.job_id},
+                            {"stage", kStageNames[static_cast<std::size_t>(request.stage)]}});
   app::StopResult out;
   out.outcome = call.outcome;
   out.state = Get<std::string>(call.result, "state", "");
+  return out;
+}
+
+app::AlignResult Client::Align(const app::AlignRequest& request) {
+  json params = {{"job_id", request.job_id}};
+  if (!request.transcribe_run.empty()) params["transcribe_run"] = request.transcribe_run;
+  if (!request.diarize_run.empty()) params["diarize_run"] = request.diarize_run;
+  Call call(*this, "align", std::move(params));
+  app::AlignResult out;
+  out.outcome = call.outcome;
+  out.job_id = Get<std::string>(call.result, "job_id", "");
+  out.run_id = Get<std::string>(call.result, "run_id", "");
+  out.aligned_path = Get<std::string>(call.result, "aligned_path", "");
+  out.speakers = Get<std::uint64_t>(call.result, "speakers", 0);
+  out.labeled_segments = Get<std::uint64_t>(call.result, "labeled_segments", 0);
+  out.changed = Get(call.result, "changed", false);
   return out;
 }
 
@@ -184,9 +336,36 @@ app::RenameResult Client::Rename(const std::string& job_id, const std::string& n
   return out;
 }
 
-app::TrashResult Client::Delete(const std::string& job_id) {
-  Call call(*this, "delete", {{"job_id", job_id}});
+namespace {
+
+app::TrashResult ParseTrashResult(const json& doc) {
   app::TrashResult out;
+  out.job_id = Get<std::string>(doc, "job_id", "");
+  out.target = ParseTarget(doc);
+  out.trash_id = Get<std::string>(doc, "trash_id", "");
+  return out;
+}
+
+}  // namespace
+
+app::TrashResult Client::Delete(const std::string& job_id, app::DeleteTarget target) {
+  json params = {{"job_id", job_id}};
+  if (target != app::DeleteTarget::kJob) params["target"] = TargetName(target);
+  Call call(*this, "delete", std::move(params));
+  auto out = ParseTrashResult(call.result);
+  out.outcome = call.outcome;
+  return out;
+}
+
+app::TrashResult Client::Restore(const app::RestoreRequest& request) {
+  json params = {{"job_id", request.job_id}};
+  // The whole job is the absence of a target.
+  if (request.target && *request.target != app::DeleteTarget::kJob) {
+    params["target"] = TargetName(*request.target);
+  }
+  if (request.trash_id) params["trash_id"] = *request.trash_id;
+  Call call(*this, "restore", std::move(params));
+  auto out = ParseTrashResult(call.result);
   out.outcome = call.outcome;
   return out;
 }
@@ -202,9 +381,7 @@ app::TrashListResult Client::Trash() {
     app::TrashEntry entry;
     entry.trash_id = Get<std::string>(item, "trash_id", "");
     entry.job_id = Get<std::string>(item, "job_id", "");
-    const auto target = Get<std::string>(item, "target", "job");
-    if (target == "transcript") entry.target = app::DeleteTarget::kTranscript;
-    if (target == "audio") entry.target = app::DeleteTarget::kAudio;
+    entry.target = ParseTarget(item);
     entry.name = Get<std::string>(item, "name", "");
     entry.deleted_at = Get<std::string>(item, "deleted_at", "");
     entry.days_left = Get(item, "days_left", 0);
@@ -231,45 +408,100 @@ app::RunsResult Client::Runs(const std::string& job_id) {
   return out;
 }
 
+app::HealthResult Client::Health(const app::HealthRequest& request) {
+  Call call(*this, "health", {{"detailed", request.detailed}});
+  const json& doc = call.result;
+  app::HealthResult out;
+  out.outcome = call.outcome;
+  // An incomplete setup has no message; Call made one up for it.
+  if (const auto it = doc.find("outcome"); it != doc.end() && it->is_object() && !out.outcome.ok()) {
+    out.outcome.message = Get<std::string>(*it, "message", "");
+  }
+  out.cuda = ParseCuda(doc, "cuda");
+  out.ready = Get(doc, "ready", false);
+  out.version = Get<std::string>(doc, "version", "");
+  out.data_dir = Get<std::string>(doc, "data_dir", "");
+  out.profile_path = Get<std::string>(doc, "profile_path", "");
+  out.has_profile = Get(doc, "has_profile", false);
+  out.os = Get<std::string>(doc, "os", "");
+  out.distro = Get<std::string>(doc, "distro", "");
+  out.cores_physical = Get(doc, "cores_physical", 0);
+  out.ram_gb = Get(doc, "ram_gb", 0);
+  out.downloader_available = Get(doc, "downloader_available", false);
+  out.transcription_built_in = Get(doc, "transcription_built_in", false);
+  out.diarization_built_in = Get(doc, "diarization_built_in", false);
+  if (const auto assets = doc.find("assets"); assets != doc.end() && assets->is_array()) {
+    for (const auto& item : *assets) {
+      if (!item.is_object()) continue;
+      out.assets.push_back({Get<std::string>(item, "name", ""),
+                            Get<std::string>(item, "label", ""), Get(item, "shown", true)});
+    }
+  }
+  out.models_total = Get<std::size_t>(doc, "models_total", 0);
+  out.models_ready = Get<std::size_t>(doc, "models_ready", 0);
+  out.models_pending = Get<std::size_t>(doc, "models_pending", 0);
+  if (const auto audio = doc.find("audio"); audio != doc.end() && audio->is_object()) {
+    out.audio.enumerated = Get(*audio, "enumerated", false);
+    out.audio.backend = Get<std::string>(*audio, "backend", "");
+    out.audio.inputs = Get(*audio, "inputs", 0u);
+    out.audio.outputs = Get(*audio, "outputs", 0u);
+  }
+  out.worker_running = Get(doc, "worker_running", false);
+  return out;
+}
+
+app::Outcome Client::Subscribe(const ProgressLine& progress) {
+  if (!progress) return {};
+  return Call(*this, "subscribe_progress", {{"enabled", true}}).outcome;
+}
+
 app::SetupResult Client::Init(const app::SetupRequest& request, const ProgressLine& progress) {
-  app::SetupResult out;
-  if (progress) {
-    out.outcome = Call(*this, "subscribe_progress", {{"enabled", true}}).outcome;
-    if (!out.outcome.ok()) return out;
+  if (const auto subscribed = Subscribe(progress); !subscribed.ok()) {
+    app::SetupResult failed;
+    failed.outcome = subscribed;
+    return failed;
   }
   progress_ = progress;
   Call call(*this, "init",
             {{"skip_models", request.skip_models}, {"lazy", request.lazy},
              {"verify", request.verify}, {"clip", request.clip}});
   progress_ = nullptr;
+  auto out = ParseSetup(call.result);
   out.outcome = call.outcome;
-  out.warnings = Strings(call.result, "warnings");
-  if (const auto cuda = call.result.find("cuda"); cuda != call.result.end() && cuda->is_object()) {
-    out.cuda.available = Get(*cuda, "available", false);
-    out.cuda.reason = Get<std::string>(*cuda, "reason", "");
+  return out;
+}
+
+app::SetupResult Client::Calibrate(const app::SetupRequest& request, const ProgressLine& progress) {
+  if (const auto subscribed = Subscribe(progress); !subscribed.ok()) {
+    app::SetupResult failed;
+    failed.outcome = subscribed;
+    return failed;
   }
-  const auto profile = call.result.find("profile");
-  if (profile == call.result.end() || !profile->is_object()) return out;
-  auto& p = out.profile;
-  const auto text = [&](const char* key) { return Get<std::string>(*profile, key, ""); };
-  const auto number = [&](const char* key) { return Get(*profile, key, 0); };
-  p.path = text("path");
-  p.os = text("os");
-  p.distro = text("distro");
-  p.cpu = text("cpu");
-  p.cores_physical = number("cores_physical");
-  p.threads_logical = number("threads_logical");
-  p.ram_gb = number("ram_gb");
-  p.vram_mb = number("vram_mb");
-  p.avx2 = Get(*profile, "avx2", false);
-  p.gpu = text("gpu");
-  p.accel = text("accel");
-  p.transcription_model = text("transcription_model");
-  p.diarization_model = text("diarization_model");
-  p.decision_source = text("decision_source");
-  p.threads_batch = number("threads_batch");
-  p.lang = text("lang");
-  p.backend = text("backend");
+  progress_ = progress;
+  Call call(*this, "calibrate",
+            {{"lazy", request.lazy}, {"verify", request.verify}, {"clip", request.clip}});
+  progress_ = nullptr;
+  auto out = ParseSetup(call.result);
+  out.outcome = call.outcome;
+  return out;
+}
+
+app::CudaSetupResult Client::SetupCuda(const app::CudaSetupRequest& request,
+                                       const ProgressLine& progress) {
+  app::CudaSetupResult out;
+  out.outcome = Subscribe(progress);
+  if (!out.outcome.ok()) return out;
+  json params = {{"install", request.install}};
+  if (request.expected_bytes) params["expected_bytes"] = request.expected_bytes;
+  progress_ = progress;
+  Call call(*this, "cuda_setup", std::move(params));
+  progress_ = nullptr;
+  out.outcome = call.outcome;
+  out.backend = ParseCuda(call.result, "backend");
+  out.installed = Get(call.result, "installed", false);
+  out.compatible = Get(call.result, "compatible", false);
+  out.compatibility = Get<std::string>(call.result, "compatibility", "");
+  out.download_bytes = Get<std::uint64_t>(call.result, "download_bytes", 0);
   return out;
 }
 

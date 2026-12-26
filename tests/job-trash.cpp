@@ -277,6 +277,27 @@ void FailedRollback() {
 }
 #endif
 
+// Restoring one named entry, also an older one that the job and kind alone cannot reach.
+void ChosenEntry() {
+  const auto id = MakeJob();
+  const auto dir = tinto::jobs::JobDir(id);
+  const auto older = MoveToTrash(id, TrashKind::kTranscript).entry;
+  Write(dir / "transcribe" / "c" / "transcript.md", "text c");
+  const auto newer = MoveToTrash(id, TrashKind::kTranscript).entry;
+  const auto other = MakeJob();
+  CHECK(!RestoreFromTrash(other, std::nullopt, older).ok());  // an entry of another job
+  CHECK(!RestoreFromTrash(id, TrashKind::kAudio, older).ok());  // of another kind
+  CHECK(!RestoreFromTrash(id, std::nullopt, "../jobs").ok());
+  CHECK(RestoreFromTrash(id, std::nullopt, "").error ==
+        "trash entry  of job " + id + " is not in the trash");
+  const auto restored = RestoreFromTrash(id, std::nullopt, older);
+  CHECK(restored.ok() && restored.entry == older && restored.kind == TrashKind::kTranscript);
+  CHECK(Read(dir / "transcribe" / "a" / "transcript.md") == "text a");
+  CHECK(!fs::exists(dir / "transcribe" / "c"));
+  CHECK(fs::exists(tinto::jobs::TrashDir() / newer));
+  CHECK(!RestoreFromTrash(id, std::nullopt, older).ok());
+}
+
 // A trash directory the user linked elsewhere works for delete, restore and purge alike.
 void LinkedTrash(const fs::path& scratch) {
   const auto elsewhere = scratch / "linked trash";
@@ -334,6 +355,7 @@ int main(int argc, char** argv) {
   Partial();
   Busy();
   Links(scratch);
+  ChosenEntry();
   Purge();
 #ifdef __linux__
   FailedRollback();

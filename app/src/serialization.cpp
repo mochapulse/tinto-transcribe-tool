@@ -109,6 +109,11 @@ class Reader {
     if (!doc_[key].is_number_integer()) return Wrong(key, "an integer");
     out = doc_[key].get<int>();
   }
+  void Bytes(const char* key, std::uint64_t& out) {
+    if (!Has(key)) return;
+    if (!doc_[key].is_number_unsigned()) return Wrong(key, "a non-negative integer");
+    out = doc_[key].get<std::uint64_t>();
+  }
   template <typename E, typename Parse>
   void Enum(const char* key, E& out, Parse parse, const char* what) {
     if (!Has(key)) return;
@@ -254,6 +259,7 @@ std::string ToJson(const DeleteRequest& v) {
 std::string ToJson(const RestoreRequest& v) {
   json doc = {{"job_id", v.job_id}};
   if (v.target) doc["target"] = ToString(*v.target);
+  if (v.trash_id) doc["trash_id"] = *v.trash_id;
   return Dump(doc);
 }
 
@@ -323,7 +329,8 @@ bool FromJson(const std::string& text, DeleteRequest& out, std::string& error) {
 }
 
 bool FromJson(const std::string& text, RestoreRequest& out, std::string& error) {
-  Reader r(text, {"job_id", "target"}, error);
+  Reader r(text, {"job_id", "target", "trash_id"}, error);
+  r.OptStr("trash_id", out.trash_id);
   r.Str("job_id", out.job_id);
   DeleteTarget target = DeleteTarget::kJob;
   r.Enum("target", target, ParseDeleteTarget, "transcript or audio");
@@ -373,8 +380,9 @@ bool FromJson(const std::string& text, SetupRequest& out, std::string& error) {
 }
 
 bool FromJson(const std::string& text, CudaSetupRequest& out, std::string& error) {
-  Reader r(text, {"install"}, error);
+  Reader r(text, {"install", "expected_bytes"}, error);
   r.Bool("install", out.install);
+  r.Bytes("expected_bytes", out.expected_bytes);
   return r.ok();
 }
 

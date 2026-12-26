@@ -49,7 +49,7 @@ with the server's `version` and `schema_version` in `error.data`:
 | `status` | `job_id` | `tinto status <id> --json` |
 | `rename` | `job_id`, `name` | `tinto rename <id> --name N --json` |
 | `delete` | `job_id`; optional `target` (`transcript`, `audio`; default the whole job) | `tinto delete <id> [transcript\|audio] --json` |
-| `restore` | `job_id`; optional `target` (`transcript`, `audio`; default the newest deletion) | `tinto restore <id> [transcript\|audio] --json` |
+| `restore` | `job_id`; optional `target` (`transcript`, `audio`; default the newest deletion), `trash_id` (that entry only) | `tinto restore <id> [transcript\|audio] --json` |
 | `start`, `resume` | `job_id`, `stage` (`record`, `transcribe`, `diarize`); optional `model`, `lang`, `threads`, `speakers`, `source`, `device` | `tinto start\|resume <id> --stage S --json` |
 | `stop` | `job_id`, `stage` | `tinto stop <id> --stage S --json` |
 | `align` | `job_id`; optional `transcribe_run`, `diarize_run` | `tinto align <id> --json` |
@@ -58,6 +58,7 @@ with the server's `version` and `schema_version` in `error.data`:
 | `init` | optional `skip_models`, `lazy`, `verify`, `clip` | `tinto init --json` (see [Long calls and progress](#long-calls-and-progress)) |
 | `subscribe_progress` | `enabled` (boolean) | `{enabled}` |
 | `health` | optional `detailed` (verify checksums, like `doctor`) | `tinto health --json` |
+| `cuda_setup` | optional `install`, `expected_bytes` | `tinto init --cuda --json`; see [CUDA setup](#cuda-setup) |
 | `trash` | none | no command; see [Delete and restore](#delete-and-restore) |
 | `devices` | none | no command; see [Input devices](#input-devices) |
 | `runs` | `job_id` | no command; see [Runs of a job](#runs-of-a-job) |
@@ -143,7 +144,9 @@ Deleted data is kept 15 days. Every request, like every command, then removes ol
 `job`, `transcript` or `audio`, `name` is the job's display name (empty when unnamed),
 `deleted_at` is UTC ISO 8601 and `days_left` counts the days before the purge, rounded up.
 `restore` takes the `job_id` and, for a partial deletion, the `target`: it brings back the newest
-matching entry, so an older deletion of the same job and target cannot be picked.
+matching entry. With `trash_id` (from `trash`) it brings back that entry, also an older one for the
+same job and target; the entry must belong to `job_id` and match `target` when given, else the
+outcome is `failed` and nothing changes.
 
 ## Runs of a job
 
@@ -232,3 +235,7 @@ Pass `{"install":true}` to perform the same standalone opt-in as
 `tinto init --cuda --json`. Installation preserves the profile, jobs, and models. The result
 contains `outcome`, `installed`, `compatible`, `compatibility`, `download_bytes`, and `backend`
 with its `available` flag and `reason`.
+
+`download_bytes` is what an installation would download. Pass it back as `expected_bytes` with
+`install` once the user confirms: if the size is then different, nothing is installed and the
+outcome is `failed`. 0 or absent skips the check.

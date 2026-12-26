@@ -30,9 +30,11 @@ struct TrashResult {
 // job ID.
 TrashResult MoveToTrash(const std::string& id, TrashKind kind);
 
-// Brings back the newest entry of the job, or the newest of `kind`. Fails, changing nothing,
-// when it would overwrite existing data.
-TrashResult RestoreFromTrash(const std::string& id, std::optional<TrashKind> kind);
+// Brings back the newest entry of the job, or the newest of `kind`; with `entry`, only the entry
+// of that name, which must match the job and the kind. Fails, changing nothing, when it would
+// overwrite existing data.
+TrashResult RestoreFromTrash(const std::string& id, std::optional<TrashKind> kind,
+                             const std::optional<std::string>& entry = std::nullopt);
 
 // Removes the entries deleted more than the retention period before `now_ms`. Does nothing
 // while another process is using the trash. Returns one warning per entry it could not remove.
