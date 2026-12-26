@@ -18,6 +18,16 @@ prefix="$scratch/prefix with spaces"
 export TINTO_HOME="$scratch/home"
 unset TINTO_PREFIX TINTO_UPDATE TINTO_UNINSTALL TINTO_BRANCH TINTO_RELEASE TINTO_MINIMAL
 
+# The installer adds missing system packages with the package manager, which would use the network and
+# change the machine (and can outlast the test timeout). These stubs report every package as present.
+stubs="$scratch/stubs"
+mkdir -p "$stubs"
+printf '#!/bin/sh\nprintf "install ok installed"\n' > "$stubs/dpkg-query"
+printf '#!/bin/sh\nexit 0\n' > "$stubs/pacman"
+printf '#!/bin/sh\necho "test: the installer asked for sudo: $*" >&2\nexit 1\n' > "$stubs/sudo"
+chmod +x "$stubs/dpkg-query" "$stubs/pacman" "$stubs/sudo"
+export PATH="$stubs:$PATH"
+
 # make_package <name> [extra file...]: the archive holds the real tinto plus the extra files.
 make_package() {
   local name=$1; shift
@@ -69,15 +79,9 @@ EOF
   tar -czf "$scratch/terminal.tar.gz" -C "$fixture" .
   (cd "$scratch" && sha256sum terminal.tar.gz > terminal.tar.gz.sha256)
   export TINTO_INSTALL_TEST_SCRIPT="$installer" TINTO_INSTALL_TEST_ROOT="$scratch"
-  # CI has seen this step hang without output (cause unknown). Past 60 s, record what is still
-  # running; the ctest timeout then fails the test.
-  (sleep 60 && { echo '--- terminal install still running ---'; ps -eo pid,ppid,pgid,sid,stat,wchan:32,etimes,args; ls -la "$scratch/terminal home"
-    echo '--- terminal.out ---'; cat -v "$scratch/terminal.out"; }) >&2 &
-  watchdog=$!
   TINTO_HOME="$scratch/terminal home" script -qec \
     'bash "$TINTO_INSTALL_TEST_SCRIPT" --prefix "$TINTO_INSTALL_TEST_ROOT/terminal prefix" -p "$TINTO_INSTALL_TEST_ROOT/terminal.tar.gz"' \
     /dev/null > "$scratch/terminal.out"
-  pkill -P "$watchdog" 2>/dev/null || true; kill "$watchdog" 2>/dev/null || true
   [[ -f "$scratch/terminal home/profile.json" ]] || fail 'terminal installation did not run automatic init'
 fi
 
