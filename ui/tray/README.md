@@ -78,6 +78,9 @@ and offers what the CLI does; no separate desktop window is planned for Windows.
 | F2 | Edit the name (Capture and the job view) |
 | Menu key, Shift+F10 | Open the tinto menu |
 
+A button that its own action disables, such as **Run doctor** or **Calibrate**, keeps the focus
+and ignores presses until it is enabled again.
+
 The panel is drawn by the tray, so it describes itself through UI Automation: a text item with the
 state, the stages, the texts of the screen and the whole error message, then every control with its
 name, state (selected, on or off) and whether it is enabled. Controls can be invoked and focused

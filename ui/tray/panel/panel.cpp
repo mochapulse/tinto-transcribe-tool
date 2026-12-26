@@ -264,8 +264,9 @@ bool ScrollFocus(const Screen& screen, bool back, ViewState& view, int& focus) {
 int KeepFocus(const Screen& screen, int wanted) {
   int record = 0, other = 0;
   for (const Control& control : screen.controls) {
-    if (!control.focusable || !control.enabled) continue;
+    if (!control.focusable) continue;
     if (control.id() == wanted) return wanted;
+    if (!control.enabled) continue;
     if (control.action == Action::kToggleRecording) {
       record = control.id();
     } else if (other == 0) {
@@ -273,6 +274,21 @@ int KeepFocus(const Screen& screen, int wanted) {
     }
   }
   return (wanted == 0 && record != 0) || other == 0 ? record : other;
+}
+
+int StepFocus(const Screen& screen, int from, bool back) {
+  const int count = static_cast<int>(screen.controls.size());
+  int at = -1;
+  for (int i = 0; i < count; ++i) {
+    if (screen.controls[i].focusable && screen.controls[i].id() == from) at = i;
+  }
+  // From a control that is not shown, both directions start at the first.
+  const int step = back && at >= 0 ? -1 : 1;
+  for (int n = 1; n <= count; ++n) {
+    const Control& control = screen.controls[((at + step * n) % count + count) % count];
+    if (control.focusable && control.enabled) return control.id();
+  }
+  return 0;
 }
 
 float FitScale(float monitor_scale, Size panel, float work_width, float work_height,

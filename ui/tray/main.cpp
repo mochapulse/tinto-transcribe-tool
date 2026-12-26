@@ -1136,21 +1136,15 @@ class Tray : public IAccessibleHost {
 
   void MoveFocus(bool back) {
     const Screen screen = Layout();
-    std::vector<int> ids;
-    int at = -1;
-    for (const Control& control : screen.controls) {
-      if (!control.focusable || !control.enabled) continue;
-      if (control.id() == focus_) at = static_cast<int>(ids.size());
-      ids.push_back(control.id());
-    }
-    if (ids.empty()) return;
-    const int count = static_cast<int>(ids.size());
+    const bool shown =
+        std::any_of(screen.controls.begin(), screen.controls.end(), [this](const Control& control) {
+          return control.focusable && control.id() == focus_;
+        });
     // The first key only shows where the focus is.
-    if (keyboard_ || at < 0) {
-      at = at < 0 ? 0 : (at + (back ? count - 1 : 1)) % count;
-    }
+    const int next = keyboard_ || !shown ? StepFocus(screen, focus_, back) : focus_;
+    if (next == 0) return;
     keyboard_ = true;
-    focus_ = ids[at];
+    focus_ = next;
     Redraw();
     AccessibleFocusChanged(window_, *this, focus_);
   }
