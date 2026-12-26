@@ -24,7 +24,6 @@ add_executable(tinto-tray WIN32
   render.cpp
   accessibility.cpp
   ${tray_panel_sources}
-  tray.rc
   tray.manifest
   "${branding}/tinto.rc")
 target_include_directories(tinto-tray PRIVATE "${branding}" ${CMAKE_CURRENT_SOURCE_DIR})
@@ -32,7 +31,7 @@ target_compile_definitions(tinto-tray PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LE
   TINTO_VERSION="${TINTO_VERSION}")
 target_compile_options(tinto-tray PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/W4> $<$<COMPILE_LANGUAGE:CXX>:/utf-8>)
 target_link_libraries(tinto-tray PRIVATE ${tray_libraries} comctl32 d2d1 dwmapi dwrite
-  uiautomationcore windowscodecs)
+  oleacc uiautomationcore windowscodecs)
 install(TARGETS tinto-tray RUNTIME DESTINATION . COMPONENT TintoRuntime)
 
 if(BUILD_TESTING)

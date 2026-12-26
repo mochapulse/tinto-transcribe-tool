@@ -33,6 +33,12 @@ static bool Wait(Done done) {
   return true;
 }
 
+static tinto::app::RecordRequest Automatic() {
+  tinto::app::RecordRequest request;
+  request.process = true;
+  return request;
+}
+
 int wmain(int argc, wchar_t** argv) {
   if (argc < 4) return 2;
   const fs::path home = argv[1], tinto = argv[2];
@@ -57,14 +63,22 @@ int wmain(int argc, wchar_t** argv) {
     backend.SetWatched(true);
     CHECK(Wait([&] { return backend.Get().ready; }));
     CHECK(backend.Get().view.phase == Phase::kNoJobs);
-    backend.StartRecording();
+    backend.StartRecording(Automatic());
     CHECK(Wait([&] { return backend.Get().view.phase == Phase::kRecording; }));
     job = backend.Get().view.recording_id;
+    // The input devices are read once the panel is watched.
+    CHECK(Wait([&] { return backend.Get().devices.size() == 2; }));
+    // A new name during the recording is saved and the recording goes on.
+    backend.Rename(job, "Budget review");
+    CHECK(Wait([&] { return backend.Get().view.name == "Budget review"; }));
+    CHECK(backend.Get().view.phase == Phase::kRecording && backend.Get().view.recording_id == job);
+    CHECK(backend.Get().jobs.size() == 1 && backend.Get().jobs[0].view.name == "Budget review");
     backend.StopRecording(job);
     CHECK(Wait([&] {
       return backend.Get().view.phase == Phase::kReady && backend.Get().view.stages[2].complete;
     }));
     CHECK(backend.Get().recorded_seconds > 0.0 && backend.Get().error.empty());
+    CHECK(backend.Get().view.name == "Budget review");
     const auto alerts = backend.TakeAlerts();
     CHECK(alerts.size() == 1 && alerts[0].title == "tinto: job complete");
     CHECK(backend.TakeAlerts().empty());
@@ -74,10 +88,34 @@ int wmain(int argc, wchar_t** argv) {
     CHECK(Wait([&] { return !backend.Get().error.empty(); }));
     backend.ClearError();
     CHECK(backend.Get().error.empty());
+    // The list is newest first, with each job's stages and length. The options reach `record`.
+    tinto::app::RecordRequest named;
+    named.source = tinto::app::Source::kInput;
+    named.device = "Fake headset";
+    named.name = "Second";
+    backend.StartRecording(named);
+    CHECK(Wait([&] { return backend.Get().view.phase == Phase::kRecording; }));
+    const std::string second = backend.Get().view.recording_id;
+    backend.StopRecording(second);
+    CHECK(Wait([&] {
+      const auto snapshot = backend.Get();
+      return snapshot.view.phase == Phase::kReady && snapshot.jobs.size() == 2 &&
+             snapshot.jobs[1].seconds > 0.0;
+    }));
+    {
+      const auto snapshot = backend.Get();
+      CHECK(snapshot.jobs.size() == 2 && snapshot.jobs[0].view.job_id == second &&
+            snapshot.jobs[0].view.name == "Second" && snapshot.jobs[1].view.job_id == job);
+      CHECK(snapshot.jobs.size() == 2 && snapshot.jobs[1].view.stages[2].complete);
+      // Without automatic processing only the recording is done.
+      CHECK(!snapshot.view.stages[1].complete && !snapshot.view.stages[1].running);
+    }
+    backend.Delete(second);
     backend.Delete(job);
     CHECK(Wait([&] { return backend.Get().view.phase == Phase::kNoJobs; }));
+    CHECK(backend.Get().jobs.empty());
     // Closing the tray while it records leaves the recording running.
-    backend.StartRecording();
+    backend.StartRecording(Automatic());
     CHECK(Wait([&] { return backend.Get().view.phase == Phase::kRecording; }));
   }
   {

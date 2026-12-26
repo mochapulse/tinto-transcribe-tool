@@ -39,6 +39,31 @@ std::vector<State> Samples(bool dark) {
   recording.job_when = "Dec 25, 10:30";
   recording.stages[0] = {0.0, true, false, false, false};
   recording.stages[1] = {0.41, true, false, false, false};
+  JobItem now;
+  now.id = recording.job_id;
+  now.name = recording.job_name;
+  now.when = recording.job_when;
+  now.stages = recording.stages;
+  now.recording = now.busy = true;
+  const std::array<client::StageBar, 3> done{{{1.0, false, false, false, true},
+                                              {1.0, false, false, false, true},
+                                              {1.0, false, false, false, true}}};
+  JobItem sync;
+  sync.id = "2026-12-24_09-00-00.000";
+  sync.name = "Weekly sync";
+  sync.when = "Dec 24, 09:00";
+  sync.length = "00:47:10";
+  sync.stages = done;
+  JobItem unnamed = sync;
+  unnamed.id = "2026-12-23_16-00-00.000";
+  unnamed.name.clear();
+  unnamed.when = "Dec 23, 16:00";
+  unnamed.length = "01:12:05";
+  unnamed.stages[1] = {0.63, false, false, true, false};
+  unnamed.stages[2] = {};
+  recording.jobs = {now, sync, unnamed};
+  recording.viewed = now;
+  recording.devices = {"Microphone Array (Realtek(R) Audio)", "USB headset"};
   recording.microphone = Wave(0.6f, 0.19f);
   recording.system = Wave(0.25f, 0.41f);
 
@@ -47,9 +72,10 @@ std::vector<State> Samples(bool dark) {
   ready.state = "Ready";
   ready.recording = ready.job_recording = ready.busy = false;
   ready.job_name = "Weekly sync";
-  ready.stages = {{{1.0, false, false, false, true},
-                   {1.0, false, false, false, true},
-                   {1.0, false, false, false, true}}};
+  ready.stages = done;
+  ready.job_id = sync.id;
+  ready.jobs = {sync, unnamed};
+  ready.viewed = sync;
   ready.microphone.clear();
   ready.system.clear();
 
@@ -65,7 +91,18 @@ std::vector<State> Samples(bool dark) {
   failed.state = "Failed";
   failed.job_name = "Client interview";
   failed.stages = {{{1.0, false, false, false, true}, {0.4, false, true, false, false}, {}}};
+  failed.jobs[0].name = failed.job_name;
+  failed.jobs[0].stages = failed.stages;
+  failed.viewed = failed.jobs[0];
   failed.message = "transcribe: the model file is missing; run tinto init to download it";
+
+  PanelModel long_error = recording;
+  long_error.recording = long_error.job_recording = false;
+  long_error.options = {SourceChoice::kSystem, "", false};
+  long_error.message =
+      "record: cannot open the system audio loopback of the default output device; check that "
+      "an output device is enabled in the Windows sound settings, then start the recording "
+      "again. The log with the full error is in the tinto data folder under logs.";
 
   PanelModel connecting = idle;
   connecting.state = "Connecting\u2026";
@@ -89,6 +126,11 @@ std::vector<State> Samples(bool dark) {
   long_dialog.dialog.body =
       "\u201CQuarterly planning with the northern region sales and support teams, second half\u201D "
       "goes to the trash. Restore it within 15 days with: tinto restore 2026-12-25_10-30-00.412";
+  ViewState renaming = at(Tab::kCapture);
+  renaming.renaming = true;
+  ViewState devices = at(Tab::kCapture);
+  devices.dropdown =
+      DeviceDropdown(recording.devices, "USB headset", {18, 310, 342, 340});
   const int record = Control{Action::kToggleRecording}.id();
 
   return {{recording, at(Tab::kCapture), record},
@@ -107,7 +149,10 @@ std::vector<State> Samples(bool dark) {
           {ready, at(Tab::kHelp)},
           {recording, menu},
           {idle, menu},
-          {connecting, at(Tab::kCapture)}};
+          {connecting, at(Tab::kCapture)},
+          {recording, renaming},
+          {recording, devices},
+          {long_error, at(Tab::kCapture)}};
 }
 
 }  // namespace

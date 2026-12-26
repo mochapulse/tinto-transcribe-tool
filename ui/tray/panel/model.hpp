@@ -21,6 +21,29 @@ inline constexpr int kTabCount = 6;
 inline constexpr std::size_t kWaveColumns = 100;
 inline constexpr std::size_t kWaveBucket = 480;
 
+// A listed job.
+struct JobItem {
+  std::string id;
+  std::string name;    // empty for a job created without one
+  std::string when;    // local creation time
+  std::string length;  // "HH:MM:SS" of its audio; empty when unknown
+  std::array<client::StageBar, 3> stages{};
+  bool recording = false;
+  bool busy = false;  // a stage runs: it cannot be deleted
+
+  // What is shown for the job: its name, else its ID.
+  const std::string& Label() const { return name.empty() ? id : name; }
+};
+
+enum class SourceChoice { kBoth, kMicrophone, kSystem };
+
+// How the next recording is made. Kept while the tray runs, not across sessions.
+struct RecordOptions {
+  SourceChoice source = SourceChoice::kBoth;
+  std::string device;  // an input name; empty is the default microphone
+  bool process = true;  // transcribe and label speakers automatically
+};
+
 struct PanelModel {
   Theme theme = Theme::System;
   bool high_contrast = false;
@@ -36,9 +59,13 @@ struct PanelModel {
   bool job_recording = false;
   bool busy = false;  // a stage of the job runs: it cannot be deleted
   std::string job_id;
-  std::string job_name;  // the name, else the local creation time
+  std::string job_name;  // the name, else the ID
   std::string job_when;  // the local creation time
   std::string message;   // an error or a failed stage's text; empty hides the banner
+  std::vector<JobItem> jobs;  // newest first
+  JobItem viewed;             // the job of the job view; an empty ID is none
+  RecordOptions options;
+  std::vector<std::string> devices;  // input names
 };
 
 enum class Action {
@@ -48,8 +75,15 @@ enum class Action {
   kSetTheme,   // arg: Theme
   kCycleTheme,
   kToggleRecording,
-  kRename,
-  kShowJob,  // the job view of the shown job
+  kRename,  // edits the name in place
+  kName,    // the name itself: a double click edits it
+  kShowJob,  // the job view of a listed job; arg: index in PanelModel::jobs
+  kShowCurrentJob,
+  kRecordingOptions,
+  kSetSource,  // arg: SourceChoice
+  kDeviceMenu,
+  kSetDevice,  // arg: 0 is the default microphone, then PanelModel::devices
+  kToggleProcess,
   kShowJobs,
   kOpenFolder,
   kDelete,  // asks first
@@ -78,6 +112,7 @@ struct Control {
 struct Screen {
   std::vector<Control> controls;  // in drawing and keyboard order
   std::string text;               // the texts that are not controls, for assistive technology
+  Rect name_field{};              // where the shown job's name is edited; empty when it cannot be
 };
 
 struct Dialog {
@@ -102,6 +137,8 @@ struct ViewState {
   bool menu = false;  // the right-click menu in place of the panel
   Tab tab = Tab::kCapture;
   bool job_view = false;  // the Jobs tab shows one job
+  std::string job_id;     // the job of the job view
+  bool renaming = false;  // the window's edit control is over Screen::name_field
   Dialog dialog;
   Dropdown dropdown;
 };

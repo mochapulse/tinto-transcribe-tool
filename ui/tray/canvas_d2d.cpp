@@ -12,7 +12,40 @@ namespace tinto::tray {
 
 namespace {
 
-COLORREF ColorOf(Tone tone, bool dark) {
+D2D1_COLOR_F Color(COLORREF c, float alpha = 1.0f) {
+  return D2D1::ColorF(GetRValue(c) / 255.0f, GetGValue(c) / 255.0f, GetBValue(c) / 255.0f, alpha);
+}
+
+D2D1_RECT_F Box(Rect box) { return {box.left, box.top, box.right, box.bottom}; }
+
+// Segoe Fluent Icons code points.
+const wchar_t* GlyphOf(Icon icon) {
+  switch (icon) {
+    case Icon::kStop: return L"\uE71A";
+    case Icon::kPlay: return L"\uE768";
+    case Icon::kFolder: return L"\uE8B7";
+    case Icon::kEdit: return L"\uE70F";
+    case Icon::kList: return L"\uE8FD";
+    case Icon::kTrash: return L"\uE74D";
+    case Icon::kGear: return L"\uE713";
+    case Icon::kHealth: return L"\uE9D9";
+    case Icon::kHelp: return L"\uE897";
+    case Icon::kTheme: return L"\uE793";
+    case Icon::kPower: return L"\uE7E8";
+    case Icon::kBack: return L"\uE72B";
+    case Icon::kChevronRight: return L"\uE76C";
+    case Icon::kChevronDown: return L"\uE70D";
+    case Icon::kCheck: return L"\uE73E";
+    case Icon::kDoc: return L"\uE8A5";
+    case Icon::kPeople: return L"\uE716";
+    case Icon::kSliders: return L"\uE9E9";
+    default: return L"";  // wave and record are composed by the widgets; mark and cross are drawn
+  }
+}
+
+}  // namespace
+
+COLORREF ToneColor(Tone tone, bool dark) {
   if (HighContrast()) {
     switch (tone) {
       case Tone::kSurface:
@@ -70,39 +103,6 @@ COLORREF ColorOf(Tone tone, bool dark) {
 #undef TINTO_PICK
   return RGB(0, 0, 0);
 }
-
-D2D1_COLOR_F Color(COLORREF c, float alpha = 1.0f) {
-  return D2D1::ColorF(GetRValue(c) / 255.0f, GetGValue(c) / 255.0f, GetBValue(c) / 255.0f, alpha);
-}
-
-D2D1_RECT_F Box(Rect box) { return {box.left, box.top, box.right, box.bottom}; }
-
-// Segoe Fluent Icons code points.
-const wchar_t* GlyphOf(Icon icon) {
-  switch (icon) {
-    case Icon::kStop: return L"\uE71A";
-    case Icon::kPlay: return L"\uE768";
-    case Icon::kFolder: return L"\uE8B7";
-    case Icon::kEdit: return L"\uE70F";
-    case Icon::kList: return L"\uE8FD";
-    case Icon::kTrash: return L"\uE74D";
-    case Icon::kGear: return L"\uE713";
-    case Icon::kHealth: return L"\uE9D9";
-    case Icon::kHelp: return L"\uE897";
-    case Icon::kTheme: return L"\uE793";
-    case Icon::kPower: return L"\uE7E8";
-    case Icon::kBack: return L"\uE72B";
-    case Icon::kChevronRight: return L"\uE76C";
-    case Icon::kChevronDown: return L"\uE70D";
-    case Icon::kCheck: return L"\uE73E";
-    case Icon::kDoc: return L"\uE8A5";
-    case Icon::kPeople: return L"\uE716";
-    case Icon::kSliders: return L"\uE9E9";
-    default: return L"";  // wave and record are composed by the widgets; mark and cross are drawn
-  }
-}
-
-}  // namespace
 
 bool SystemUsesDark() {
   DWORD light = 1, size = sizeof(light);
@@ -213,7 +213,7 @@ class Surface::Canvas : public ICanvas {
 
  private:
   bool Use(Tone tone, float alpha = 1.0f) {
-    if (rt_) brush_->SetColor(Color(ColorOf(tone, dark_), alpha));
+    if (rt_) brush_->SetColor(Color(ToneColor(tone, dark_), alpha));
     return rt_ != nullptr;
   }
   void Mark(float x, float y, float size) {

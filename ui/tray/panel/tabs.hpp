@@ -19,8 +19,10 @@ void DrawHealthTab(Ui& ui, const PanelModel& model);
 void DrawHelpTab(Ui& ui, const PanelModel& model);
 void DrawMenu(Ui& ui, const PanelModel& model);
 
-// The card of the shown job, which opens its view. Returns the next y.
-float JobCard(Ui& ui, const PanelModel& model, float y);
+// The card of the job at `index` in the list, which opens its view. Returns the next y.
+float JobCard(Ui& ui, const PanelModel& model, int index, float y);
+// The job's name, its rename button and the place where it is edited, from `left` up to `limit`.
+void JobName(Ui& ui, const std::string& name, float left, float top, float limit, int size);
 // False while the capture or its job is finishing; the menu still offers a new recording.
 bool CaptureEnabled(client::Phase phase);
 bool Stoppable(client::Phase phase);

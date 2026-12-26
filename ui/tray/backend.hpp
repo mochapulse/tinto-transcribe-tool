@@ -22,8 +22,16 @@ namespace tinto::tray {
 
 class ServeProcess;
 
+// A job of the list. `seconds` is its audio length, read for the newest jobs; 0 when unknown.
+struct JobEntry {
+  client::JobView view;
+  double seconds = 0.0;
+};
+
 struct Snapshot {
   client::JobView view;
+  std::vector<JobEntry> jobs;        // newest first
+  std::vector<std::string> devices;  // input names, read when the panel is watched
   double recorded_seconds = 0.0;  // length of the shown job's audio, when it is not recording
   std::string error;              // the last failed command, or why tinto cannot be reached
   bool ready = false;             // the job list was read at least once
@@ -42,7 +50,7 @@ class Backend {
   void SetWatched(bool watched);  // a watched backend polls every second, else every 5 seconds
   void ClearError();
 
-  void StartRecording();
+  void StartRecording(app::RecordRequest request);
   void StopRecording(std::string job_id);
   void Rename(std::string job_id, std::string name);
   void Delete(std::string job_id);
@@ -72,6 +80,7 @@ class Backend {
   std::string connection_error_;
   bool watched_ = false;
   bool poll_now_ = false;
+  bool want_devices_ = false;
   bool quit_ = false;
   int running_ = 2;
 

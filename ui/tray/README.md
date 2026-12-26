@@ -13,14 +13,21 @@
   It has a fixed size of 360 by 600 DIPs and shrinks to fit a smaller screen.
 - **Capture** has the record button, the elapsed time (or the length of the recorded speech), the
   state and name of the job, the live signal (microphone in amber, system audio in gray), the three
-  stages, the job's card and **Open job folder**. The round button is disabled while a job is being
-  transcribed or diarized; **Start recording** in the menu still records a new job then. The shown
-  job is the recording one, else the one being processed, else the newest one.
-- The job's card (or **Current job** in the menu) opens its view under **Jobs**: rename, open the
+  stages, the recording options and the three newest jobs. The round button is disabled while a job
+  is being transcribed or diarized; **Start recording** in the menu still records a new job then. The
+  job above the options is the recording one, else the one being processed, else the newest one.
+- **Recording options** (also in the menu): the source (**Both**, **Microphone** or **System**),
+  the input device, and whether transcription and speaker labels start on their own. They apply to
+  the next recording, from the panel or the menu, and are not kept after the tray quits. **Both**
+  with the default microphone records whatever sources are available.
+- There is no name field before recording. Double-click the name, press F2 or use the pencil to
+  edit it in place, also while it records: Enter or a click elsewhere saves, Esc cancels, and a
+  blank name keeps the previous one. A job without a name shows its ID.
+- A job's card (or **Current job** in the menu) opens its view under **Jobs**: rename, open the
   folder, stop its recording, and delete it (to the trash, restorable for 15 days with
   `tinto restore`; not while one of its stages runs). A failed stage shows a cross.
 - **Help** lists what tinto does, its version and **Quit tinto tray**, which the menu has too.
-- Not available in the tray yet: the job list, stage controls, alignment, the trash list, setup,
+- Not available in the tray yet: the full job list, stage controls, alignment, the trash list, setup,
   calibration, the CUDA add-on, health and doctor. Those screens say so and point to the command
   line.
 - It shows a Windows notification when a job completes or a stage fails. It learns this by polling
@@ -51,7 +58,7 @@ The tray links neither the core, whisper nor sherpa.
 | Drawing-call interface, shared with other platforms | `panel/canvas.hpp` |
 | Shown state, controls and their actions | `panel/model.hpp` |
 | Button, toggle, drop-down, dialog, bars and dots | `panel/widgets.cpp` |
-| Header, tab bar, error banner, scaling | `panel/panel.cpp` |
+| Header, tab bar, error banner, scaling, recording request | `panel/panel.cpp` |
 | One file per tab, and the right-click menu | `panel/tab_*.cpp`, `panel/menu.cpp` |
 | Protocol client, job state mapping, alerts, waveform columns | `app/include/tinto/app/` (`client.hpp`, `job_view.hpp`, `alerts.hpp`) |
 

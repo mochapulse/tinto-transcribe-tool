@@ -40,10 +40,10 @@ void DrawMenu(Ui& ui, const PanelModel& model) {
   item(model.recording ? Icon::kStop : Icon::kRecord,
        model.recording ? "Stop recording" : "Start recording", Action::kToggleRecording, 0, false,
        enabled, true);
-  tab(Icon::kSliders, "Recording options", Tab::kCapture);
+  item(Icon::kSliders, "Recording options", Action::kRecordingOptions, 0, true);
   rule();
   tab(Icon::kList, "Jobs", Tab::kJobs);
-  item(Icon::kDoc, "Current job", Action::kShowJob, 0, true, model.has_job);
+  item(Icon::kDoc, "Current job", Action::kShowCurrentJob, 0, true, model.has_job);
   tab(Icon::kTrash, "Trash", Tab::kTrash);
   rule();
   tab(Icon::kGear, "Models and GPU", Tab::kSetup);
