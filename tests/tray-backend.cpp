@@ -33,6 +33,13 @@ static bool Wait(Done done) {
   return true;
 }
 
+static bool Pending(const tinto::tray::Snapshot& s, const std::string& job, tinto::app::Stage stage) {
+  for (const auto& command : s.pending) {
+    if (command.job_id == job && command.stage == stage) return true;
+  }
+  return false;
+}
+
 static tinto::app::RecordRequest Automatic() {
   tinto::app::RecordRequest request;
   request.process = true;
@@ -124,6 +131,114 @@ int wmain(int argc, wchar_t** argv) {
     again.StopRecording(again.Get().view.recording_id);
     CHECK(Wait([&] {
       return again.Get().view.phase == Phase::kReady && again.Get().view.stages[2].complete;
+    }));
+  }
+
+  // The job view: stages started, stopped and resumed with options, runs, alignment, partial
+  // deletions and the audio length of every job.
+  {
+    _wputenv_s(L"TINTO_TEST_FAKE_DELAY_MS", L"700");  // per window of one second of audio
+    Backend backend(tinto, version, [] {});
+    backend.SetWatched(true);
+    CHECK(Wait([&] { return backend.Get().view.phase == Phase::kReady; }));
+    tinto::app::RecordRequest plain;
+    backend.StartRecording(plain);
+    CHECK(Wait([&] { return backend.Get().view.phase == Phase::kRecording; }));
+    const std::string id = backend.Get().view.recording_id;
+    std::this_thread::sleep_for(std::chrono::seconds(4));
+    backend.StopRecording(id);
+    CHECK(Wait([&] {
+      const auto s = backend.Get();
+      return s.view.job_id == id && s.view.phase == Phase::kReady;
+    }));
+    backend.SetViewed(id);
+    CHECK(Wait([&] { return backend.Get().runs.job_id == id; }));
+    CHECK(backend.Get().runs.transcribe.empty() && backend.Get().transcript.empty());
+
+    tinto::app::StageRequest transcribe;
+    transcribe.job_id = id;
+    transcribe.model = "turbo";
+    transcribe.lang = "es";
+    transcribe.threads = 2;
+    backend.StartStage(transcribe, false);
+    // The stage is marked as waiting at once, so its button cannot be pressed twice.
+    CHECK(Pending(backend.Get(), id, tinto::app::Stage::kTranscribe));
+    CHECK(Wait([&] {
+      const auto s = backend.Get();
+      return s.view.stages[1].running && !Pending(s, id, tinto::app::Stage::kTranscribe);
+    }));
+    backend.StopStage(id, tinto::app::Stage::kTranscribe);
+    CHECK(Wait([&] { return backend.Get().view.stages[1].paused; }));
+    backend.StartStage(transcribe, false);  // a paused stage is resumed, not started
+    CHECK(Wait([&] { return backend.Get().error.find("resume") != std::string::npos; }));
+    _wputenv_s(L"TINTO_TEST_FAKE_DELAY_MS", L"0");
+    backend.StartStage(transcribe, true);
+    CHECK(Wait([&] { return backend.Get().view.stages[1].complete; }));
+    CHECK(backend.Get().error.empty());
+
+    tinto::app::StageRequest speakers;
+    speakers.job_id = id;
+    speakers.stage = tinto::app::Stage::kDiarize;
+    speakers.speakers = 2;
+    speakers.threads = 2;
+    backend.StartStage(speakers, false);
+    CHECK(Wait([&] {
+      const auto s = backend.Get();
+      return s.view.stages[2].complete && s.runs.transcribe.size() == 1 &&
+             s.runs.diarize.size() == 1 && !s.transcript.empty();
+    }));
+    CHECK(backend.Get().transcript.filename() == "transcript.md" &&
+          fs::exists(backend.Get().transcript));
+    backend.Align({id, backend.Get().runs.transcribe[0].run_id,
+                   backend.Get().runs.diarize[0].run_id});
+    CHECK(Wait([&] {
+      const auto s = backend.Get();
+      return !s.notice.empty() && s.transcript.filename() == "aligned.md";
+    }));
+    CHECK(backend.Get().error.empty());
+    backend.Align({id, "no-such-run", ""});
+    CHECK(Wait([&] { return !backend.Get().error.empty(); }));
+    CHECK(backend.Get().notice.empty());
+
+    backend.Delete(id, tinto::app::DeleteTarget::kTranscript);
+    CHECK(Wait([&] {
+      const auto s = backend.Get();
+      return s.runs.transcribe.empty() && !s.view.stages[1].complete && s.transcript.empty();
+    }));
+    backend.Delete(id, tinto::app::DeleteTarget::kAudio);
+    CHECK(Wait([&] {
+      const auto s = backend.Get();
+      return !s.jobs.empty() && s.jobs[0].view.job_id == id && s.jobs[0].audio_deleted;
+    }));
+
+    // Lengths are read for every job, not only for the newest ones.
+    for (int i = 0; i < 4; ++i) {
+      backend.StartRecording(plain);
+      CHECK(Wait([&] { return backend.Get().view.phase == Phase::kRecording; }));
+      const std::string next = backend.Get().view.recording_id;
+      std::this_thread::sleep_for(std::chrono::milliseconds(500));
+      backend.StopRecording(next);
+      CHECK(Wait([&] { return backend.Get().view.phase != Phase::kRecording &&
+                              backend.Get().view.recording_id.empty(); }));
+    }
+    CHECK(Wait([&] {
+      const auto s = backend.Get();
+      if (s.jobs.size() < 6) return false;
+      for (const auto& job : s.jobs) {
+        if (job.seconds <= 0.0) return false;
+      }
+      return true;
+    }));
+    // A tray opened later reads them all too.
+    Backend later(tinto, version, [] {});
+    later.SetWatched(true);
+    CHECK(Wait([&] {
+      const auto s = later.Get();
+      if (s.jobs.size() < 6) return false;
+      for (const auto& job : s.jobs) {
+        if (job.seconds <= 0.0) return false;
+      }
+      return true;
     }));
   }
 
