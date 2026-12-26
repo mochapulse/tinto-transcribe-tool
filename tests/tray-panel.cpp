@@ -720,19 +720,55 @@ int main() {
   CHECK(IsNewName("", "Budget"));
   CHECK(!IsNewName("Untitled_4", "Untitled_4"));
   CHECK(!IsNewName("Untitled_4", "") && !IsNewName("Untitled_4", " \t "));
-  // The error banner is as tall as its text and covers no control.
+  // However long the message, every control of a screen stays reachable under the banner.
+  {
+    PanelModel model = Recording();
+    model.phase = Phase::kReady;
+    model.has_transcript = true;
+    const std::string message = std::string(1500, 'e');
+    for (const Tab tab : {Tab::kCapture, Tab::kJobs, Tab::kSetup, Tab::kHealth, Tab::kHelp}) {
+      ViewState view;
+      view.tab = tab;
+      view.job_view = tab == Tab::kJobs;
+      Recorder clean, covered;
+      model.message.clear();
+      const Screen without = Draw(clean, model, view);
+      model.message = message;
+      const Screen with = Draw(covered, model, view);
+      for (const Control& control : without.controls) {
+        if (control.action != Action::kShowJob) CHECK(Find(with, control.action, control.arg));
+      }
+      // It is shortened on screen, read in full, and a press shows more of it.
+      CHECK(with.text.find(message) != std::string::npos && !covered.Wrote(message));
+      CHECK(covered.Wrote("e\xE2\x80\xA6"));
+      const Control* more = Find(with, Action::kToggleBanner);
+      CHECK(more && more->name == "Show the whole error message");
+      CHECK(UniqueIds(with) && Inside(with, PanelSize(view)));
+    }
+    // A short message is shown in full and is not a button.
+    model.message = "transcribe: failed";
+    Recorder canvas;
+    CHECK(!Find(Draw(canvas, model, {}), Action::kToggleBanner) && canvas.Wrote(model.message));
+  }
+  // Opened, the error banner is as tall as its text and covers no control.
   {
     PanelModel model = Recording();
     model.message = std::string(400, 'e');
+    ViewState view;
+    view.banner_open = true;
     Recorder canvas;
-    const Screen screen = Draw(canvas, model, {});
+    const Screen screen = Draw(canvas, model, view);
+    const Control* less = Find(screen, Action::kToggleBanner);
+    CHECK(less && less->name == "Shorten the error message");
     const auto at = std::find(canvas.texts.begin(), canvas.texts.end(), model.message);
     CHECK(at != canvas.texts.end());
     if (at != canvas.texts.end()) {
       const Rect box = canvas.text_boxes[at - canvas.texts.begin()];
       CHECK(box.bottom - box.top >= canvas.TextHeight(model.message, box.right - box.left, 11, false));
       CHECK(box.bottom <= kPanelSize.height);
-      for (const auto& control : screen.controls) CHECK(control.box.bottom <= box.top);
+      for (const auto& control : screen.controls) {
+        if (control.action != Action::kToggleBanner) CHECK(control.box.bottom <= box.top);
+      }
     }
   }
   // The record button takes the focus only when a screen opens, never as a stand-in for a

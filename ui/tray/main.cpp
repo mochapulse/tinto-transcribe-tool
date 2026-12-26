@@ -509,11 +509,13 @@ class Tray : public IAccessibleHost {
     }
     model_.notice = copy_notice_.empty() ? snapshot.notice : copy_notice_;
     // The job view reports its own job's failure, the other screens the shown job's.
+    const std::string previous = model_.message;
     const bool viewing = view_state_.tab == Tab::kJobs && view_state_.job_view;
     model_.message = !update_error_.empty()     ? update_error_
                      : !snapshot.error.empty() ? snapshot.error
                      : viewing                 ? model_.viewed.problem
                                                : view_.problem;
+    if (model_.message != previous) view_state_.banner_open = false;
   }
 
   void ReadTrash(const Snapshot& snapshot) {
@@ -1091,6 +1093,9 @@ class Tray : public IAccessibleHost {
         break;
       case Action::kCopyId:
         copy_notice_ = CopyText(Widen(model_.viewed.id)) ? "ID copied" : "Could not copy the ID";
+        break;
+      case Action::kToggleBanner:
+        view_state_.banner_open = !view_state_.banner_open;
         break;
       case Action::kQuit:
         DestroyWindow(window_);

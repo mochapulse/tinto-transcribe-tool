@@ -41,16 +41,44 @@ void DrawTabBar(Ui& ui, const ViewState& view) {
   ui.Line(0, 82, kPanelSize.width);
 }
 
-// As tall as the message needs, at the bottom of the panel. Empty without a message.
-Rect BannerBox(ICanvas& canvas, const std::string& message) {
-  if (message.empty()) return {};
-  const float text = canvas.TextHeight(message, 324, 11, false);
-  const float height = std::min(std::max(46.0f, text + 12), 320.0f);
-  return {8, 592 - height, 352, 592};
+// Ends below the lowest fixed control, the job view's Delete button.
+constexpr float kShortBanner = 102;
+constexpr float kTallBanner = 320;
+
+struct Banner {
+  Rect box{};         // empty without a message
+  std::string shown;  // the message, cut to what the box holds
+  bool cut = false;   // the short banner does not hold all of it
+};
+
+// The longest start of the message that fits `height` with an ellipsis after it.
+std::string Shortened(ICanvas& canvas, const std::string& message, float height) {
+  const auto start = [&](std::size_t bytes) {
+    // Never in the middle of a UTF-8 character.
+    while (bytes > 0 && (static_cast<unsigned char>(message[bytes]) & 0xC0) == 0x80) --bytes;
+    return message.substr(0, bytes) + "\xE2\x80\xA6";
+  };
+  std::size_t fits = 0, over = message.size();
+  while (over - fits > 1) {
+    const std::size_t half = (fits + over) / 2;
+    (canvas.TextHeight(start(half), 324, 11, false) <= height ? fits : over) = half;
+  }
+  return start(fits);
 }
 
-void DrawBanner(Ui& ui, const std::string& message, Rect box) {
+// As tall as the message needs, at the bottom of the panel. A long one is cut unless opened.
+Banner MakeBanner(ICanvas& canvas, const std::string& message, bool open) {
+  if (message.empty()) return {};
+  const float needed = canvas.TextHeight(message, 324, 11, false) + 12;
+  const float height = std::min(std::max(46.0f, needed), open ? kTallBanner : kShortBanner);
+  return {{8, 592 - height, 352, 592},
+          needed > height ? Shortened(canvas, message, height - 12) : message,
+          needed > kShortBanner};
+}
+
+void DrawBanner(Ui& ui, const std::string& message, const Banner& banner, bool open) {
   if (message.empty()) return;
+  const Rect box = banner.box;
   // What the banner hides cannot be pressed.
   auto& controls = ui.screen.controls;
   controls.erase(std::remove_if(controls.begin(), controls.end(),
@@ -58,8 +86,15 @@ void DrawBanner(Ui& ui, const std::string& message, Rect box) {
                  controls.end());
   ui.canvas.Fill(box, 8, Tone::kSurface);
   ui.canvas.Stroke(box, 8, Tone::kError);
-  ui.Note(message, {box.left + 10, box.top + 2, box.right - 10, box.bottom - 2},
-          {11, false, Align::kLeft, true}, Tone::kError);
+  if (banner.cut) {
+    ui.Add({Action::kToggleBanner, 0, box, 8,
+            open ? "Shorten the error message" : "Show the whole error message"});
+  }
+  ui.canvas.Text(banner.shown, {box.left + 10, box.top + 2, box.right - 10, box.bottom - 2},
+                 {11, false, Align::kLeft, true}, Tone::kError);
+  // Assistive technology reads all of it.
+  if (!ui.screen.text.empty()) ui.screen.text += ". ";
+  ui.screen.text += message;
 }
 
 }  // namespace
@@ -93,8 +128,8 @@ Screen DrawPanel(ICanvas& canvas, const PanelModel& model, const ViewState& view
   }
   DrawHeader(ui, model);
   DrawTabBar(ui, view);
-  const Rect banner = BannerBox(canvas, model.message);
-  if (!model.message.empty()) ui.bottom = banner.top - 4;
+  const Banner banner = MakeBanner(canvas, model.message, view.banner_open);
+  if (!model.message.empty()) ui.bottom = banner.box.top - 4;
   switch (view.tab) {
     case Tab::kCapture:
       DrawCaptureTab(ui, model);
@@ -124,7 +159,7 @@ Screen DrawPanel(ICanvas& canvas, const PanelModel& model, const ViewState& view
     canvas.Fill(screen.name_field, 6, Tone::kSurface);
     canvas.Stroke(screen.name_field, 6, Tone::kRing, 1.5f);
   }
-  DrawBanner(ui, model.message, banner);
+  DrawBanner(ui, model.message, banner, view.banner_open);
   if (view.dropdown.open) ui.DrawDropdown(view.dropdown, size);
   if (view.dialog.open) ui.DrawDialog(view.dialog, size);
   return screen;
