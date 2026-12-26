@@ -42,6 +42,7 @@ const wchar_t* GlyphOf(Icon icon) {
     case Icon::kChevronUp: return L"\uE70E";
     case Icon::kCopy: return L"\uE8C8";
     case Icon::kLink: return L"\uE71B";
+    case Icon::kUndo: return L"\uE7A7";
     default: return L"";  // wave and record are composed by the widgets; mark and cross are drawn
   }
 }

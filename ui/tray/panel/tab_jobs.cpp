@@ -81,22 +81,15 @@ void StageCard(Ui& ui, const PanelModel& model, int index, float y) {
 
 }  // namespace
 
-void DrawJobsTab(Ui& ui, const PanelModel& model, int scroll) {
+std::pair<int, int> ListPage(Ui& ui, int total, int scroll, float y, float top, float pitch) {
   const float x = kLeft, w = kContentWidth;
-  float y = kContentTop;
-  ui.Caption(x, y, 120, "ALL JOBS");
-  if (model.jobs.empty()) {
-    ui.Note("No jobs yet. Press record to create one.", {x, y + 24, x + w, y + 54}, {12},
-            Tone::kMuted);
-    return;
-  }
-  const float top = y + 26;
   const float bottom = std::min(ui.bottom, kPanelSize.height - 6);
-  const int total = static_cast<int>(model.jobs.size());
-  const int page = std::max(1, static_cast<int>((bottom - top + 6) / kRow));
+  // The last row needs no space under it.
+  const int page = std::max(1, static_cast<int>((bottom - top + 6) / pitch));
   const int first = std::max(0, std::min(scroll, total - page));
+  const int count = std::min(page, total);
   ui.screen.list_first = first;
-  ui.screen.list_page = std::min(page, total);
+  ui.screen.list_page = count;
   ui.screen.list_total = total;
   // The pages are buttons too, for the pointer, the keyboard and assistive technology.
   if (total > page) {
@@ -108,8 +101,23 @@ void DrawJobsTab(Ui& ui, const PanelModel& model, int scroll) {
     ui.IconButton({x + w - 23, y - 3, x + w, y + 20}, Icon::kChevronDown, "Scroll down",
                   Action::kScrollDown, first + page < total);
   }
+  return {first, count};
+}
+
+void DrawJobsTab(Ui& ui, const PanelModel& model, int scroll) {
+  const float x = kLeft, w = kContentWidth;
+  float y = kContentTop;
+  ui.Caption(x, y, 120, "ALL JOBS");
+  if (model.jobs.empty()) {
+    ui.Note("No jobs yet. Press record to create one.", {x, y + 24, x + w, y + 54}, {12},
+            Tone::kMuted);
+    return;
+  }
+  const float top = y + 26;
+  const int total = static_cast<int>(model.jobs.size());
+  const auto [first, count] = ListPage(ui, total, scroll, y, top, kRow);
   float next = top;
-  for (int i = first; i < total && i < first + page; ++i) next = JobCard(ui, model, i, next);
+  for (int i = first; i < first + count; ++i) next = JobCard(ui, model, i, next);
 }
 
 void DrawJobView(Ui& ui, const PanelModel& model) {

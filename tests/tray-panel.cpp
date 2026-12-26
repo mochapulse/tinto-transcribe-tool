@@ -387,9 +387,64 @@ int main() {
     Draw(detail, failed, view);
     CHECK(detail.Count(Icon::kCross, Tone::kError) == 1);
   }
+  // Trash: what was deleted, the days left and a restore button for each entry.
+  {
+    using tinto::app::DeleteTarget;
+    ViewState view;
+    view.tab = Tab::kTrash;
+    PanelModel model = Recording();
+    Recorder waiting;
+    const Screen before = Draw(waiting, model, view);
+    CHECK(waiting.Wrote("Reading the trash") && !Find(before, Action::kRestore));
+    model.trash_read = true;
+    Recorder none;
+    const Screen empty = Draw(none, model, view);
+    CHECK(none.Wrote("Trash is empty") && !Find(empty, Action::kRestore));
+    CHECK(none.Wrote("Kept for 15 days, then removed for good."));
+    model.trash = {{"e1", "j1", DeleteTarget::kJob, "Weekly sync", "", 3},
+                   {"e2", "j2", DeleteTarget::kAudio, "", "", 1},
+                   {"e3", "j1", DeleteTarget::kTranscript, "Weekly sync", "", 15}};
+    model.restoring = {"e3"};
+    Recorder canvas;
+    const Screen screen = Draw(canvas, model, view);
+    CHECK(canvas.Wrote("Weekly sync") && canvas.Wrote("Whole job  \xC2\xB7  3 days left"));
+    CHECK(canvas.Wrote("j2") && canvas.Wrote("Audio  \xC2\xB7  1 day left"));
+    CHECK(canvas.Wrote("Transcripts  \xC2\xB7  15 days left") && canvas.Wrote("Restoring"));
+    CHECK(Find(screen, Action::kRestore, 0) &&
+          Find(screen, Action::kRestore, 0)->name == "Restore Weekly sync, whole job");
+    CHECK(Find(screen, Action::kRestore, 1) && Find(screen, Action::kRestore, 2));
+    CHECK(screen.list_total == 3 && !Find(screen, Action::kScrollDown));
+    CHECK(UniqueIds(screen) && Inside(screen, PanelSize(view)));
+    model.notice = "Restored Weekly sync";
+    Recorder said;
+    Draw(said, model, view);
+    CHECK(said.Wrote("Restored Weekly sync"));
+    // A list that cannot be read says why.
+    model.trash.clear();
+    model.trash_error = "trash: cannot read the folder";
+    Recorder broken;
+    const Screen failed = Draw(broken, model, view);
+    CHECK(failed.text.find("cannot read the folder") != std::string::npos);
+    CHECK(!broken.Wrote("Trash is empty"));
+    // A long list scrolls like the job list.
+    model.trash_error.clear();
+    model.notice.clear();
+    model.restoring.clear();
+    for (int i = 0; i < 20; ++i) {
+      model.trash.push_back({"t" + std::to_string(i), "j", DeleteTarget::kJob, "Old", "", 2});
+    }
+    Recorder first;
+    const Screen top = Draw(first, model, view);
+    CHECK(top.list_total == 20 && top.list_page >= 7 && first.Wrote("of 20"));
+    CHECK(Find(top, Action::kScrollDown)->enabled && !Find(top, Action::kRestore, top.list_page));
+    CHECK(UniqueIds(top) && Inside(top, PanelSize(view)));
+    int focus = Control{Action::kRestore, top.list_page - 1}.id();
+    CHECK(ScrollFocus(top, false, view, focus));
+    CHECK(view.scroll == 1 && focus == (Control{Action::kRestore, top.list_page}.id()));
+  }
   // Tabs without protocol support say so and offer nothing that works.
   {
-    for (const Tab tab : {Tab::kTrash, Tab::kSetup, Tab::kHealth}) {
+    for (const Tab tab : {Tab::kSetup, Tab::kHealth}) {
       ViewState view;
       view.tab = tab;
       Recorder canvas;
@@ -429,12 +484,12 @@ int main() {
     CHECK(canvas.Filled(Tone::kError));
     CHECK(screen.text.find("It goes to the trash.") != std::string::npos);
   }
-  // The dialog grows with its text: a long job name leaves the restore command whole.
+  // The dialog grows with its text: a long job name leaves the whole body readable.
   {
     ViewState view;
     const std::string name(120, 'n');
-    const std::string body = "\"" + name + "\" goes to the trash. Restore it within 15 days with: "
-                             "tinto restore 2026-12-25_10-30-00.412";
+    const std::string body = "\"" + name + "\" goes to the trash. Restore it "
+                             "from the Trash tab within 15 days.";
     view.dialog = {true, "Delete job?", body, "Delete", Action::kDelete, true};
     Recorder canvas;
     const Screen screen = Draw(canvas, Recording(), view);

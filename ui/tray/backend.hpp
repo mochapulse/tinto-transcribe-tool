@@ -41,6 +41,9 @@ struct Snapshot {
   std::vector<std::string> devices;  // input names, read when the panel is watched
   double recorded_seconds = 0.0;  // length of the shown job's audio, when it is not recording
   app::RunsResult runs;             // of the viewed job
+  app::TrashListResult trash;       // read while asked for
+  bool trash_read = false;
+  std::vector<std::string> restoring;  // trash IDs of restores not yet seen in the lists
   std::filesystem::path transcript;  // the viewed job's newest transcript file; empty without one
   std::vector<StageCommand> pending;
   std::string notice;             // what the last command did, when it says something
@@ -61,6 +64,7 @@ class Backend {
   void SetWatched(bool watched);  // a watched backend polls every second, else every 5 seconds
   void ClearError();  // the notice too
   void SetViewed(std::string job_id);  // the job whose runs are read; empty is none
+  void WatchTrash(bool watch);         // the trash is listed by the polls of a watched backend
 
   void StartRecording(app::RecordRequest request);
   void StopRecording(std::string job_id);
@@ -70,6 +74,8 @@ class Backend {
   void StartStage(app::StageRequest request, bool resume);
   void StopStage(std::string job_id, app::Stage stage);
   void Align(app::AlignRequest request);
+  // Brings back the entry named by `request.trash_id`; `label` is what the notice calls it.
+  void Restore(app::RestoreRequest request, std::string label);
 
  private:
   struct Channel;
@@ -95,6 +101,8 @@ class Backend {
   std::chrono::steady_clock::time_point pending_since_;
   std::vector<std::pair<StageCommand, bool>> stages_;  // second: the command has its answer
   std::string viewed_;
+  std::vector<std::pair<std::string, bool>> restores_;  // trash ID; second: it has its answer
+  bool trash_wanted_ = false;
   std::string notice_;
   std::string command_error_;
   std::string connection_error_;

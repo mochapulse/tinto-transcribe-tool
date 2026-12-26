@@ -242,6 +242,61 @@ int wmain(int argc, wchar_t** argv) {
     }));
   }
 
+  // The trash: listed while asked for, and an entry restored as it was listed.
+  {
+    Backend backend(tinto, version, [] {});
+    backend.SetWatched(true);
+    CHECK(Wait([&] { return backend.Get().ready && !backend.Get().jobs.empty(); }));
+    const std::string id = backend.Get().jobs[0].view.job_id;
+    const std::size_t jobs = backend.Get().jobs.size();
+    const std::string name = backend.Get().jobs[0].view.name;
+    CHECK(!backend.Get().trash_read);
+    backend.WatchTrash(true);
+    CHECK(Wait([&] { return backend.Get().trash_read; }));
+    using tinto::app::DeleteTarget;
+    const auto find = [&](DeleteTarget target) {
+      for (const auto& entry : backend.Get().trash.entries) {
+        if (entry.job_id == id && entry.target == target) return entry;
+      }
+      return tinto::app::TrashEntry{};
+    };
+    backend.Delete(id, DeleteTarget::kAudio);
+    backend.Delete(id);
+    CHECK(Wait([&] {
+      return !find(DeleteTarget::kJob).trash_id.empty() &&
+             !find(DeleteTarget::kAudio).trash_id.empty() && backend.Get().jobs.size() == jobs - 1;
+    }));
+    const auto whole = find(DeleteTarget::kJob);
+    const auto audio = find(DeleteTarget::kAudio);
+    CHECK(whole.name == name && whole.days_left == 15);
+    // The audio cannot come back without its job, and the failure is told.
+    backend.Restore({id, audio.target, audio.trash_id}, name);
+    CHECK(Wait([&] {
+      return backend.Get().error.find("restore the whole job first") != std::string::npos &&
+             backend.Get().restoring.empty();
+    }));
+    CHECK(backend.Get().notice.empty() && !find(DeleteTarget::kAudio).trash_id.empty());
+    backend.Restore({id, whole.target, whole.trash_id}, name);
+    // Marked at once, and asked for only once.
+    CHECK(backend.Get().restoring.size() == 1);
+    backend.Restore({id, whole.target, whole.trash_id}, name);
+    CHECK(backend.Get().restoring.size() == 1);
+    CHECK(Wait([&] {
+      const auto s = backend.Get();
+      return s.jobs.size() == jobs && s.restoring.empty() &&
+             find(DeleteTarget::kJob).trash_id.empty();
+    }));
+    CHECK(backend.Get().error.empty() && backend.Get().notice == "Restored " + name);
+    backend.Restore({id, audio.target, audio.trash_id}, name);
+    CHECK(Wait([&] {
+      const auto s = backend.Get();
+      return !s.jobs.empty() && s.jobs[0].view.job_id == id && !s.jobs[0].audio_deleted &&
+             find(DeleteTarget::kAudio).trash_id.empty();
+    }));
+    backend.WatchTrash(false);
+    CHECK(!backend.Get().trash_read && backend.Get().trash.entries.empty());
+  }
+
   if (g_failures) {
     std::cerr << g_failures << " check(s) failed\n";
     return 1;
