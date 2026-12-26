@@ -137,12 +137,38 @@ void Ui::Toggle(float x, float y, float width, const std::string& label, bool va
        enabled});
 }
 
-void Ui::Select(Rect box, const std::string& value, const std::string& name, Action action) {
+void Ui::Select(Rect box, const std::string& label, const std::string& value,
+                const std::string& name, Action action, bool enabled) {
   canvas.Fill(box, 7, Tone::kSurface);
   canvas.Stroke(box, 7, Tone::kBorder);
-  canvas.Text(value, {box.left + 9, box.top, box.right - 20, box.bottom}, {12}, Tone::kMuted);
-  Glyph(Icon::kChevronDown, {box.right - 22, box.top, box.right - 4, box.bottom}, 9, Tone::kMuted);
-  Add({action, 0, box, 7, name});
+  float left = box.left + 9;
+  if (!label.empty()) {
+    canvas.Text(label, {left, box.top, box.right - 20, box.bottom}, {11},
+                enabled ? Tone::kMuted : Tone::kDisabled);
+    left += canvas.TextWidth(label, 11, false) + 8;
+  }
+  canvas.Text(value, {left, box.top, box.right - 24, box.bottom}, {12},
+              !enabled        ? Tone::kDisabled
+              : label.empty() ? Tone::kMuted
+                              : Tone::kText);
+  Glyph(Icon::kChevronDown, {box.right - 22, box.top, box.right - 4, box.bottom}, 9,
+        enabled ? Tone::kMuted : Tone::kDisabled);
+  Add({action, 0, box, 7, name, enabled});
+}
+
+void Ui::Segmented(Rect box, const std::array<const char*, 3>& labels, int selected, Action action,
+                   const std::string& group) {
+  canvas.Fill(box, 8, Tone::kSubtle);
+  if (high_contrast_) canvas.Stroke(box, 8, Tone::kBorder);
+  const float width = (box.right - box.left) / 3;
+  for (int i = 0; i < 3; ++i) {
+    const Rect part = {box.left + i * width + 2, box.top + 2, box.left + (i + 1) * width - 2,
+                       box.bottom - 2};
+    const bool on = i == selected;
+    if (on) canvas.Fill(part, 7, Tone::kAccent);
+    canvas.Text(labels[i], part, {12, on, Align::kCenter}, on ? Tone::kOnAccent : Tone::kMuted);
+    Add({action, i, part, 7, group + ": " + labels[i] + (on ? ", selected" : "")});
+  }
 }
 
 void Ui::Progress(Rect box, float fraction, Tone tone) {

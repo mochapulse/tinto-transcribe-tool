@@ -89,6 +89,27 @@ PanelModel Recording() {
   model.job_id = "2026-12-25_10-30-00.412";
   model.job_name = "Untitled_4";
   model.stages[0].running = true;
+  JobItem current;
+  current.id = model.job_id;
+  current.name = model.job_name;
+  current.stages = model.stages;
+  current.recording = current.busy = true;
+  JobItem older;
+  older.id = "2026-12-24_09-00-00.000";
+  older.name = "Weekly sync";
+  older.when = "Dec 24, 09:00";
+  older.length = "00:47:10";
+  older.stages = {{{1.0, false, false, false, true},
+                   {1.0, false, false, false, true},
+                   {1.0, false, false, false, true}}};
+  JobItem unnamed;
+  unnamed.id = "2026-12-23_16-00-00.000";
+  JobItem oldest;
+  oldest.id = "2026-12-22_16-00-00.000";
+  oldest.name = "Not shown here";
+  model.jobs = {current, older, unnamed, oldest};
+  model.viewed = current;
+  model.devices = {"Microphone Array", "USB headset"};
   return model;
 }
 
@@ -116,15 +137,38 @@ int main() {
     const Screen screen = Draw(canvas, Recording(), {});
     const Control* record = Find(screen, Action::kToggleRecording);
     CHECK(record && record->enabled && record->name == "Stop recording");
-    CHECK(Find(screen, Action::kRename) && Find(screen, Action::kShowJob) &&
-          Find(screen, Action::kOpenFolder));
+    CHECK(Find(screen, Action::kRename) && Find(screen, Action::kShowJob));
     CHECK(canvas.Wrote("Untitled_4"));
+    // The name takes a double click; the field that edits it stays inside the panel.
+    const Control* name = Find(screen, Action::kName);
+    CHECK(name && !name->focusable);
+    CHECK(screen.name_field.right > screen.name_field.left + 100 &&
+          screen.name_field.right <= kPanelSize.width);
+    // The three newest jobs; an unnamed one shows its ID.
+    CHECK(Find(screen, Action::kShowJob, 0) && Find(screen, Action::kShowJob, 2) &&
+          !Find(screen, Action::kShowJob, 3));
+    CHECK(canvas.Wrote("Weekly sync") && canvas.Wrote("00:47:10"));
+    CHECK(canvas.Wrote("2026-12-23_16-00-00.000") && !canvas.Wrote("Not shown here"));
+    // Source, device and automatic processing.
+    CHECK(Find(screen, Action::kSetSource, 0)->name.find("selected") != std::string::npos);
+    CHECK(Find(screen, Action::kSetSource, 1) && Find(screen, Action::kSetSource, 2));
+    CHECK(Find(screen, Action::kDeviceMenu)->enabled);
+    CHECK(Find(screen, Action::kDeviceMenu)->name == "Device: Default microphone");
+    CHECK(Find(screen, Action::kToggleProcess)->name.find(", on") != std::string::npos);
+    CHECK(UniqueIds(screen));
+    PanelModel system = Recording();
+    system.options = {SourceChoice::kSystem, "USB headset", false};
+    Recorder other;
+    const Screen off = Draw(other, system, {});
+    CHECK(!Find(off, Action::kDeviceMenu)->enabled);
+    CHECK(Find(off, Action::kToggleProcess)->name.find(", off") != std::string::npos);
     PanelModel idle;
     Recorder empty;
     const Screen none = Draw(empty, idle, {});
     CHECK(Find(none, Action::kToggleRecording)->name == "Start recording");
-    CHECK(!Find(none, Action::kRename) && !Find(none, Action::kShowJob));
-    CHECK(!Find(none, Action::kOpenFolder)->enabled);
+    CHECK(!Find(none, Action::kRename) && !Find(none, Action::kShowJob) &&
+          !Find(none, Action::kName));
+    CHECK(none.name_field.right == 0);
     PanelModel processing = Recording();
     processing.phase = Phase::kTranscribing;
     Recorder busy;
@@ -142,13 +186,16 @@ int main() {
     CHECK(!Find(screen, Action::kDelete)->enabled);
     CHECK(Find(screen, Action::kSelectTab, 1)->name.find("selected") != std::string::npos);
     CHECK(UniqueIds(screen));
+    CHECK(Find(screen, Action::kName) && screen.name_field.right > screen.name_field.left + 100);
     PanelModel done = Recording();
     done.phase = Phase::kReady;
     done.recording = done.job_recording = done.busy = false;
     done.stages[0] = {1.0, false, false, false, true};
+    done.viewed = done.jobs[1];  // any listed job can be viewed
     Recorder ready;
     const Screen after = Draw(ready, done, view);
     CHECK(Find(after, Action::kDelete)->enabled && !Find(after, Action::kToggleRecording));
+    CHECK(ready.Wrote("Weekly sync") && ready.Wrote("00:47:10"));
   }
   // A failed stage is a cross in the error color, on the capture tab and in the job view.
   {
@@ -156,6 +203,8 @@ int main() {
     failed.phase = Phase::kFailed;
     failed.recording = failed.job_recording = false;
     failed.stages = {{{1.0, false, false, false, true}, {0.4, false, true, false, false}, {}}};
+    failed.jobs[0].stages = failed.stages;
+    failed.viewed = failed.jobs[0];
     failed.message = "transcribe: the model file is missing";
     Recorder canvas;
     const Screen screen = Draw(canvas, failed, {});
@@ -238,9 +287,10 @@ int main() {
     const Screen screen = Draw(canvas, Recording(), view);
     CHECK(screen.controls.front().action == Action::kToggleRecording &&
           screen.controls.front().name == "Stop recording");
-    CHECK(Find(screen, Action::kShowJob) && Find(screen, Action::kCycleTheme) &&
+    CHECK(Find(screen, Action::kShowCurrentJob) && Find(screen, Action::kRecordingOptions) &&
+          Find(screen, Action::kCycleTheme) &&
           Find(screen, Action::kQuit));
-    for (const Tab tab : {Tab::kCapture, Tab::kJobs, Tab::kTrash, Tab::kSetup, Tab::kHealth}) {
+    for (const Tab tab : {Tab::kJobs, Tab::kTrash, Tab::kSetup, Tab::kHealth}) {
       CHECK(Find(screen, Action::kSelectTab, static_cast<int>(tab)));
     }
     for (const auto& control : screen.controls) CHECK(control.role == Role::kMenuItem);
@@ -255,7 +305,7 @@ int main() {
     Recorder b;
     CHECK(!Find(Draw(b, processing, view), Action::kToggleRecording)->enabled);
     Recorder c;
-    CHECK(!Find(Draw(c, PanelModel{}, view), Action::kShowJob)->enabled);
+    CHECK(!Find(Draw(c, PanelModel{}, view), Action::kShowCurrentJob)->enabled);
   }
   // Closing a drop-down or dialog gives the focus back to the control that opened it.
   {
@@ -265,6 +315,49 @@ int main() {
     view.dialog = {true, "Delete job?", "body", "Delete", Action::kDelete, true};
     CHECK(CloseOverlay(view) == Control{Action::kDelete}.id() && !view.dialog.open);
     CHECK(CloseOverlay(view) == 0);
+    view.dropdown = DeviceDropdown({"USB headset"}, "USB headset", {18, 310, 342, 340});
+    CHECK(view.dropdown.checked == 1 && view.dropdown.items.size() == 2);
+    CHECK(CloseOverlay(view) == Control{Action::kDeviceMenu}.id());
+  }
+  // More devices than fit: the list stays inside the panel.
+  {
+    ViewState view;
+    view.dropdown = DeviceDropdown(std::vector<std::string>(40, "mic"), "", {18, 310, 342, 340});
+    Recorder canvas;
+    const Screen screen = Draw(canvas, Recording(), view);
+    CHECK(Inside(screen, PanelSize(view)));
+  }
+  // What `record` is asked for. A chosen device with "Both" must not drop the system audio.
+  {
+    using tinto::app::Source;
+    const auto both = MakeRecordRequest({});
+    CHECK(both.source == Source::kDefault && both.device.empty() && both.process && !both.name);
+    const auto chosen = MakeRecordRequest({SourceChoice::kBoth, "USB headset", false});
+    CHECK(chosen.source == Source::kBoth && chosen.device == "USB headset" && !chosen.process);
+    const auto mic = MakeRecordRequest({SourceChoice::kMicrophone, "USB headset", true});
+    CHECK(mic.source == Source::kInput && mic.device == "USB headset");
+    const auto system = MakeRecordRequest({SourceChoice::kSystem, "USB headset", true});
+    CHECK(system.source == Source::kSystem && system.device.empty());
+  }
+  // A blank or unchanged name keeps the previous one.
+  CHECK(IsNewName("Untitled_4", "Budget review"));
+  CHECK(IsNewName("", "Budget"));
+  CHECK(!IsNewName("Untitled_4", "Untitled_4"));
+  CHECK(!IsNewName("Untitled_4", "") && !IsNewName("Untitled_4", " \t "));
+  // The error banner is as tall as its text and covers no control.
+  {
+    PanelModel model = Recording();
+    model.message = std::string(400, 'e');
+    Recorder canvas;
+    const Screen screen = Draw(canvas, model, {});
+    const auto at = std::find(canvas.texts.begin(), canvas.texts.end(), model.message);
+    CHECK(at != canvas.texts.end());
+    if (at != canvas.texts.end()) {
+      const Rect box = canvas.text_boxes[at - canvas.texts.begin()];
+      CHECK(box.bottom - box.top >= canvas.TextHeight(model.message, box.right - box.left, 11, false));
+      CHECK(box.bottom <= kPanelSize.height);
+      for (const auto& control : screen.controls) CHECK(control.box.bottom <= box.top);
+    }
   }
   // The record button takes the focus only when a screen opens, never as a stand-in for a
   // control that went away: the next Enter would start or stop a recording.
@@ -272,9 +365,9 @@ int main() {
     Recorder canvas;
     const Screen screen = Draw(canvas, Recording(), {});
     const int record = Control{Action::kToggleRecording}.id();
-    const int folder = Control{Action::kOpenFolder}.id();
+    const int job = Control{Action::kShowJob, 1}.id();
     CHECK(KeepFocus(screen, 0) == record);
-    CHECK(KeepFocus(screen, folder) == folder);
+    CHECK(KeepFocus(screen, job) == job);
     CHECK(KeepFocus(screen, record) == record);
     CHECK(KeepFocus(screen, Control{Action::kDelete}.id()) != record);
     CHECK(KeepFocus(screen, Control{Action::kDelete}.id()) != 0);

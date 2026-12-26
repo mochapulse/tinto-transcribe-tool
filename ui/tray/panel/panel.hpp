@@ -15,6 +15,13 @@ Size PanelSize(const ViewState& view);
 Screen DrawPanel(ICanvas& canvas, const PanelModel& model, const ViewState& view, int hover,
                  int focus);
 Dropdown ThemeDropdown(Theme theme, Rect anchor);
+// The default microphone and the inputs, with `current` checked.
+Dropdown DeviceDropdown(const std::vector<std::string>& devices, const std::string& current,
+                        Rect anchor);
+// The `record` request for the chosen options.
+app::RecordRequest MakeRecordRequest(const RecordOptions& options);
+// False for a blank or unchanged name: the previous one is kept.
+bool IsNewName(const std::string& previous, const std::string& typed);
 // Closes the open drop-down or dialog and returns the id of the control that opened it, which gets
 // the focus back; 0 when nothing was open.
 int CloseOverlay(ViewState& view);

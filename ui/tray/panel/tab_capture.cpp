@@ -1,22 +1,38 @@
-// Record or stop, the clock, the live signal, the three stages and the current job.
+// Record or stop, the clock, the live signal, the three stages, the recording options and the
+// recent jobs.
 #include "tabs.hpp"
 
 namespace tinto::tray {
 
-float JobCard(Ui& ui, const PanelModel& model, float y) {
+float JobCard(Ui& ui, const PanelModel& model, int index, float y) {
+  const JobItem& job = model.jobs[static_cast<std::size_t>(index)];
   const float x = kLeft, w = kContentWidth;
+  const bool current = job.id == model.job_id;
   const Rect card = {x, y, x + w, y + 44};
-  ui.Card(card, 1.0f);
-  ui.canvas.Fill({x, y + 10, x + 3, y + 34}, 1.5f, Tone::kMark);
-  ui.canvas.Text(model.job_name, {x + 12, y + 4, x + w - 136, y + 24}, {13, true}, Tone::kText);
-  ui.canvas.Text(model.job_when, {x + 12, y + 22, x + w - 90, y + 40}, {11}, Tone::kMuted);
-  const StageSummary summary = JobSummaryText(model.stages);
+  ui.Card(card, current ? 1.0f : 0.55f);
+  if (current) ui.canvas.Fill({x, y + 10, x + 3, y + 34}, 1.5f, Tone::kMark);
+  ui.canvas.Text(job.Label(), {x + 12, y + 4, x + w - 136, y + 24}, {13, true}, Tone::kText);
+  const std::string when = job.length.empty() ? job.when : job.when + "  \u00B7  " + job.length;
+  ui.canvas.Text(when, {x + 12, y + 22, x + w - 90, y + 40}, {11}, Tone::kMuted);
+  const StageSummary summary = JobSummaryText(job.stages);
   ui.canvas.Text(summary.text, {x + w - 134, y + 4, x + w - 26, y + 24},
                  {11, false, Align::kRight}, summary.failed ? Tone::kError : Tone::kAccentText);
-  for (int i = 0; i < 3; ++i) ui.StageDot(x + w - 52 + i * 11.0f, y + 32, model.stages[i]);
+  for (int i = 0; i < 3; ++i) ui.StageDot(x + w - 52 + i * 11.0f, y + 32, job.stages[i]);
   ui.Glyph(Icon::kChevronRight, {x + w - 20, y, x + w - 4, y + 44}, 9, Tone::kMuted);
-  ui.Add({Action::kShowJob, 0, card, 8, "Open job " + model.job_name + ", " + summary.text});
+  ui.Add({Action::kShowJob, index, card, 8, "Open job " + job.Label() + ", " + summary.text});
   return y + 50;
+}
+
+void JobName(Ui& ui, const std::string& name, float left, float top, float limit, int size) {
+  const float width = ui.canvas.TextWidth(name, size, true);
+  const float right = left + width < limit - 24 ? left + width : limit - 24;
+  ui.Note(name, {left, top, right, top + 22}, {size, true}, Tone::kText);
+  Control text{Action::kName, 0, {left, top, right, top + 22}, 4, "Job name"};
+  text.focusable = false;
+  ui.Add(text);
+  ui.IconButton({right + 2, top, right + 24, top + 22}, Icon::kEdit, "Rename " + name,
+                Action::kRename);
+  ui.screen.name_field = {left - 5, top, limit, top + 22};
 }
 
 void DrawCaptureTab(Ui& ui, const PanelModel& model) {
@@ -37,30 +53,37 @@ void DrawCaptureTab(Ui& ui, const PanelModel& model) {
   const float state_width = ui.canvas.TextWidth(state, 12, false);
   ui.Note(state, {x + 72, y + 36, x + w, y + 58}, {12}, Tone::kMuted);
   if (model.has_job) {
-    const float left = x + 72 + state_width + 6;
-    const float name_width = ui.canvas.TextWidth(model.job_name, 12, true);
-    const float right = left + name_width < x + w - 22 ? left + name_width : x + w - 22;
-    ui.Note(model.job_name, {left, y + 36, right, y + 58}, {12, true}, Tone::kText);
-    ui.IconButton({right + 2, y + 36, right + 22, y + 58}, Icon::kEdit,
-                  "Rename " + model.job_name, Action::kRename);
+    JobName(ui, model.job_name, x + 72 + state_width + 6, y + 36, x + w, 12);
   }
 
   ui.Wave({x, y + 68, x + w, y + 102}, model);
   ui.StageBars(x, y + 114, w, model);
   ui.Line(x, y + 148, x + w);
 
-  float next = y + 158;
-  ui.Caption(x, next, w, "CURRENT JOB");
-  next += 22;
-  if (model.has_job) {
-    next = JobCard(ui, model, next);
-  } else {
+  const RecordOptions& options = model.options;
+  float next = y + 156;
+  ui.Caption(x, next, w, "RECORDING OPTIONS");
+  next += 20;
+  ui.Segmented({x, next, x + w, next + 30}, {"Both", "Microphone", "System"},
+               static_cast<int>(options.source), Action::kSetSource, "Source");
+  next += 36;
+  const std::string device = options.device.empty() ? "Default microphone" : options.device;
+  ui.Select({x, next, x + w, next + 30}, "Device", device, "Device: " + device,
+            Action::kDeviceMenu, options.source != SourceChoice::kSystem);
+  next += 34;
+  ui.Toggle(x, next, w, "Transcribe and label speakers automatically", options.process,
+            Action::kToggleProcess, 0, true);
+  next += 32;
+  ui.Line(x, next, x + w);
+  next += 8;
+
+  if (model.jobs.empty()) {
     ui.Note("No jobs yet. Press record to create one.", {x, next, x + w, next + 30}, {12},
             Tone::kMuted);
-    next += 36;
   }
-  ui.Button({x, next + 2, x + w, next + 32}, "Open job folder", Icon::kFolder, Action::kOpenFolder,
-            ButtonKind::kPlain, model.has_job);
+  for (int i = 0; i < 3 && i < static_cast<int>(model.jobs.size()) && next + 44 <= ui.bottom; ++i) {
+    next = JobCard(ui, model, i, next);
+  }
 }
 
 }  // namespace tinto::tray

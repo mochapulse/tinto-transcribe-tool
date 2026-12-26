@@ -29,6 +29,7 @@ class Ui {
 
   ICanvas& canvas;
   Screen& screen;
+  float bottom = 1e6f;  // what would be drawn below this is left out by the tabs
 
   // Registers a control and paints its hover wash and keyboard focus ring; call it after drawing.
   void Add(Control control);
@@ -44,8 +45,13 @@ class Ui {
   void IconButton(Rect box, Icon icon, const std::string& name, Action action, bool enabled = true);
   void Toggle(float x, float y, float width, const std::string& label, bool value, Action action,
               int arg, bool enabled);
-  // A field that opens a drop-down. `name` is what assistive technology reads.
-  void Select(Rect box, const std::string& value, const std::string& name, Action action);
+  // A field that opens a drop-down, with an optional label before the value. `name` is what
+  // assistive technology reads.
+  void Select(Rect box, const std::string& label, const std::string& value,
+              const std::string& name, Action action, bool enabled = true);
+  // One of three choices; a choice is `action` with its index as arg. `group` names the set.
+  void Segmented(Rect box, const std::array<const char*, 3>& labels, int selected, Action action,
+                 const std::string& group);
   void Progress(Rect box, float fraction, Tone tone);
   void Wave(Rect box, const PanelModel& model);
   // A failed stage is a cross, never only a color.

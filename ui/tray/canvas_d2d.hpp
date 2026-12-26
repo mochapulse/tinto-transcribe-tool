@@ -23,6 +23,7 @@ namespace tinto::tray {
 
 bool SystemUsesDark();
 bool HighContrast();
+COLORREF ToneColor(Tone tone, bool dark);  // from the palette; system colors in high contrast
 std::wstring Widen(const std::string& text);
 std::string Narrow(const std::wstring& text);
 

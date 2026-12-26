@@ -5,9 +5,14 @@
 #include <windowsx.h>
 
 #include <shellapi.h>
+#include <wrl/client.h>
 #include <commctrl.h>
 #include <dwmapi.h>
+// initguid.h gives this file the definitions of the accessibility property IDs.
+#include <initguid.h>
+#include <oleacc.h>
 
+#include <algorithm>
 #include <cmath>
 #include <ctime>
 #include <filesystem>
@@ -19,7 +24,6 @@
 #include "accessibility.hpp"
 #include "backend.hpp"
 #include "canvas_d2d.hpp"
-#include "dialog_ids.h"
 #include "panel/panel.hpp"
 #include "panel/widgets.hpp"
 #include "render.hpp"
@@ -34,6 +38,7 @@ namespace {
 constexpr UINT kTrayMessage = WM_APP + 1;
 constexpr UINT kBackendMessage = WM_APP + 2;
 constexpr UINT kInvokeMessage = WM_APP + 3;
+constexpr UINT kEndRenameMessage = WM_APP + 4;  // wParam: RenameEnd, lParam: the edit control
 constexpr UINT kTrayId = 1;
 constexpr UINT_PTR kFrameTimer = 1;
 constexpr UINT kFrameMs = 33;
@@ -88,32 +93,34 @@ std::string LocalTime(const std::string& utc) {
   return Narrow(text);
 }
 
-struct Name {
-  std::wstring value;
-};
+// How the name edit ends.
+enum RenameEnd : WPARAM { kCancelName, kSaveName, kSaveAndFocus, kSaveAndNext, kSaveAndPrevious };
 
-INT_PTR CALLBACK RenameProc(HWND dialog, UINT message, WPARAM wParam, LPARAM lParam) {
-  if (message == WM_INITDIALOG) {
-    SetWindowLongPtrW(dialog, DWLP_USER, lParam);
-    const auto* name = reinterpret_cast<Name*>(lParam);
-    SendDlgItemMessageW(dialog, IDC_NAME, EM_SETLIMITTEXT, 240, 0);
-    SetDlgItemTextW(dialog, IDC_NAME, name->value.c_str());
-    SendDlgItemMessageW(dialog, IDC_NAME, EM_SETSEL, 0, -1);
-    return TRUE;
+// Enter, Esc, Tab and loss of focus of the native edit control. The window destroys it later,
+// outside the control's own message.
+LRESULT CALLBACK NameProc(HWND edit, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR id,
+                          DWORD_PTR) {
+  const auto end = [edit](RenameEnd how) {
+    PostMessageW(GetParent(edit), kEndRenameMessage, how, reinterpret_cast<LPARAM>(edit));
+  };
+  switch (message) {
+    case WM_KEYDOWN:
+      if (wParam == VK_RETURN) end(kSaveAndFocus);
+      if (wParam == VK_ESCAPE) end(kCancelName);
+      if (wParam == VK_TAB) end(GetKeyState(VK_SHIFT) < 0 ? kSaveAndPrevious : kSaveAndNext);
+      if (wParam == VK_RETURN || wParam == VK_ESCAPE || wParam == VK_TAB) return 0;
+      break;
+    case WM_CHAR:
+      if (wParam == L'\r' || wParam == L'\t' || wParam == 0x1B) return 0;  // no beep
+      break;
+    case WM_KILLFOCUS:
+      end(kSaveName);
+      break;
+    case WM_NCDESTROY:
+      RemoveWindowSubclass(edit, NameProc, id);
+      break;
   }
-  if (message != WM_COMMAND) return FALSE;
-  if (LOWORD(wParam) == IDOK) {
-    wchar_t text[256] = {};
-    GetDlgItemTextW(dialog, IDC_NAME, text, 256);
-    reinterpret_cast<Name*>(GetWindowLongPtrW(dialog, DWLP_USER))->value = text;
-    EndDialog(dialog, IDOK);
-    return TRUE;
-  }
-  if (LOWORD(wParam) == IDCANCEL) {
-    EndDialog(dialog, IDCANCEL);
-    return TRUE;
-  }
-  return FALSE;
+  return DefSubclassProc(edit, message, wParam, lParam);
 }
 
 class Tray : public IAccessibleHost {
@@ -128,10 +135,12 @@ class Tray : public IAccessibleHost {
     window_class.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     window_class.hIcon = mark_;
     window_class.lpszClassName = L"tinto-tray";
+    window_class.style = CS_DBLCLKS;
     RegisterClassW(&window_class);
     taskbar_created_ = RegisterWindowMessageW(L"TaskbarCreated");
+    // The panel is painted around the edit control, never over it.
     CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, window_class.lpszClassName, L"tinto",
-                    WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, instance_, this);
+                    WS_POPUP | WS_CLIPCHILDREN, 0, 0, 0, 0, nullptr, nullptr, instance_, this);
     if (!window_) return 1;
     // Explorer must be able to reach an elevated tray after a restart.
     ChangeWindowMessageFilterEx(window_, taskbar_created_, MSGFLT_ALLOW, nullptr);
@@ -153,6 +162,7 @@ class Tray : public IAccessibleHost {
       DispatchMessageW(&message);
     }
     backend_.reset();
+    if (edit_brush_) DeleteObject(edit_brush_);
     DestroyIcon(icon_);
     DestroyIcon(mark_);
     return 0;
@@ -321,14 +331,24 @@ class Tray : public IAccessibleHost {
     model_.job_recording = model_.recording && view.recording_id == view.job_id;
     model_.busy = view.busy;
     model_.job_id = view.job_id;
-    model_.job_when = view.job_id.empty() ? std::string() : LocalTime(view.created);
-    model_.job_name = view.name.empty() ? model_.job_when : view.name;
+    model_.job_name = view.name.empty() ? view.job_id : view.name;
     model_.message = snapshot.error.empty() ? view.problem : snapshot.error;
     model_.state = snapshot.ready            ? std::string(client::ToString(view.phase))
                    : snapshot.error.empty() ? std::string("Connecting\u2026")
                                             : std::string("tinto is not available");
     recorded_seconds_ = view.phase == client::Phase::kStarting ? 0.0 : snapshot.recorded_seconds;
     UpdateClock();
+
+    model_.jobs.clear();
+    for (const JobEntry& entry : snapshot.jobs) model_.jobs.push_back(Listed(entry));
+    SelectViewed();
+    model_.devices = snapshot.devices;
+    // A device that was unplugged falls back to the default one.
+    std::string& device = model_.options.device;
+    if (!model_.devices.empty() &&
+        std::find(model_.devices.begin(), model_.devices.end(), device) == model_.devices.end()) {
+      device.clear();
+    }
 
     std::wstring tooltip = L"tinto - " + (snapshot.ready ? Widen(client::ToString(view.phase))
                                                          : std::wstring(L"not available"));
@@ -342,7 +362,39 @@ class Tray : public IAccessibleHost {
       UpdateTrayIcon();
     }
     if (was_recording != !recording_id_.empty()) UpdateTimer();
+    PositionEdit();
     Redraw();
+  }
+
+  static JobItem Listed(const JobEntry& entry) {
+    const client::JobView& view = entry.view;
+    JobItem job;
+    job.id = view.job_id;
+    job.name = view.name;
+    job.when = LocalTime(view.created);
+    if (entry.seconds > 0) job.length = client::FormatClock(std::llround(entry.seconds));
+    job.stages = view.stages;
+    job.recording = !view.recording_id.empty() && view.recording_id == view.job_id;
+    job.busy = view.busy;
+    return job;
+  }
+
+  // The job view shows the chosen job; when it is gone the list comes back.
+  void SelectViewed() {
+    model_.viewed = {};
+    for (const JobItem& job : model_.jobs) {
+      if (job.id == view_state_.job_id) model_.viewed = job;
+    }
+    if (model_.viewed.id.empty()) view_state_.job_view = false;
+  }
+
+  void ViewJob(const std::string& job_id) {
+    view_state_.menu = false;
+    view_state_.tab = Tab::kJobs;
+    view_state_.job_view = true;
+    view_state_.job_id = job_id;
+    SelectViewed();
+    Place();
   }
 
   void UpdateClock() {
@@ -438,6 +490,7 @@ class Tray : public IAccessibleHost {
   void Show(POINT anchor, bool keyboard, bool menu) {
     // A click on the icon deactivates the open panel first; do not reopen it at once.
     if (!keyboard && menu == view_state_.menu && GetTickCount64() - hidden_at_ < 250) return;
+    EndRename(true);
     view_state_ = {};
     view_state_.menu = menu;
     anchor_ = anchor;
@@ -467,6 +520,7 @@ class Tray : public IAccessibleHost {
 
   void Hide() {
     if (!IsWindowVisible(window_)) return;
+    EndRename(true);  // clicking away saves
     ShowWindow(window_, SW_HIDE);
     hidden_at_ = GetTickCount64();
     UpdateTimer();
@@ -487,7 +541,7 @@ class Tray : public IAccessibleHost {
     if (!recording_id_.empty()) {
       backend_->StopRecording(recording_id_);
     } else {
-      backend_->StartRecording();
+      backend_->StartRecording(MakeRecordRequest(model_.options));
     }
   }
 
@@ -497,27 +551,126 @@ class Tray : public IAccessibleHost {
     ShellExecuteW(window_, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
   }
 
-  void Rename() {
-    // The job on screen when it was asked for, whatever a poll shows meanwhile.
-    const client::JobView view = view_;
-    if (view.job_id.empty()) return;
-    Name name{Widen(view.name)};
-    modal_ = true;
-    if (DialogBoxParamW(instance_, MAKEINTRESOURCEW(IDD_RENAME), window_, RenameProc,
-                        reinterpret_cast<LPARAM>(&name)) == IDOK) {
-      backend_->Rename(view.job_id, Narrow(name.value));
+  // --- Name editing ---------------------------------------------------------------------
+
+  // The job that Rename, Delete and Open folder act on: the viewed one, else the shown one.
+  std::string TargetJob() const {
+    return view_state_.tab == Tab::kJobs && view_state_.job_view ? view_state_.job_id
+                                                                 : view_.job_id;
+  }
+
+  // The target's stored name; empty when it has none.
+  std::string StoredName(const std::string& job_id) const {
+    if (job_id == view_.job_id) return view_.name;
+    for (const JobItem& job : model_.jobs) {
+      if (job.id == job_id) return job.name;
     }
-    modal_ = false;
-    // The dialog may have left another window active.
-    if (GetForegroundWindow() != window_) Hide();
+    return {};
+  }
+
+  // Puts a native edit control over the name, so keyboard layouts, the clipboard and screen
+  // readers work. The job is fixed here, whatever a poll shows meanwhile.
+  void BeginRename() {
+    const std::string job = TargetJob();
+    if (edit_ || job.empty() || view_state_.menu) return;
+    const Rect field = Layout().name_field;
+    if (field.right <= field.left) return;
+    edit_job_ = job;
+    edit_previous_ = StoredName(job);
+    edit_ = CreateWindowExW(0, L"EDIT", Widen(edit_previous_).c_str(), WS_CHILD | ES_AUTOHSCROLL,
+                            0, 0, 0, 0, window_, nullptr, instance_, nullptr);
+    if (!edit_) return;
+    SendMessageW(edit_, EM_SETLIMITTEXT, 240, 0);
+    SendMessageW(edit_, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Job name"));
+    SetWindowSubclass(edit_, NameProc, 1, 0);
+    NameForScreenReaders(edit_, L"Job name");
+    view_state_.renaming = true;
+    PositionEdit();
+    ShowWindow(edit_, SW_SHOW);
+    SetFocus(edit_);
+    SendMessageW(edit_, EM_SETSEL, 0, -1);
+    Redraw();
+  }
+
+  static void NameForScreenReaders(HWND edit, const wchar_t* name) {
+    Microsoft::WRL::ComPtr<IAccPropServices> services;
+    if (SUCCEEDED(CoCreateInstance(CLSID_AccPropServices, nullptr, CLSCTX_INPROC_SERVER,
+                                   IID_PPV_ARGS(&services)))) {
+      services->SetHwndPropStr(edit, static_cast<DWORD>(OBJID_CLIENT), CHILDID_SELF,
+                               PROPID_ACC_NAME, name);
+    }
+  }
+
+  // Over the name, in the current layout and scale.
+  void PositionEdit() {
+    if (!edit_) return;
+    const Rect field = Layout().name_field;
+    if (field.right <= field.left) return;  // the job is no longer shown: stay in place
+    const int height = -std::lround(12 * Scale());
+    if (height != font_height_) {
+      HFONT font = CreateFontW(height, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                               OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                               DEFAULT_PITCH, L"Segoe UI");
+      SendMessageW(edit_, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+      if (edit_font_) DeleteObject(edit_font_);
+      edit_font_ = font;
+      font_height_ = height;
+    }
+    const RECT box = Pixels({field.left + 4, field.top + 2, field.right - 3, field.bottom - 3});
+    SetWindowPos(edit_, nullptr, box.left, box.top, box.right - box.left, box.bottom - box.top,
+                 SWP_NOZORDER | SWP_NOACTIVATE);
+  }
+
+  // Saves a new name or drops it. Recording goes on either way.
+  void EndRename(bool save) {
+    if (!edit_) return;
+    const HWND edit = edit_;
+    edit_ = nullptr;  // the focus change below reports back
+    std::wstring text(static_cast<std::size_t>(GetWindowTextLengthW(edit)) + 1, L'\0');
+    text.resize(static_cast<std::size_t>(
+        GetWindowTextW(edit, text.data(), static_cast<int>(text.size()))));
+    if (save && IsNewName(edit_previous_, Narrow(text))) {
+      backend_->Rename(edit_job_, Narrow(text));
+    }
+    if (GetFocus() == edit) SetFocus(window_);
+    DestroyWindow(edit);
+    if (edit_font_) DeleteObject(edit_font_);
+    edit_font_ = nullptr;
+    font_height_ = 0;
+    view_state_.renaming = false;
+    Redraw();
+  }
+
+  void FinishRename(RenameEnd how, HWND edit) {
+    if (!edit_ || edit != edit_) return;  // already ended
+    EndRename(how != kCancelName);
+    if (how == kSaveName) return;  // the focus is where the user put it
+    keyboard_ = true;
+    focus_ = Control{Action::kRename}.id();
+    Changed();
+    if (how == kSaveAndNext || how == kSaveAndPrevious) MoveFocus(how == kSaveAndPrevious);
+  }
+
+  // The edit control takes the panel's colors.
+  LRESULT EditColors(HDC dc) {
+    const COLORREF surface = ToneColor(Tone::kSurface, Dark());
+    if (!edit_brush_ || surface != edit_color_) {
+      if (edit_brush_) DeleteObject(edit_brush_);
+      edit_brush_ = CreateSolidBrush(surface);
+      edit_color_ = surface;
+    }
+    SetTextColor(dc, ToneColor(Tone::kText, Dark()));
+    SetBkColor(dc, surface);
+    return reinterpret_cast<LRESULT>(edit_brush_);
   }
 
   void AskDelete() {
-    if (view_.job_id.empty()) return;
-    confirm_job_ = view_.job_id;
+    const std::string job = TargetJob();
+    if (job.empty()) return;
+    confirm_job_ = job;
     view_state_.dialog = {true,
                           "Delete job?",
-                          "\u201C" + model_.job_name +
+                          "\u201C" + model_.viewed.Label() +
                               "\u201D goes to the trash. Restore it within 15 days with: "
                               "tinto restore " + confirm_job_,
                           "Delete",
@@ -532,6 +685,7 @@ class Tray : public IAccessibleHost {
   }
 
   void Activate(int id) {
+    EndRename(true);
     const Screen screen = Layout();
     const Control* found = nullptr;
     for (const Control& control : screen.controls) {
@@ -551,10 +705,35 @@ class Tray : public IAccessibleHost {
         Place();
         break;
       case Action::kShowJob:
+        ViewJob(model_.jobs[static_cast<std::size_t>(control.arg)].id);
+        break;
+      case Action::kShowCurrentJob:
+        ViewJob(view_.job_id);
+        break;
+      case Action::kRecordingOptions:
         view_state_.menu = false;
-        view_state_.tab = Tab::kJobs;
-        view_state_.job_view = true;
+        view_state_.tab = Tab::kCapture;
+        view_state_.job_view = false;
+        focus_ = Control{Action::kSetSource, static_cast<int>(model_.options.source)}.id();
         Place();
+        break;
+      case Action::kSetSource:
+        model_.options.source = static_cast<SourceChoice>(control.arg);
+        break;
+      case Action::kDeviceMenu:
+        view_state_.dropdown = DeviceDropdown(model_.devices, model_.options.device, control.box);
+        focus_ = Control{Action::kSetDevice, view_state_.dropdown.checked}.id();
+        break;
+      case Action::kSetDevice:
+        model_.options.device =
+            control.arg == 0
+                ? std::string()
+                : view_state_.dropdown.items[static_cast<std::size_t>(control.arg)];
+        view_state_.dropdown = {};
+        focus_ = Control{Action::kDeviceMenu}.id();
+        break;
+      case Action::kToggleProcess:
+        model_.options.process = !model_.options.process;
         break;
       case Action::kShowJobs:
         view_state_.job_view = false;
@@ -579,10 +758,13 @@ class Tray : public IAccessibleHost {
         }
         break;
       case Action::kRename:
-        Rename();
+        BeginRename();
+        if (edit_) return;  // the focus is in the edit control
         break;
+      case Action::kName:
+        break;  // only a double click edits
       case Action::kOpenFolder:
-        OpenFolder(view_.job_id);
+        OpenFolder(TargetJob());
         break;
       case Action::kDelete:
         AskDelete();
@@ -639,6 +821,7 @@ class Tray : public IAccessibleHost {
 
   // Shift+F10 and the menu key show the menu where the panel is.
   void OpenMenu() {
+    EndRename(true);
     view_state_.dialog = {};
     view_state_.dropdown = {};
     view_state_.menu = true;
@@ -663,6 +846,11 @@ class Tray : public IAccessibleHost {
       MoveFocus(key == VK_LEFT || key == VK_UP || (key == VK_TAB && shift));
     } else if (keyboard_ && (key == VK_RETURN || key == VK_SPACE)) {
       Activate(focus_);
+    } else if (key == VK_F2 && !view_state_.dialog.open && !view_state_.dropdown.open &&
+               (view_state_.tab == Tab::kCapture ||
+                (view_state_.tab == Tab::kJobs && view_state_.job_view))) {
+      keyboard_ = true;
+      BeginRename();
     } else if (key == VK_APPS && !view_state_.menu) {
       OpenMenu();
     }
@@ -676,7 +864,7 @@ class Tray : public IAccessibleHost {
     switch (message) {
       case kTrayMessage: {
         const UINT event = LOWORD(lParam);
-        if ((event == WM_CONTEXTMENU || event == NIN_SELECT || event == NIN_KEYSELECT) && !modal_) {
+        if (event == WM_CONTEXTMENU || event == NIN_SELECT || event == NIN_KEYSELECT) {
           Show({GET_X_LPARAM(wParam), GET_Y_LPARAM(wParam)}, event == NIN_KEYSELECT,
                event == WM_CONTEXTMENU);
         }
@@ -686,8 +874,13 @@ class Tray : public IAccessibleHost {
         if (backend_) Update();
         return 0;
       case kInvokeMessage:
-        if (!modal_) Activate(static_cast<int>(wParam));
+        Activate(static_cast<int>(wParam));
         return 0;
+      case kEndRenameMessage:
+        FinishRename(static_cast<RenameEnd>(wParam), reinterpret_cast<HWND>(lParam));
+        return 0;
+      case WM_CTLCOLOREDIT:
+        return EditColors(reinterpret_cast<HDC>(wParam));
       case WM_GETOBJECT:
         return AccessibleObject(window_, wParam, lParam, *this);
       case WM_PAINT:
@@ -698,10 +891,11 @@ class Tray : public IAccessibleHost {
         return 0;
       case WM_DPICHANGED:
         if (IsWindowVisible(window_)) Place();  // the fitted scale, not the suggested rectangle
+        PositionEdit();
         Redraw();
         return 0;
       case WM_ACTIVATE:
-        if (LOWORD(wParam) == WA_INACTIVE && !modal_) Hide();
+        if (LOWORD(wParam) == WA_INACTIVE) Hide();
         return 0;
       case WM_SETTINGCHANGE:
       case WM_THEMECHANGED:
@@ -711,6 +905,7 @@ class Tray : public IAccessibleHost {
             wParam == SPI_SETHIGHCONTRAST) {
           if (LoadTrayIcon()) UpdateTrayIcon();
           ApplyFrame();
+          if (edit_) InvalidateRect(edit_, nullptr, TRUE);
         }
         return 0;
       case WM_TIMER:
@@ -732,7 +927,26 @@ class Tray : public IAccessibleHost {
         hover_ = 0;
         Redraw();
         return 0;
+      case WM_LBUTTONDOWN:
+        swallow_up_ = false;
+        EndRename(true);  // clicking away saves; the press still counts
+        return 0;
+      case WM_LBUTTONDBLCLK: {
+        swallow_up_ = false;
+        EndRename(true);
+        const int hit = HitTest(lParam);
+        if (hit == Control{Action::kName}.id()) {
+          keyboard_ = false;
+          BeginRename();
+          swallow_up_ = edit_ != nullptr;  // the release of this click must not end it
+        }
+        return 0;
+      }
       case WM_LBUTTONUP:
+        if (swallow_up_) {
+          swallow_up_ = false;
+          return 0;
+        }
         keyboard_ = false;
         Activate(HitTest(lParam));
         return 0;
@@ -801,7 +1015,14 @@ class Tray : public IAccessibleHost {
   int hover_ = 0;  // Control ids; 0 is none
   int focus_ = 0;
   bool keyboard_ = false;  // the focus ring shows only after keyboard use
-  bool modal_ = false;     // the rename dialog is open over the panel
+  HWND edit_ = nullptr;    // the native name edit, over the panel while renaming
+  std::string edit_job_;
+  std::string edit_previous_;
+  HFONT edit_font_ = nullptr;
+  int font_height_ = 0;
+  HBRUSH edit_brush_ = nullptr;
+  COLORREF edit_color_ = 0;
+  bool swallow_up_ = false;  // the release that follows the double click
 };
 
 }  // namespace

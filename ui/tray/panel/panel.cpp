@@ -22,7 +22,7 @@ constexpr TabInfo kTabs[kTabCount] = {
 void DrawHeader(Ui& ui, const PanelModel& model) {
   ui.Glyph(Icon::kMark, {16, 10, 36, 30}, 20, Tone::kText);
   ui.canvas.Text("tinto", {42, 8, 160, 32}, {14, true}, Tone::kText);
-  ui.Select({262, 8, 344, 32}, ToString(model.theme),
+  ui.Select({262, 8, 344, 32}, "", ToString(model.theme),
             std::string("Theme: ") + ToString(model.theme), Action::kThemeMenu);
 }
 
@@ -41,9 +41,21 @@ void DrawTabBar(Ui& ui, const ViewState& view) {
   ui.Line(0, 82, kPanelSize.width);
 }
 
-void DrawBanner(Ui& ui, const std::string& message) {
+// As tall as the message needs, at the bottom of the panel. Empty without a message.
+Rect BannerBox(ICanvas& canvas, const std::string& message) {
+  if (message.empty()) return {};
+  const float text = canvas.TextHeight(message, 324, 11, false);
+  const float height = std::min(std::max(46.0f, text + 12), 320.0f);
+  return {8, 592 - height, 352, 592};
+}
+
+void DrawBanner(Ui& ui, const std::string& message, Rect box) {
   if (message.empty()) return;
-  const Rect box = {8, 546, 352, 592};
+  // What the banner hides cannot be pressed.
+  auto& controls = ui.screen.controls;
+  controls.erase(std::remove_if(controls.begin(), controls.end(),
+                                [&](const Control& c) { return c.box.bottom > box.top; }),
+                 controls.end());
   ui.canvas.Fill(box, 8, Tone::kSurface);
   ui.canvas.Stroke(box, 8, Tone::kError);
   ui.Note(message, {box.left + 10, box.top + 2, box.right - 10, box.bottom - 2},
@@ -71,7 +83,8 @@ Size PanelSize(const ViewState& view) { return view.menu ? kMenuSize : kPanelSiz
 Screen DrawPanel(ICanvas& canvas, const PanelModel& model, const ViewState& view, int hover,
                  int focus) {
   Screen screen;
-  Ui ui(canvas, screen, hover, focus, model.high_contrast);
+  // While the name is edited the keyboard is in that control: no ring peeks out around it.
+  Ui ui(canvas, screen, view.renaming ? 0 : hover, view.renaming ? 0 : focus, model.high_contrast);
   const Size size = PanelSize(view);
   canvas.Fill({0, 0, size.width, size.height}, 0, Tone::kSurface);
   if (view.menu) {
@@ -80,6 +93,8 @@ Screen DrawPanel(ICanvas& canvas, const PanelModel& model, const ViewState& view
   }
   DrawHeader(ui, model);
   DrawTabBar(ui, view);
+  const Rect banner = BannerBox(canvas, model.message);
+  if (!model.message.empty()) ui.bottom = banner.top - 4;
   switch (view.tab) {
     case Tab::kCapture:
       DrawCaptureTab(ui, model);
@@ -104,7 +119,12 @@ Screen DrawPanel(ICanvas& canvas, const PanelModel& model, const ViewState& view
       DrawHelpTab(ui, model);
       break;
   }
-  DrawBanner(ui, model.message);
+  // The ring of the native edit control that the window puts over the name.
+  if (view.renaming && screen.name_field.right > screen.name_field.left) {
+    canvas.Fill(screen.name_field, 6, Tone::kSurface);
+    canvas.Stroke(screen.name_field, 6, Tone::kRing, 1.5f);
+  }
+  DrawBanner(ui, model.message, banner);
   if (view.dropdown.open) ui.DrawDropdown(view.dropdown, size);
   if (view.dialog.open) ui.DrawDialog(view.dialog, size);
   return screen;
@@ -115,10 +135,45 @@ Dropdown ThemeDropdown(Theme theme, Rect anchor) {
           Action::kSetTheme};
 }
 
+Dropdown DeviceDropdown(const std::vector<std::string>& devices, const std::string& current,
+                        Rect anchor) {
+  constexpr std::size_t kMostItems = 16;  // as many as the panel holds
+  Dropdown list{true, anchor, anchor.right - anchor.left, {"Default microphone"}, 0,
+                Action::kSetDevice};
+  for (const auto& device : devices) {
+    if (list.items.size() == kMostItems) break;
+    if (device == current) list.checked = static_cast<int>(list.items.size());
+    list.items.push_back(device);
+  }
+  return list;
+}
+
+app::RecordRequest MakeRecordRequest(const RecordOptions& options) {
+  app::RecordRequest request;
+  request.process = options.process;
+  if (options.source == SourceChoice::kSystem) {
+    request.source = app::Source::kSystem;
+    return request;
+  }
+  request.device = options.device;
+  if (options.source == SourceChoice::kMicrophone) {
+    request.source = app::Source::kInput;
+  } else if (!options.device.empty()) {
+    request.source = app::Source::kBoth;  // a device alone records only that input
+  }
+  return request;
+}
+
+bool IsNewName(const std::string& previous, const std::string& typed) {
+  return typed != previous && typed.find_first_not_of(" \t\r\n") != std::string::npos;
+}
+
 int CloseOverlay(ViewState& view) {
-  // The dialog only deletes, and every drop-down is opened by the theme field.
+  // The dialog only deletes; each drop-down has its own field.
+  const Action field = view.dropdown.action == Action::kSetDevice ? Action::kDeviceMenu
+                                                                  : Action::kThemeMenu;
   const int opener = view.dialog.open     ? Control{Action::kDelete}.id()
-                     : view.dropdown.open ? Control{Action::kThemeMenu}.id()
+                     : view.dropdown.open ? Control{field}.id()
                                           : 0;
   view.dialog = {};
   view.dropdown = {};

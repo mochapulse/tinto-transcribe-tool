@@ -4,6 +4,7 @@
 
 #include <ctime>
 #include <iterator>
+#include <map>
 #include <utility>
 #include <vector>
 
@@ -13,6 +14,17 @@ namespace {
 
 constexpr auto kStartTimeout = std::chrono::seconds(40);
 constexpr auto kQuitTimeout = std::chrono::seconds(5);
+constexpr std::size_t kRecentJobs = 3;  // the jobs whose length is read
+
+// A listed job as the tracker sees it on its own, past the grace periods that only concern the
+// job being started or handed to the next stage.
+client::JobView Settled(const app::JobSummary& job) {
+  client::JobTracker tracker;
+  const std::vector<app::JobSummary> one{job};
+  tracker.Update(one, client::Pending::kNone, 0);
+  return tracker.Update(one, client::Pending::kNone,
+                        client::kInterruptedGraceMs + client::kHandoffGraceMs);
+}
 
 void Close(HANDLE& handle) {
   if (handle && handle != INVALID_HANDLE_VALUE) CloseHandle(handle);
@@ -171,6 +183,7 @@ void Backend::SetWatched(bool watched) {
   std::lock_guard lock(mutex_);
   watched_ = watched;
   poll_now_ = poll_now_ || watched;
+  want_devices_ = want_devices_ || watched;
   wake_.notify_all();
 }
 
@@ -188,7 +201,7 @@ void Backend::Run(Command command) {
   wake_.notify_all();
 }
 
-void Backend::StartRecording() {
+void Backend::StartRecording(app::RecordRequest request) {
   {
     std::lock_guard lock(mutex_);
     if (pending_ != client::Pending::kNone) return;
@@ -196,8 +209,8 @@ void Backend::StartRecording() {
     pending_since_ = std::chrono::steady_clock::now();
     started_job_.clear();
   }
-  Run([this](client::Client& client) {
-    const auto result = client.Record();
+  Run([this, request = std::move(request)](client::Client& client) {
+    const auto result = client.Record(request);
     std::lock_guard lock(mutex_);
     if (result.outcome.ok()) {
       started_job_ = result.job_id;  // pending until the poller sees it recording
@@ -257,9 +270,11 @@ client::Client* Backend::Connect(Channel& channel, app::Outcome& outcome) {
 void Backend::Poll() {
   client::JobTracker tracker;
   client::AlertTracker alert_tracker;
+  std::map<std::string, double> lengths;  // of finished recordings, read once
   std::unique_lock lock(mutex_);
   while (!quit_) {
     poll_now_ = false;
+    const bool devices_wanted = std::exchange(want_devices_, false);
     lock.unlock();
 
     app::Outcome outcome;
@@ -269,6 +284,9 @@ void Backend::Poll() {
       jobs = client->Jobs();
       outcome = jobs.outcome;
     }
+    app::DevicesResult devices;
+    const bool devices_read = devices_wanted && client && outcome.ok();
+    if (devices_read) devices = client->Devices();
     const auto now = std::chrono::steady_clock::now();
     const auto now_ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
@@ -280,6 +298,7 @@ void Backend::Poll() {
 
     client::JobView view;
     double seconds = 0.0;
+    std::vector<JobEntry> entries;
     std::vector<app::Alert> alerts;
     if (outcome.ok()) {
       alerts = alert_tracker.Update(jobs.jobs, now_ms,
@@ -287,6 +306,27 @@ void Backend::Poll() {
       view = tracker.Update(jobs.jobs, pending, now_ms);
       if (!view.job_id.empty() && view.recording_id.empty()) {
         seconds = client->Status(view.job_id).committed_seconds;
+      }
+      for (auto job = jobs.jobs.rbegin(); job != jobs.jobs.rend(); ++job) {
+        if (!job->valid) continue;
+        JobEntry entry;
+        if (job->id == view.job_id) {
+          entry = {view, seconds};
+        } else {
+          entry.view = Settled(*job);
+        }
+        const bool finished = job->stage(app::Stage::kRecord).state == "complete";
+        if (entry.seconds <= 0.0 && finished) {
+          if (const auto known = lengths.find(job->id); known != lengths.end()) {
+            entry.seconds = known->second;
+          } else if (entries.size() < kRecentJobs) {
+            const auto status = client->Status(job->id);
+            if (status.outcome.ok()) {
+              entry.seconds = lengths[job->id] = status.committed_seconds;
+            }
+          }
+        }
+        entries.push_back(std::move(entry));
       }
     }
 
@@ -310,6 +350,8 @@ void Backend::Poll() {
     connection_error_ = outcome.ok() ? std::string() : outcome.message;
     if (outcome.ok()) {
       snapshot_.view = view;
+      snapshot_.jobs = std::move(entries);
+      if (devices_read && devices.outcome.ok()) snapshot_.devices = std::move(devices.inputs);
       snapshot_.recorded_seconds = seconds;
       snapshot_.ready = true;
     }
