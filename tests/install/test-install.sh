@@ -165,7 +165,7 @@ echo "echo installer-url=$2"
 echo 'printf "installer-arg=%s\n" "$@"'
 EOF
 chmod +x "$curl_stub/curl"
-for command in update upgrade; do
+for command in update upgrade -u; do
   PATH="$curl_stub:$PATH" "$prefix/bin/tinto" "$command" >"$scratch/$command.out"
   expect "$(tr '\n' ' ' < "$scratch/$command.out")" \
     "installer-url=https://raw.githubusercontent.com/mochapulse/tinto-transcribe-tool/main/install/install.sh installer-arg=--update installer-arg=--prefix installer-arg=$(realpath "$prefix") " \

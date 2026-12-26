@@ -4,7 +4,7 @@
 
 ### Added
 
-- `tinto update` and `tinto upgrade` install the latest release.
+- `tinto update`, `tinto upgrade` and `tinto -u` install the latest release.
 
 ## 0.3.8
 

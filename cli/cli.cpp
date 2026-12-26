@@ -81,7 +81,7 @@ int Run(const std::vector<std::string>& args, tinto::app::App& app) {
     return Stop(app, rest, json);
   } else if (command == "align") {
     return Align(app, rest, json);
-  } else if (command == "update" || command == "upgrade") {
+  } else if (command == "update" || command == "upgrade" || command == "-u") {
     if (rest.empty()) {
       std::cout.flush();  // on Linux the installer replaces this process
       const std::string error = tinto::app::StartUpdate();
