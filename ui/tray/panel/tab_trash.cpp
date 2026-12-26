@@ -67,10 +67,12 @@ void DrawTrashTab(Ui& ui, const PanelModel& model, int scroll) {
     return;
   }
   const int total = static_cast<int>(model.trash.size());
-  // A second line holds what the last restore did and the page buttons, when there is either.
+  // A second line holds what the last restore did and the page buttons, when there is either. The
+  // notice alone already takes that line, so whether the list needs pages depends on it.
+  const float line = y + 22;
+  if (!model.notice.empty()) top = y + 48;
   const float room = std::min(ui.bottom, kPanelSize.height - 6) - top;
   const bool paged = total > static_cast<int>((room + 6) / kRow);
-  const float line = y + 22;
   if (!model.notice.empty() || paged) {
     ui.Note(model.notice, {x, line, x + (paged ? 124 : w), line + 18}, {11}, Tone::kAccentText);
     top = y + 48;

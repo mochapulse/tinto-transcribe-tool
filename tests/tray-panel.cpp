@@ -84,6 +84,10 @@ bool Inside(const Screen& screen, Size size) {
   });
 }
 
+bool Overlap(const Rect& a, const Rect& b) {
+  return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+}
+
 PanelModel Recording() {
   PanelModel model;
   model.version = "9.9.9";
@@ -442,6 +446,25 @@ int main() {
     int focus = Control{Action::kRestore, top.list_page - 1}.id();
     CHECK(ScrollFocus(top, false, view, focus));
     CHECK(view.scroll == 1 && focus == (Control{Action::kRestore, top.list_page}.id()));
+    // The notice takes a line too: nothing of the pager is drawn over it, at any list length.
+    view.scroll = 0;
+    model.notice = "Restored Weekly sync";
+    const std::vector<tinto::app::TrashEntry> entries = model.trash;
+    for (std::size_t count = 1; count <= 12; ++count) {
+      model.trash.assign(entries.begin(), entries.begin() + count);
+      Recorder noticed;
+      const Screen shown = Draw(noticed, model, view);
+      CHECK(shown.list_page == std::min<int>(8, static_cast<int>(count)));
+      CHECK((Find(shown, Action::kScrollDown) != nullptr) == (count > 8));
+      const auto at = std::find(noticed.texts.begin(), noticed.texts.end(), model.notice);
+      CHECK(at != noticed.texts.end());
+      if (at == noticed.texts.end()) continue;
+      const Rect notice = noticed.text_boxes[at - noticed.texts.begin()];
+      for (std::size_t i = 0; i < noticed.texts.size(); ++i) {
+        if (noticed.texts[i] != model.notice) CHECK(!Overlap(notice, noticed.text_boxes[i]));
+      }
+      for (const Control& control : shown.controls) CHECK(!Overlap(notice, control.box));
+    }
   }
   // Setup: the machine, the options, the two runs and the CUDA add-on.
   {
