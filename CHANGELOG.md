@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.4.0
+
+### Added
+
+- The Windows tray now offers what the CLI does, in six tabs:
+  - **Capture**: record with a chosen source and input device, with or without automatic
+    transcription and speaker labels, and rename a job while it records.
+  - **Jobs**: every job and its view, to start, stop, resume or run again each stage with model,
+    language, thread and speaker options, align, open the transcript or folder, copy the ID and
+    delete.
+  - **Trash**: list what was deleted and restore it.
+  - **Setup**: calibrate, set up, and install the CUDA add-on.
+  - **Health**: health and doctor.
+  - **Help**: the version, update and quit.
+- The right-click menu is drawn in the tinto style, and the panel and menu work with the keyboard
+  and are described to screen readers.
+- `tinto serve` gained what a UI needs for this; see `docs/serve-protocol.md`.
+
+### Fixed
+
+- On Linux, `--device` with part of a name no longer records a sink monitor when an input matches.
+
 ## 0.3.9
 
 ### Added
