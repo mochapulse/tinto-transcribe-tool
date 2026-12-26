@@ -13,6 +13,7 @@
 namespace fs = std::filesystem;
 using tinto::client::Phase;
 using tinto::tray::Backend;
+using tinto::tray::Task;
 
 static int g_failures = 0;
 #define CHECK(expr)                                                             \
@@ -46,7 +47,125 @@ static tinto::app::RecordRequest Automatic() {
   return request;
 }
 
+// A `tinto serve` that accepts the version and then never finishes a long call: it reports one
+// progress line and leaves a child of its own holding the pipe, as a download would.
+static int HangingServer() {
+  std::string line;
+  int id = 0;
+  while (std::getline(std::cin, line)) {
+    ++id;
+    if (line.find("\"calibrate\"") != std::string::npos) {
+      std::cout << R"({"jsonrpc":"2.0","method":"progress","params":{"id":0,"line":"measuring"}})"
+                << std::endl;
+      wchar_t command[] = L"ping.exe -n 60 127.0.0.1";
+      STARTUPINFOW startup{sizeof(startup)};
+      PROCESS_INFORMATION child{};
+      CreateProcessW(nullptr, command, nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr,
+                     &startup, &child);
+      Sleep(60000);
+      return 0;
+    }
+    std::cout << R"({"jsonrpc":"2.0","id":)" << id << R"(,"result":{"enabled":true}})" << std::endl;
+  }
+  return 0;
+}
+
+// Setup, health, the CUDA report, and quitting while a setup runs.
+static void TestTasks(const fs::path& self, const fs::path& tinto, const std::string& version) {
+  {
+    Backend backend(tinto, version, [] {});
+    backend.CheckHealth(false);
+    CHECK(backend.Get().checking);
+    CHECK(Wait([&] { return backend.Get().health && !backend.Get().checking; }));
+    CHECK(!backend.Get().health_detailed && backend.Get().health->version == version);
+    CHECK(!backend.Get().health->ready && backend.Get().health->outcome.message.empty());
+
+    // Setup without model downloads writes a profile; the machine is read again after it.
+    tinto::app::SetupRequest setup;
+    setup.skip_models = true;
+    backend.Setup(Task::kSetup, setup);
+    CHECK(backend.Get().task == Task::kSetup);
+    CHECK(Wait([&] {
+      const auto s = backend.Get();
+      return s.task == Task::kNone && s.setup && s.health && s.health->has_profile && !s.checking;
+    }));
+    CHECK(backend.Get().done_task == Task::kSetup && backend.Get().task_error.empty());
+    CHECK(!backend.Get().setup->profile.path.empty());
+
+    // Calibrate without downloading; a refused combination is the task's own error.
+    tinto::app::SetupRequest calibrate;
+    calibrate.lazy = calibrate.verify = true;
+    backend.Setup(Task::kCalibrate, calibrate);
+    CHECK(Wait([&] { return backend.Get().task == Task::kNone; }));
+    CHECK(backend.Get().task_error.find("--lazy") != std::string::npos && !backend.Get().setup);
+    CHECK(backend.Get().error.empty());  // not the banner's business
+    calibrate.verify = false;
+    backend.Setup(Task::kCalibrate, calibrate);
+    CHECK(Wait([&] { return backend.Get().task == Task::kNone && backend.Get().setup; }));
+    CHECK(backend.Get().done_task == Task::kCalibrate && backend.Get().task_error.empty());
+    CHECK(!backend.Get().task_lines.empty());
+
+    // Only the report: nothing is downloaded.
+    backend.SetupCuda({});
+    CHECK(Wait([&] { return backend.Get().task == Task::kNone && backend.Get().cuda; }));
+    CHECK(!backend.Get().cuda->installed);
+    CHECK(backend.Get().setup);  // what calibration picked is still shown
+
+    backend.CheckHealth(true);
+    CHECK(Wait([&] { return !backend.Get().checking; }));
+    CHECK(backend.Get().health_detailed && !backend.Get().health->data_dir.empty());
+  }
+
+  _wputenv_s(L"TRAY_TEST_HANG", L"1");
+  std::chrono::steady_clock::time_point closing;
+  {
+    Backend backend(self, version, [] {});
+    backend.Setup(Task::kCalibrate, {});
+    CHECK(Wait([&] { return !backend.Get().task_lines.empty(); }));
+    CHECK(backend.Get().task == Task::kCalibrate && backend.Get().task_lines.back() == "measuring");
+    backend.Setup(Task::kSetup, {});  // one at a time
+    CHECK(backend.Get().task == Task::kCalibrate);
+    closing = std::chrono::steady_clock::now();
+  }
+  CHECK(std::chrono::steady_clock::now() - closing < std::chrono::seconds(8));
+  _wputenv_s(L"TRAY_TEST_HANG", L"");
+}
+
+// A stage that takes long to stop never delays stopping a recording.
+static void TestStopIsNotQueued(const fs::path& tinto, const std::string& version) {
+  Backend backend(tinto, version, [] {});
+  backend.SetWatched(true);
+  CHECK(Wait([&] { return backend.Get().ready; }));
+  backend.StartRecording({});
+  CHECK(Wait([&] { return backend.Get().view.phase == Phase::kRecording; }));
+  const std::string slow = backend.Get().view.recording_id;
+  std::this_thread::sleep_for(std::chrono::seconds(3));
+  backend.StopRecording(slow);
+  CHECK(Wait([&] { return backend.Get().view.recording_id.empty(); }));
+
+  _wputenv_s(L"TINTO_TEST_FAKE_DELAY_MS", L"8000");
+  tinto::app::StageRequest transcribe;
+  transcribe.job_id = slow;
+  backend.StartStage(transcribe, false);
+  CHECK(Wait([&] {
+    const auto s = backend.Get();
+    return s.view.stages[1].running && !Pending(s, slow, tinto::app::Stage::kTranscribe);
+  }));
+  _wputenv_s(L"TINTO_TEST_FAKE_DELAY_MS", L"0");
+  backend.StartRecording({});
+  CHECK(Wait([&] { return backend.Get().view.phase == Phase::kRecording; }));
+  const std::string live = backend.Get().view.recording_id;
+  backend.StopStage(slow, tinto::app::Stage::kTranscribe);
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  backend.StopRecording(live);
+  CHECK(Wait([&] { return backend.Get().view.recording_id.empty(); }));
+  // The stage was still stopping when the recording had already ended.
+  CHECK(Pending(backend.Get(), slow, tinto::app::Stage::kTranscribe));
+  CHECK(Wait([&] { return !Pending(backend.Get(), slow, tinto::app::Stage::kTranscribe); }));
+}
+
 int wmain(int argc, wchar_t** argv) {
+  if (argc > 1 && std::wstring(argv[1]) == L"serve") return HangingServer();
   if (argc < 4) return 2;
   const fs::path home = argv[1], tinto = argv[2];
   const std::string version = fs::path(argv[3]).string();
@@ -326,6 +445,9 @@ int wmain(int argc, wchar_t** argv) {
     backend.WatchTrash(false);
     CHECK(!backend.Get().trash_read && backend.Get().trash.entries.empty());
   }
+
+  TestStopIsNotQueued(tinto, version);
+  TestTasks(fs::absolute(argv[0]), tinto, version);
 
   if (g_failures) {
     std::cerr << g_failures << " check(s) failed\n";

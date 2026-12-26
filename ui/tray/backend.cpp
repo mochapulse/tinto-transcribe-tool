@@ -56,7 +56,9 @@ void Close(HANDLE& handle) {
 
 }  // namespace
 
-// A `tinto serve` child on pipes. Kill() may be called from another thread.
+// A `tinto serve` child on pipes. Kill() may be called from another thread. With `tree` its own
+// children end with it: a killed setup must not leave a download running. Not for the servers
+// that start workers, which outlive the tray.
 class ServeProcess : public client::ITransport {
  public:
   ~ServeProcess() override {
@@ -64,9 +66,10 @@ class ServeProcess : public client::ITransport {
     if (process_ && WaitForSingleObject(process_, 2000) == WAIT_TIMEOUT) Kill();
     Close(output_);
     Close(process_);
+    Close(job_);
   }
 
-  bool Start(const std::filesystem::path& tinto) {
+  bool Start(const std::filesystem::path& tinto, bool tree) {
     SECURITY_ATTRIBUTES inherit{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
     HANDLE child_in = nullptr, child_out = nullptr;
     if (!CreatePipe(&child_in, &input_, &inherit, 0) ||
@@ -107,9 +110,21 @@ class ServeProcess : public client::ITransport {
       std::wstring command = L"\"" + tinto.wstring() + L"\" serve";
       PROCESS_INFORMATION info{};
       ok = ok && CreateProcessW(tinto.c_str(), command.data(), nullptr, nullptr, TRUE,
-                                CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT, nullptr,
-                                tinto.parent_path().c_str(), &startup.StartupInfo, &info);
+                                CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED,
+                                nullptr, tinto.parent_path().c_str(), &startup.StartupInfo, &info);
       if (ok) {
+        if (tree) {
+          job_ = CreateJobObjectW(nullptr, nullptr);
+          JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+          limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+          if (!job_ ||
+              !SetInformationJobObject(job_, JobObjectExtendedLimitInformation, &limits,
+                                       sizeof limits) ||
+              !AssignProcessToJobObject(job_, info.hProcess)) {
+            Close(job_);  // the server alone can still be ended
+          }
+        }
+        ResumeThread(info.hThread);
         CloseHandle(info.hThread);
         process_ = info.hProcess;
       }
@@ -122,6 +137,7 @@ class ServeProcess : public client::ITransport {
   }
 
   void Kill() {
+    if (job_) TerminateJobObject(job_, 1);
     if (process_) TerminateProcess(process_, 1);
   }
 
@@ -157,39 +173,62 @@ class ServeProcess : public client::ITransport {
   HANDLE input_ = nullptr;
   HANDLE output_ = nullptr;
   HANDLE process_ = nullptr;
+  HANDLE job_ = nullptr;
   std::string pending_;
 };
 
 struct Backend::Channel {
-  std::mutex mutex;  // guards `process` against Kill() from the destructor
+  std::mutex mutex;  // guards `process` and `closed` against Kill() from the destructor
   std::unique_ptr<ServeProcess> process;
   std::unique_ptr<client::Client> client;
+  bool closed = false;  // no server is started any more
+  bool tree = false;    // see ServeProcess
+
+  void Kill() {
+    std::lock_guard lock(mutex);
+    closed = true;
+    if (process) process->Kill();
+  }
+};
+
+struct Backend::Lane {
+  Channel channel;
+  std::deque<Command> commands;
+  std::thread thread;
 };
 
 Backend::Backend(std::filesystem::path tinto, std::string version, std::function<void()> changed)
     : tinto_(std::move(tinto)),
       version_(std::move(version)),
       changed_(std::move(changed)),
-      poll_channel_(std::make_unique<Channel>()),
-      act_channel_(std::make_unique<Channel>()) {
+      poll_channel_(std::make_unique<Channel>()) {
+  for (auto& lane : lanes_) lane = std::make_unique<Lane>();
+  lanes_[kTasks]->channel.tree = lanes_[kChecks]->channel.tree = true;
   poller_ = std::thread([this] { Poll(); });
-  actor_ = std::thread([this] { Act(); });
+  for (int i = 0; i < kLanes; ++i) {
+    lanes_[static_cast<std::size_t>(i)]->thread =
+        std::thread([this, i] { Act(static_cast<LaneId>(i)); });
+  }
 }
 
 Backend::~Backend() {
   {
-    std::unique_lock lock(mutex_);
+    std::lock_guard lock(mutex_);
     quit_ = true;
     wake_.notify_all();
+  }
+  // A setup or a check can take minutes and nothing is lost by ending it now.
+  lanes_[kTasks]->channel.Kill();
+  lanes_[kChecks]->channel.Kill();
+  {
+    std::unique_lock lock(mutex_);
     wake_.wait_for(lock, kQuitTimeout, [this] { return running_ == 0; });
   }
   // A call still blocked ends with its server.
-  for (Channel* channel : {poll_channel_.get(), act_channel_.get()}) {
-    std::lock_guard lock(channel->mutex);
-    if (channel->process) channel->process->Kill();
-  }
+  poll_channel_->Kill();
+  for (auto& lane : lanes_) lane->channel.Kill();
   poller_.join();
-  actor_.join();
+  for (auto& lane : lanes_) lane->thread.join();
 }
 
 Snapshot Backend::Get() const {
@@ -239,13 +278,15 @@ void Backend::WatchTrash(bool watch) {
   wake_.notify_all();
 }
 
-void Backend::Run(Command command) {
+void Backend::Run(Command command, LaneId lane) {
   std::lock_guard lock(mutex_);
-  command_error_.clear();
-  notice_.clear();
-  snapshot_.notice.clear();
-  snapshot_.error = connection_error_;
-  commands_.push_back(std::move(command));
+  if (lane == kJobs || lane == kRecording) {
+    command_error_.clear();
+    notice_.clear();
+    snapshot_.notice.clear();
+    snapshot_.error = connection_error_;
+  }
+  lanes_[lane]->commands.push_back(std::move(command));
   wake_.notify_all();
 }
 
@@ -266,7 +307,7 @@ void Backend::StartRecording(app::RecordRequest request) {
       pending_ = client::Pending::kNone;
     }
     return result.outcome;
-  });
+  }, kRecording);
 }
 
 void Backend::StopRecording(std::string job_id) {
@@ -281,7 +322,7 @@ void Backend::StopRecording(std::string job_id) {
     std::lock_guard lock(mutex_);
     pending_ = client::Pending::kNone;
     return result.outcome;
-  });
+  }, kRecording);
 }
 
 void Backend::Rename(std::string job_id, std::string name) {
@@ -368,15 +409,108 @@ void Backend::Restore(app::RestoreRequest request, std::string label) {
   });
 }
 
+bool Backend::BeginTask(Task task) {
+  std::lock_guard lock(mutex_);
+  if (snapshot_.task != Task::kNone) return false;
+  snapshot_.task = task;
+  snapshot_.task_lines.clear();
+  snapshot_.task_error.clear();
+  if (task == Task::kCudaCheck) {
+    snapshot_.cuda.reset();
+  } else if (task != Task::kCudaInstall) {
+    snapshot_.setup.reset();
+  }
+  return true;
+}
+
+// Keeps the latest lines only: the panel has room for a few.
+client::Client::ProgressLine Backend::TaskProgress() {
+  return [this](const std::string& line) {
+    {
+      std::lock_guard lock(mutex_);
+      auto& lines = snapshot_.task_lines;
+      lines.push_back(line);
+      if (lines.size() > 3) lines.erase(lines.begin());
+    }
+    changed_();
+  };
+}
+
+void Backend::Setup(Task task, app::SetupRequest request) {
+  if (!BeginTask(task)) return;
+  Run([this, task, request = std::move(request)](client::Client& client) {
+    const auto result = task == Task::kSetup ? client.Init(request, TaskProgress())
+                                             : client.Calibrate(request, TaskProgress());
+    {
+      std::lock_guard lock(mutex_);
+      if (result.outcome.ok()) snapshot_.setup = result;
+    }
+    Recheck();  // the models and the profile changed
+    return result.outcome;
+  }, kTasks);
+}
+
+void Backend::SetupCuda(app::CudaSetupRequest request) {
+  if (!BeginTask(request.install ? Task::kCudaInstall : Task::kCudaCheck)) return;
+  Run([this, request](client::Client& client) {
+    const auto result = client.SetupCuda(request, TaskProgress());
+    {
+      std::lock_guard lock(mutex_);
+      if (result.outcome.ok()) {
+        snapshot_.cuda = result;
+      } else {
+        snapshot_.cuda.reset();  // the size is asked again
+      }
+    }
+    if (request.install) Recheck();
+    return result.outcome;
+  }, kTasks);
+}
+
+void Backend::CheckHealth(bool detailed) {
+  {
+    std::lock_guard lock(mutex_);
+    if (snapshot_.checking) return;
+    snapshot_.checking = true;
+  }
+  Run(HealthCommand(detailed), kChecks);
+}
+
+void Backend::Recheck() {
+  {
+    std::lock_guard lock(mutex_);
+    if (snapshot_.checking) {
+      recheck_ = true;
+      return;
+    }
+  }
+  CheckHealth(false);
+}
+
+Backend::Command Backend::HealthCommand(bool detailed) {
+  return [this, detailed](client::Client& client) {
+    auto result = client.Health({detailed});
+    std::lock_guard lock(mutex_);
+    snapshot_.health = std::move(result);
+    snapshot_.health_detailed = detailed;
+    return app::Outcome{};  // an incomplete setup is a report, not an error
+  };
+}
+
 // The channel's client, starting a server and checking its version when needed.
 client::Client* Backend::Connect(Channel& channel, app::Outcome& outcome) {
   if (channel.client && !channel.client->broken()) return channel.client.get();
   auto process = std::make_unique<ServeProcess>();
-  const bool started = process->Start(tinto_);
+  const bool started = process->Start(tinto_, channel.tree);
   {
     std::lock_guard lock(channel.mutex);
     channel.client.reset();
     channel.process = std::move(process);
+    if (channel.closed) {
+      channel.process->Kill();
+      outcome = {app::ErrorKind::kFailed, "tinto is closing"};
+      return nullptr;
+    }
   }
   if (!started) {
     outcome = {app::ErrorKind::kFailed, "cannot start tinto.exe next to the tray"};
@@ -551,32 +685,55 @@ void Backend::Poll() {
   wake_.notify_all();
 }
 
-void Backend::Act() {
+void Backend::Act(LaneId id) {
+  Lane& lane = *lanes_[id];
   std::unique_lock lock(mutex_);
   for (;;) {
-    wake_.wait(lock, [this] { return quit_ || !commands_.empty(); });
+    wake_.wait(lock, [&] { return quit_ || !lane.commands.empty(); });
     if (quit_) break;
-    const Command command = std::move(commands_.front());
-    commands_.pop_front();
+    const Command command = std::move(lane.commands.front());
+    lane.commands.pop_front();
     poll_now_ = true;  // show "Starting" or "Stopping" at once
     wake_.notify_all();
     lock.unlock();
 
     app::Outcome outcome;
-    client::Client* client = Connect(*act_channel_, outcome);
+    client::Client* client = Connect(lane.channel, outcome);
     if (client) outcome = command(*client);
 
     lock.lock();
-    if (!client) {  // the command never ran: no stage keeps waiting for it
-      stages_.clear();
-      snapshot_.pending.clear();
-      restores_.clear();
-      snapshot_.restoring.clear();
-    }
-    if (!outcome.ok()) {
-      pending_ = client::Pending::kNone;
-      command_error_ = outcome.message;
-      snapshot_.error = outcome.message;
+    switch (id) {
+      case kTasks:
+        snapshot_.done_task = std::exchange(snapshot_.task, Task::kNone);
+        snapshot_.task_error = outcome.ok() ? std::string() : outcome.message;
+        break;
+      case kChecks:
+        snapshot_.checking = false;
+        if (!client) {
+          snapshot_.health = app::HealthResult{};
+          snapshot_.health->outcome = outcome;
+        }
+        if (std::exchange(recheck_, false)) {
+          snapshot_.checking = true;
+          lane.commands.push_back(HealthCommand(false));
+        }
+        break;
+      case kJobs:
+      case kRecording:
+        if (!client && id == kJobs) {  // the command never ran: no stage keeps waiting for it
+          stages_.clear();
+          snapshot_.pending.clear();
+          restores_.clear();
+          snapshot_.restoring.clear();
+        }
+        if (!outcome.ok()) {
+          if (id == kRecording) pending_ = client::Pending::kNone;
+          command_error_ = outcome.message;
+          snapshot_.error = outcome.message;
+        }
+        break;
+      case kLanes:
+        break;
     }
     poll_now_ = true;
     wake_.notify_all();
@@ -585,10 +742,10 @@ void Backend::Act() {
     lock.lock();
   }
   lock.unlock();
-  act_channel_->client.reset();
+  lane.channel.client.reset();
   {
-    std::lock_guard channel(act_channel_->mutex);
-    act_channel_->process.reset();
+    std::lock_guard channel(lane.channel.mutex);
+    lane.channel.process.reset();
   }
   lock.lock();
   --running_;

@@ -1,8 +1,10 @@
-// The tray's connection to tinto: two `tinto serve` children on their own threads, one that polls
-// the job state and one that runs commands, so a long stop or record never stalls the other or
-// the window. No window code here.
+// The tray's connection to tinto: `tinto serve` children on their own threads. One polls the job
+// state; the others run commands, one each for jobs, for starting and stopping a recording, for
+// setup (which can take minutes) and for health and doctor, because a server answers one request
+// at a time. No window code here.
 #pragma once
 
+#include <array>
 #include <chrono>
 #include <condition_variable>
 #include <deque>
@@ -10,10 +12,12 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include "panel/model.hpp"
 #include "tinto/app/alerts.hpp"
 #include "tinto/app/client.hpp"
 #include "tinto/app/job_view.hpp"
@@ -49,13 +53,24 @@ struct Snapshot {
   std::string notice;             // what the last command did, when it says something
   std::string error;              // the last failed command, or why tinto cannot be reached
   bool ready = false;             // the job list was read at least once
+  Task task = Task::kNone;        // the running Setup task
+  Task done_task = Task::kNone;   // the last one that ended
+  std::vector<std::string> task_lines;  // the latest progress lines of the running or last task
+  std::string task_error;               // why the last task failed
+  std::optional<app::SetupResult> setup;     // of the last setup or calibration that worked
+  std::optional<app::CudaSetupResult> cuda;  // the last CUDA report
+  bool checking = false;                     // health or doctor runs
+  std::optional<app::HealthResult> health;   // the last report
+  bool health_detailed = false;              // it is doctor's
 };
 
 class Backend {
  public:
   // `tinto` is the executable to serve from. `changed` is called from the backend threads.
   Backend(std::filesystem::path tinto, std::string version, std::function<void()> changed);
-  ~Backend();  // waits briefly for a running command, then ends both children
+  // Ends a running setup or check at once, waits briefly for a running command, then ends the
+  // children. Recording and processing go on.
+  ~Backend();
   Backend(const Backend&) = delete;
   Backend& operator=(const Backend&) = delete;
 
@@ -76,16 +91,27 @@ class Backend {
   void Align(app::AlignRequest request);
   // Brings back the entry named by `request.trash_id`; `label` is what the notice calls it.
   void Restore(app::RestoreRequest request, std::string label);
+  // `task` is kSetup (the full setup) or kCalibrate. Ignored while a task runs, as SetupCuda is.
+  void Setup(Task task, app::SetupRequest request);
+  // Without `install` it only reports; with it, it downloads and installs.
+  void SetupCuda(app::CudaSetupRequest request);
+  void CheckHealth(bool detailed);  // ignored while one runs
 
  private:
   struct Channel;
+  struct Lane;
   using Command = std::function<app::Outcome(client::Client&)>;
+  enum LaneId { kJobs, kRecording, kTasks, kChecks, kLanes };
 
   client::Client* Connect(Channel& channel, app::Outcome& outcome);
-  void Run(Command command);
+  void Run(Command command, LaneId lane = kJobs);
   void RunStage(StageCommand stage, Command command);
+  bool BeginTask(Task task);
+  client::Client::ProgressLine TaskProgress();
+  Command HealthCommand(bool detailed);
+  void Recheck();  // a basic check now, or after the one that runs
   void Poll();
-  void Act();
+  void Act(LaneId id);
 
   const std::filesystem::path tinto_;
   const std::string version_;
@@ -93,7 +119,6 @@ class Backend {
 
   mutable std::mutex mutex_;
   std::condition_variable wake_;
-  std::deque<Command> commands_;
   Snapshot snapshot_;
   std::vector<app::Alert> alerts_;
   client::Pending pending_ = client::Pending::kNone;
@@ -109,13 +134,13 @@ class Backend {
   bool watched_ = false;
   bool poll_now_ = false;
   bool want_devices_ = false;
+  bool recheck_ = false;
   bool quit_ = false;
-  int running_ = 2;
+  int running_ = 1 + kLanes;
 
   std::unique_ptr<Channel> poll_channel_;
-  std::unique_ptr<Channel> act_channel_;
+  std::array<std::unique_ptr<Lane>, kLanes> lanes_;
   std::thread poller_;
-  std::thread actor_;
 };
 
 }  // namespace tinto::tray

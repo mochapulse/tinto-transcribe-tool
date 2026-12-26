@@ -60,6 +60,9 @@ struct StageOptions {
   int speakers = 0;
 };
 
+// The long call of the Setup tab that runs now or ran last; one at a time.
+enum class Task { kNone, kSetup, kCalibrate, kCudaCheck, kCudaInstall };
+
 struct PanelModel {
   Theme theme = Theme::System;
   bool high_contrast = false;
